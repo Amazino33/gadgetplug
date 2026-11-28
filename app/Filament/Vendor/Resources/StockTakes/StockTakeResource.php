@@ -7,6 +7,7 @@ use App\Services\ActiveStore;
 use App\Services\StockTake\StockTakeAccess;
 use App\Services\StockTake\StockTakeScope;
 use BackedEnum;
+use Filament\Actions\Action;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\TextInput;
@@ -130,7 +131,37 @@ class StockTakeResource extends Resource
                         return "{$p['counted']} of {$p['in_scope']} ({$p['percent']}%)";
                     }),
             ])
-            ->recordActions([ViewAction::make()->label('Open')]);
+            // Opens in the Stock Take app, or on the classic page when the
+            // shop has switched back (stock_take_opens_app); the other one
+            // stays a click away.
+            ->recordUrl(fn (StockTake $record) => self::openUrl($record))
+            ->recordActions([
+                Action::make('open_app')->label('Open')->icon('heroicon-o-arrow-top-right-on-square')
+                    ->url(fn (StockTake $record) => self::openUrl($record)),
+                ViewAction::make()->label('Classic view')->color('gray')
+                    ->visible(fn () => self::opensInApp()),
+                Action::make('open_in_app')->label('Open the app')->color('gray')
+                    ->url(fn (StockTake $record) => self::appUrl($record))
+                    ->visible(fn () => ! self::opensInApp()),
+            ]);
+    }
+
+    /** Whether this shop opens stock takes in the app (the default) or on the classic page. */
+    public static function opensInApp(): bool
+    {
+        return (bool) (filament()->getTenant()?->stock_take_opens_app ?? true);
+    }
+
+    /** Where opening a stock take goes, by the shop's setting. */
+    public static function openUrl(StockTake $stockTake): string
+    {
+        return self::opensInApp() ? self::appUrl($stockTake) : self::getUrl('view', ['record' => $stockTake]);
+    }
+
+    /** The Stock Take app for this stock take. */
+    public static function appUrl(StockTake $stockTake): string
+    {
+        return url('/stock-take/' . ($stockTake->vendor?->slug ?? filament()->getTenant()?->slug) . '/manage/' . $stockTake->id);
     }
 
     public static function getRelations(): array

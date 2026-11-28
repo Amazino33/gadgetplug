@@ -1,0 +1,73 @@
+/*
+ * The Stock Take app for managers. source(none): Tailwind reads only the
+ * files below, so this page ships only the styles it uses.
+ */
+@import 'tailwindcss' source(none);
+
+@source '../js/stock-take-manager/**/*.{js,jsx}';
+@source '../views/stock-take/manager.blade.php';
+/* The story of a count is drawn by the classic page's own template. */
+@source '../views/filament/vendor/stock-take/count-story.blade.php';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* The names the classic panel uses for its colours, so the shared story
+   template looks the same here. */
+@theme {
+    --color-primary-50: var(--color-teal-50);
+    --color-primary-500: var(--color-teal-500);
+    --color-primary-600: var(--color-teal-600);
+    --color-primary-700: var(--color-teal-700);
+    --color-success-50: var(--color-emerald-50);
+    --color-success-400: var(--color-emerald-400);
+    --color-success-500: var(--color-emerald-500);
+    --color-success-600: var(--color-emerald-600);
+    --color-success-700: var(--color-emerald-700);
+    --color-danger-50: var(--color-red-50);
+    --color-danger-400: var(--color-red-400);
+    --color-danger-500: var(--color-red-500);
+    --color-danger-600: var(--color-red-600);
+    --color-danger-700: var(--color-red-700);
+    --color-warning-50: var(--color-amber-50);
+    --color-warning-400: var(--color-amber-400);
+    --color-warning-500: var(--color-amber-500);
+    --color-warning-600: var(--color-amber-600);
+    --color-warning-700: var(--color-amber-700);
+}
+
+* { box-sizing: border-box; }
+
+html, body, #stock-take-manager-root { height: 100%; }
+
+body {
+    margin: 0;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    -webkit-font-smoothing: antialiased;
+    background: #f8fafc;
+}
+
+.dark body { background: #030712; }
+
+/* Long lists stay quick: rows off screen are not laid out until needed. */
+.stm-row { content-visibility: auto; contain-intrinsic-size: auto 64px; }
+
+@keyframes stm-shimmer {
+    0% { background-position: -400px 0; }
+    100% { background-position: 400px 0; }
+}
+
+.stm-shimmer {
+    border-radius: 6px;
+    background: linear-gradient(90deg, rgb(229 231 235) 0%, rgb(243 244 246) 50%, rgb(229 231 235) 100%);
+    background-size: 800px 100%;
+    animation: stm-shimmer 1.2s linear infinite;
+}
+
+.dark .stm-shimmer {
+    background: linear-gradient(90deg, rgb(31 41 55) 0%, rgb(55 65 81) 50%, rgb(31 41 55) 100%);
+    background-size: 800px 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .stm-shimmer { animation: none; }
+}

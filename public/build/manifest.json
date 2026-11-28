@@ -146,5 +146,17 @@
     "css": [
       "assets/vendor-tours-CTZuBZOi.css"
     ]
+  },
+  "resources/js/stock-take-manager/main.jsx": {
+    "file": "assets/main-Ba5rokpO.js",
+    "name": "main",
+    "src": "resources/js/stock-take-manager/main.jsx",
+    "isEntry": true,
+    "imports": [
+      "_index-DHed1tRg.js"
+    ],
+    "css": [
+      "assets/main-DnULwkHP.css"
+    ]
   }
 }

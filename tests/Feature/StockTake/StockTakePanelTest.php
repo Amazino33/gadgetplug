@@ -36,18 +36,27 @@ function stDashboardAs(array $ctx, User $user, ?Store $store = null): void
     ActiveStore::set($ctx['vendor'], $user, $store ?? $ctx['store']);
 }
 
-test('opening a stock take from the list lands on its dashboard', function () {
+test('a new stock take opens in the Stock Take app, or on the classic page when the shop has switched back', function () {
     $ctx = stockTakeContext();
     stDashboardAs($ctx, $ctx['admin']);
+    $fields = [
+        'name' => 'November Full Count', 'start_date' => '2026-11-24', 'end_date' => '2026-11-30',
+        'variance_threshold_percent' => 10, 'variance_threshold_value' => 5000,
+    ];
 
     Livewire::test(ListStockTakes::class)
-        ->callAction('open', [
-            'name' => 'November Full Count', 'start_date' => '2026-11-24', 'end_date' => '2026-11-30',
-            'variance_threshold_percent' => 10, 'variance_threshold_value' => 5000,
-        ])
-        ->assertRedirect(StockTakeResource::getUrl('view', ['record' => StockTake::sole()]));
+        ->callAction('open', $fields)
+        ->assertRedirect(StockTakeResource::appUrl(StockTake::sole()));
 
     expect(StockTake::sole()->store_id)->toBe($ctx['store']->id);
+
+    StockTake::sole()->update(['status' => StockTake::STATUS_CLOSED]);
+    $ctx['vendor']->update(['stock_take_opens_app' => false]);
+    Filament::setTenant($ctx['vendor']->fresh());
+
+    Livewire::test(ListStockTakes::class)
+        ->callAction('open', ['name' => 'Second'] + $fields)
+        ->assertRedirect(StockTakeResource::getUrl('view', ['record' => StockTake::where('name', 'Second')->sole()]));
 });
 
 test('a second open stock take is refused with a message, not an error page', function () {

@@ -44,7 +44,31 @@ class ListStockTakes extends ListRecords
                         return;
                     }
 
-                    $this->redirect(StockTakeResource::getUrl('view', ['record' => $stockTake]));
+                    $this->redirect(StockTakeResource::openUrl($stockTake));
+                }),
+
+            // The shop's switch: stock takes open in the app (default) or on
+            // the classic page. Instant, so the classic page can be brought
+            // back at once if the app misbehaves.
+            Action::make('opens_in')
+                ->label(fn () => StockTakeResource::opensInApp() ? 'Opens in: the app' : 'Opens in: classic page')
+                ->icon(fn () => StockTakeResource::opensInApp() ? 'heroicon-o-device-phone-mobile' : 'heroicon-o-rectangle-stack')
+                ->color('gray')
+                ->visible(fn () => auth()->user()?->isSuperAdmin() || filament()->getTenant()?->isOwner(auth()->user()))
+                ->requiresConfirmation()
+                ->modalHeading(fn () => StockTakeResource::opensInApp() ? 'Open stock takes on the classic page?' : 'Open stock takes in the app?')
+                ->modalDescription(fn () => StockTakeResource::opensInApp()
+                    ? 'For everyone in this shop, opening a stock take goes to the classic page. The app stays one click away. You can switch back at any time.'
+                    : 'For everyone in this shop, opening a stock take goes to the Stock Take app: results, approval, tasks and the rest on one quick screen. The classic page stays one click away.')
+                ->modalSubmitActionLabel(fn () => StockTakeResource::opensInApp() ? 'Use the classic page' : 'Use the app')
+                ->action(function () {
+                    $vendor = filament()->getTenant();
+                    $vendor->update(['stock_take_opens_app' => ! StockTakeResource::opensInApp()]);
+
+                    Notification::make()
+                        ->title($vendor->fresh()->stock_take_opens_app ? 'Stock takes now open in the app' : 'Stock takes now open on the classic page')
+                        ->success()
+                        ->send();
                 }),
         ];
     }

@@ -326,6 +326,43 @@ Route::middleware(['auth', App\Http\Middleware\EnsureCanUseStockTake::class])
         Route::post('/api/tasks/{task}/aisles', [$count, 'addAisle'])->whereNumber('task')->name('tasks.aisles.add');
         Route::get('/api/tasks/{task}/missing', [$count, 'missing'])->whereNumber('task')->name('tasks.missing');
         Route::post('/api/tasks/{task}/submit', [$count, 'submit'])->whereNumber('task')->name('tasks.submit');
+
+        // The Stock Take app for managers: results and approval on one screen.
+        $manage = App\Http\Controllers\StockTake\StockTakeManagerController::class;
+
+        Route::get('/manage/{stockTake}', [$manage, 'show'])->whereNumber('stockTake')->name('manage');
+        Route::prefix('/api/manage/{stockTake}')->whereNumber('stockTake')->name('manage.')->group(function () use ($manage) {
+            Route::get('/board', [$manage, 'board'])->name('board');
+            Route::get('/results/{result}/story', [$manage, 'story'])->whereNumber('result')->name('story');
+            Route::post('/results/{result}/approve', [$manage, 'approve'])->whereNumber('result')->name('approve');
+            Route::post('/results/{result}/reject', [$manage, 'reject'])->whereNumber('result')->name('reject');
+            Route::post('/results/{result}/recheck', [$manage, 'recheck'])->whereNumber('result')->name('recheck');
+            Route::post('/decide', [$manage, 'decideMany'])->name('decide');
+            Route::post('/approve-unflagged', [$manage, 'approveUnflagged'])->name('approve-unflagged');
+            Route::get('/recount-people', [$manage, 'recountPeople'])->name('recount-people');
+            Route::post('/recount', [$manage, 'recount'])->name('recount');
+        });
+
+        // Step 2: running the rest of a stock take in the app.
+        $work = App\Http\Controllers\StockTake\StockTakeManagerWorkController::class;
+
+        Route::prefix('/api/manage/{stockTake}')->whereNumber('stockTake')->name('manage.')->group(function () use ($work) {
+            Route::get('/tasks', [$work, 'tasks'])->name('tasks');
+            Route::post('/tasks', [$work, 'assign'])->name('tasks.assign');
+            Route::post('/tasks/warnings', [$work, 'warnings'])->name('tasks.warnings');
+            Route::post('/tasks/{task}/cancel', [$work, 'cancelTask'])->whereNumber('task')->name('tasks.cancel');
+            Route::post('/tasks/{task}/release', [$work, 'releasePhone'])->whereNumber('task')->name('tasks.release');
+            Route::post('/counters', [$work, 'addCounter'])->name('counters.add');
+            Route::post('/spot-check', [$work, 'spotCheck'])->name('spot-check');
+            Route::get('/not-counted', [$work, 'notCounted'])->name('not-counted');
+            Route::get('/unknown', [$work, 'unknown'])->name('unknown');
+            Route::get('/unknown/{item}/matches', [$work, 'matches'])->whereNumber('item')->name('unknown.matches');
+            Route::post('/unknown/{item}/link', [$work, 'link'])->whereNumber('item')->name('unknown.link');
+            Route::post('/unknown/{item}/create', [$work, 'create'])->whereNumber('item')->name('unknown.create');
+            Route::post('/unknown/ignore', [$work, 'ignore'])->name('unknown.ignore');
+            Route::post('/finish', [$work, 'finish'])->name('finish');
+            Route::post('/carry-over', [$work, 'carryOver'])->name('carry-over');
+        });
     });
 
 // Procurement Wizard

@@ -83,6 +83,13 @@ class ViewStockTake extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
+            // Results and approval on one screen, quicker than this page.
+            Action::make('open_app')
+                ->label('Open the app')
+                ->icon('heroicon-o-device-phone-mobile')
+                ->color('success')
+                ->url(fn () => StockTakeResource::appUrl($this->getRecord())),
+
             self::assignCountAction(),
 
             // A random share of the counts that looked fine, counted again by
@@ -150,7 +157,7 @@ class ViewStockTake extends ViewRecord
                     $next = $this->attempt(fn () => app(StockTakePlanner::class)->carryOver(auth()->user(), $this->getRecord(), $data));
 
                     if ($next) {
-                        $this->redirect(StockTakeResource::getUrl('view', ['record' => $next]));
+                        $this->redirect(StockTakeResource::openUrl($next));
                     }
                 }),
         ];
