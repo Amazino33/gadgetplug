@@ -256,18 +256,78 @@ class StockTakeManagerWorkController extends Controller
         return response()->json(['url' => url("/stock-take/{$vendor->slug}/manage/{$next->id}")]);
     }
 
+    /**
+     * What one task has recorded so far, newest first: what reached the
+     * server from the phone, handed in or not. Counts still waiting on the
+     * phone for signal are not here yet (the task says how many).
+     */
+    public function taskEntries(Request $request, Vendor $vendor, int $stockTake, int $task): JsonResponse
+    {
+        $st = $this->stockTake($request, $vendor, $stockTake);
+        $found = $this->task($st, $task);
+
+        $rows = DB::table('stock_take_entries as e')
+            ->join('products as p', 'p.id', '=', 'e.product_id')
+            ->leftJoin('aisles as a', 'a.id', '=', 'e.aisle_id')
+            ->where('e.stock_take_task_id', $found->id)
+            ->orderByDesc('e.counted_at')
+            ->orderByDesc('e.id')
+            ->get([
+                'e.id', 'e.product_id', 'e.counted_qty_base', 'e.damaged_qty_base', 'e.expired_qty_base',
+                'e.entry_breakdown', 'e.counted_at', 'e.is_not_on_shelf',
+                'p.name', 'p.sku', 'p.base_unit', 'a.code as aisle_code', 'a.name as aisle_name', 'a.is_quick',
+            ])
+            ->map(function ($e) {
+                $lines = collect(is_string($e->entry_breakdown) ? (json_decode($e->entry_breakdown, true) ?? []) : [])
+                    ->filter(fn ($l) => isset($l['qty'], $l['unit']) && (float) $l['qty'] != 0.0)
+                    ->map(fn ($l) => \App\Support\Quantity::format($l['qty']) . ' ' . $l['unit']);
+
+                return [
+                    'id'        => (int) $e->id,
+                    'productId' => (int) $e->product_id,
+                    'product'   => $e->name,
+                    'sku'       => $e->sku,
+                    'aisle'     => $e->is_quick ? null : ($e->aisle_code ? "{$e->aisle_code} · {$e->aisle_name}" : $e->aisle_name),
+                    'counted'   => (float) $e->counted_qty_base,
+                    'unit'      => strtolower($e->base_unit ?: 'piece'),
+                    'breakdown' => $lines->count() > 1 ? $lines->implode(' + ') : null,
+                    'damaged'   => (float) $e->damaged_qty_base,
+                    'expired'   => (float) $e->expired_qty_base,
+                    'notOnShelf' => (bool) $e->is_not_on_shelf,
+                    'countedAt' => \Illuminate\Support\Carbon::parse($e->counted_at, 'UTC')->toIso8601String(),
+                ];
+            })
+            ->values();
+
+        return response()->json([
+            'entries' => $rows,
+            'pending' => (int) ($found->device_pending ?? 0),
+        ]);
+    }
+
     // ── Shared ───────────────────────────────────────────────────────────
 
     private function taskData(Request $request, StockTake $st): array
     {
         $held = StockTakeScope::aisleHolders($st);
 
-        $tasks = $st->tasks()
+        $found = $st->tasks()
             ->with(['assignee:id,name', 'aisles'])
             ->withCount('products')
             ->orderByRaw("case when status in ('assigned', 'in_progress') then 0 else 1 end")
             ->orderByDesc('created_at')
+            ->get();
+
+        // What has reached the server so far, task by task: the phone sends
+        // counts up as they are made, long before the task is handed in.
+        $progress = DB::table('stock_take_entries')
+            ->whereIn('stock_take_task_id', $found->pluck('id'))
+            ->groupBy('stock_take_task_id')
+            ->selectRaw('stock_take_task_id, count(distinct product_id) as products, max(counted_at) as last_at')
             ->get()
+            ->keyBy('stock_take_task_id');
+
+        $tasks = $found
             ->map(fn (StockTakeTask $t) => [
                 'id'        => (int) $t->id,
                 'type'      => $t->type,
@@ -280,6 +340,11 @@ class StockTakeManagerWorkController extends Controller
                 'dueDate'   => $t->due_date?->toDateString(),
                 'overdue'   => $t->isOpen() && $t->due_date !== null && $t->due_date->isBefore(today()),
                 'submittedAt' => $t->submitted_at?->toIso8601String(),
+                'recorded'  => (int) ($progress[$t->id]->products ?? 0),
+                'lastAt'    => isset($progress[$t->id]->last_at)
+                    ? \Illuminate\Support\Carbon::parse($progress[$t->id]->last_at, 'UTC')->toIso8601String()
+                    : null,
+                'toCount'   => $t->isRecount() ? (int) $t->products_count : null,
                 'phone'     => $t->device_id === null ? null : [
                     'label'    => $t->device_label ?? 'A phone',
                     'seen'     => $t->device_seen_at?->diffForHumans(),

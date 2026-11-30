@@ -352,6 +352,7 @@ Route::middleware(['auth', App\Http\Middleware\EnsureCanUseStockTake::class])
             Route::post('/tasks/warnings', [$work, 'warnings'])->name('tasks.warnings');
             Route::post('/tasks/{task}/cancel', [$work, 'cancelTask'])->whereNumber('task')->name('tasks.cancel');
             Route::post('/tasks/{task}/release', [$work, 'releasePhone'])->whereNumber('task')->name('tasks.release');
+            Route::get('/tasks/{task}/entries', [$work, 'taskEntries'])->whereNumber('task')->name('tasks.entries');
             Route::post('/counters', [$work, 'addCounter'])->name('counters.add');
             Route::post('/spot-check', [$work, 'spotCheck'])->name('spot-check');
             Route::get('/not-counted', [$work, 'notCounted'])->name('not-counted');

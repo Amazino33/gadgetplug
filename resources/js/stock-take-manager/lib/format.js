@@ -36,6 +36,16 @@ export function when(iso) {
     });
 }
 
+/** "just now", "4 min ago", "1 h 20 min ago"; older than a day: the date. */
+export function ago(iso, now = Date.now()) {
+    if (!iso) return null;
+    const mins = Math.floor((now - new Date(iso).getTime()) / 60000);
+    if (mins < 1) return 'just now';
+    if (mins < 60) return `${mins} min ago`;
+    if (mins < 24 * 60) return `${Math.floor(mins / 60)} h${mins % 60 ? ` ${mins % 60} min` : ''} ago`;
+    return when(iso);
+}
+
 export function today() {
     return new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Lagos' });
 }

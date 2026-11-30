@@ -94,6 +94,17 @@ function App() {
         if (tab === 'unknown') api.get('/unknown').then(({ data }) => setUnknown(data.items)).catch((e) => toast({ ok: false, message: errorMessage(e) }));
     }, [tab, toast]);
 
+    // While Tasks is on screen, how far each counter has got is checked
+    // again every 30 seconds (quietly: a failed check just waits for the next).
+    useEffect(() => {
+        if (tab !== 'tasks') return undefined;
+        const timer = setInterval(() => {
+            if (document.visibilityState !== 'visible') return;
+            api.get('/tasks').then(({ data }) => setTasks(data)).catch(() => {});
+        }, 30000);
+        return () => clearInterval(timer);
+    }, [tab]);
+
     // The list kept in the address, so a reload or a shared link opens on it.
     useEffect(() => {
         const url = new URL(location.href);

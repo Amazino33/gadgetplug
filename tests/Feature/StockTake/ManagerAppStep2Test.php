@@ -192,3 +192,42 @@ test('only the owner may flip the switch', function () {
 
     Livewire::test(ListStockTakes::class)->assertActionHidden('opens_in');
 });
+
+test('a manager sees what a counter has recorded so far, before it is handed in', function () {
+    [$ctx, $st, $a1, $a2, $milk, $sugar] = s2Shop();
+    $this->actingAs($ctx['owner'])->postJson(s2Url($ctx, $st, '/tasks'), ['aisle_ids' => [$a1->id, $a2->id], 'assigned_to' => $ctx['keeperA']->id])->assertOk();
+    $task = StockTakeTask::where('stock_take_id', $st->id)->sole();
+
+    $set = fn ($aisle, $product, string $qty) => [
+        'id' => (string) Illuminate\Support\Str::uuid(), 'type' => 'set', 'aisle_id' => $aisle->id, 'product_id' => $product->id,
+        'lines' => [['unit_id' => (int) App\Models\ProductUnit::where('product_id', $product->id)->where('is_base', true)->value('id'), 'qty' => $qty]],
+        'counted_at' => now()->toIso8601ZuluString(), 'device_counted_at' => now()->toIso8601ZuluString(),
+    ];
+
+    // The phone sends two counts up, and says three more are still waiting.
+    $this->actingAs($ctx['keeperA'])
+        ->postJson("/stock-take/{$ctx['vendor']->slug}/api/tasks/{$task->id}/sync", [
+            'device' => 'phone-1', 'waiting' => 5, 'ops' => [$set($a1, $milk, '40'), $set($a2, $sugar, '12')],
+        ])->assertOk();
+
+    $mine = collect($this->actingAs($ctx['owner'])->getJson(s2Url($ctx, $st, '/tasks'))->assertOk()->json('tasks'))->sole();
+
+    expect($mine['isOpen'])->toBeTrue()
+        ->and($mine['recorded'])->toBe(2)
+        ->and($mine['lastAt'])->not->toBeNull()
+        ->and($mine['phone']['pending'])->toBe(3);
+
+    $seen = $this->actingAs($ctx['owner'])->getJson(s2Url($ctx, $st, "/tasks/{$task->id}/entries"))->assertOk()->json();
+
+    expect(collect($seen['entries'])->pluck('counted', 'productId')->all())->toEqual([$milk->id => 40, $sugar->id => 12])
+        ->and(collect($seen['entries'])->pluck('aisle')->all())->toContain($a1->label(), $a2->label())
+        ->and($seen['pending'])->toBe(3);
+
+    // Nothing to decide yet: the gap is worked out when it is handed in.
+    expect(StockTakeResult::where('stock_take_id', $st->id)->count())->toBe(0);
+
+    // Not for a storekeeper, and not another stock take's task.
+    $this->actingAs($ctx['keeperB'])->getJson(s2Url($ctx, $st, "/tasks/{$task->id}/entries"))->assertForbidden();
+    $other = stStockTake($ctx, ['name' => 'Another', 'status' => StockTake::STATUS_CLOSED]);
+    $this->actingAs($ctx['owner'])->getJson(s2Url($ctx, $other, "/tasks/{$task->id}/entries"))->assertNotFound();
+});
