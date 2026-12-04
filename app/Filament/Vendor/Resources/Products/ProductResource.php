@@ -32,6 +32,34 @@ class ProductResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedRectangleStack;
 
+    // Product pages are found by id, not by the model's slug. The Products
+    // list (built in the browser) and the Sales & Profit "Edit price" button
+    // only know the id, so a slug lookup sent every one of those links to a
+    // 404. Slugs are only unique inside one shop, so the id is the safer key
+    // here anyway; the storefront keeps using slugs.
+    protected static ?string $recordRouteKeyName = 'id';
+
+    // The id is tried first. A slug still opens the page: links the server
+    // builds from the model carry it, and so do links people saved earlier.
+    public static function resolveRecordRouteBinding(int|string $key, ?\Closure $modifyQuery = null): ?Model
+    {
+        $query = static::getRecordRouteBindingEloquentQuery();
+
+        if ($modifyQuery) {
+            $query = $modifyQuery($query) ?? $query;
+        }
+
+        if (ctype_digit((string) $key)) {
+            $byId = (clone $query)->whereKey((int) $key)->first();
+
+            if ($byId) {
+                return $byId;
+            }
+        }
+
+        return $query->where('products.slug', (string) $key)->first();
+    }
+
     public static function form(Schema $schema): Schema
     {
         return ProductForm::configure($schema);
