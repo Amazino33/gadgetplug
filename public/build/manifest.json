@@ -1,4 +1,10 @@
 {
+  "../gadgetplug-search/node_modules/@zxing/browser/esm/index.js": {
+    "file": "assets/index-B2ZkNDM-.js",
+    "name": "index",
+    "src": "../gadgetplug-search/node_modules/@zxing/browser/esm/index.js",
+    "isDynamicEntry": true
+  },
   "_CameraScanner-DRGGuZgB.js": {
     "file": "assets/CameraScanner-DRGGuZgB.js",
     "name": "CameraScanner",
@@ -6,7 +12,7 @@
       "_index-DHed1tRg.js"
     ],
     "dynamicImports": [
-      "node_modules/@zxing/browser/esm/index.js"
+      "../gadgetplug-search/node_modules/@zxing/browser/esm/index.js"
     ]
   },
   "_ModalShell-CxxVTqvZ.js": {
@@ -24,14 +30,8 @@
     "file": "assets/index-DHed1tRg.js",
     "name": "index"
   },
-  "node_modules/@zxing/browser/esm/index.js": {
-    "file": "assets/index-B2ZkNDM-.js",
-    "name": "index",
-    "src": "node_modules/@zxing/browser/esm/index.js",
-    "isDynamicEntry": true
-  },
   "resources/css/app.css": {
-    "file": "assets/app-DWoqoXt1.css",
+    "file": "assets/app-B95HxFVo.css",
     "src": "resources/css/app.css",
     "isEntry": true,
     "name": "app",
@@ -40,7 +40,7 @@
     ]
   },
   "resources/css/filament/admin/theme.css": {
-    "file": "assets/theme-zGDO8GYM.css",
+    "file": "assets/theme-8J6w3Cxe.css",
     "src": "resources/css/filament/admin/theme.css",
     "isEntry": true,
     "name": "theme",
@@ -49,7 +49,7 @@
     ]
   },
   "resources/css/filament/vendor/theme.css": {
-    "file": "assets/theme-DZo0Yy_R.css",
+    "file": "assets/theme-leN_ADR1.css",
     "src": "resources/css/filament/vendor/theme.css"
   },
   "resources/fonts/poppins/poppins-500.woff2": {
@@ -71,7 +71,7 @@
     "isEntry": true
   },
   "resources/js/pos/main.jsx": {
-    "file": "assets/main-B5SBCDni.js",
+    "file": "assets/main-CkpxFArO.js",
     "name": "main",
     "src": "resources/js/pos/main.jsx",
     "isEntry": true,
@@ -81,7 +81,7 @@
       "_ModalShell-CxxVTqvZ.js"
     ],
     "css": [
-      "assets/main-CyYvahAW.css"
+      "assets/main-BahXEJkD.css"
     ],
     "assets": [
       "assets/poppins-500-C8OXljZJ.woff2",
@@ -102,7 +102,7 @@
     "isEntry": true
   },
   "resources/js/purchases/main.jsx": {
-    "file": "assets/main-CO93YjGG.js",
+    "file": "assets/main-CX4vorfz.js",
     "name": "main",
     "src": "resources/js/purchases/main.jsx",
     "isEntry": true,
@@ -112,7 +112,7 @@
       "_CameraScanner-DRGGuZgB.js"
     ],
     "css": [
-      "assets/main-CUw55vFK.css"
+      "assets/main-bJY4txgq.css"
     ]
   },
   "resources/js/pwa.js": {
@@ -120,6 +120,18 @@
     "name": "pwa",
     "src": "resources/js/pwa.js",
     "isEntry": true
+  },
+  "resources/js/stock-take-manager/main.jsx": {
+    "file": "assets/main-CypAguQU.js",
+    "name": "main",
+    "src": "resources/js/stock-take-manager/main.jsx",
+    "isEntry": true,
+    "imports": [
+      "_index-DHed1tRg.js"
+    ],
+    "css": [
+      "assets/main-DyNG-7Ey.css"
+    ]
   },
   "resources/js/stock-take/main.jsx": {
     "file": "assets/main-Cr6zXHkx.js",
@@ -132,7 +144,7 @@
       "_CameraScanner-DRGGuZgB.js"
     ],
     "dynamicImports": [
-      "node_modules/@zxing/browser/esm/index.js"
+      "../gadgetplug-search/node_modules/@zxing/browser/esm/index.js"
     ],
     "css": [
       "assets/main-DoSOKQJe.css"
@@ -145,18 +157,6 @@
     "isEntry": true,
     "css": [
       "assets/vendor-tours-CTZuBZOi.css"
-    ]
-  },
-  "resources/js/stock-take-manager/main.jsx": {
-    "file": "assets/main-CypAguQU.js",
-    "name": "main",
-    "src": "resources/js/stock-take-manager/main.jsx",
-    "isEntry": true,
-    "imports": [
-      "_index-DHed1tRg.js"
-    ],
-    "css": [
-      "assets/main-DyNG-7Ey.css"
     ]
   }
 }

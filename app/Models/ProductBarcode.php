@@ -17,6 +17,15 @@ class ProductBarcode extends Model
 
     protected static function booted(): void
     {
+        // Kept on the product's History tab.
+        static::created(fn (ProductBarcode $b) => \App\Services\Products\ProductActivityLog::barcode($b, 'barcode_added'));
+        static::updated(function (ProductBarcode $b) {
+            if ($b->wasChanged('barcode')) {
+                \App\Services\Products\ProductActivityLog::barcode($b, 'barcode_changed');
+            }
+        });
+        static::deleted(fn (ProductBarcode $b) => \App\Services\Products\ProductActivityLog::barcode($b, 'barcode_removed'));
+
         static::saving(function (ProductBarcode $barcode) {
             $barcode->barcode = trim((string) $barcode->barcode);
 

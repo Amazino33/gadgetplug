@@ -34,7 +34,7 @@ class Product extends Model implements HasMedia
     public function getActivitylogOptions(): LogOptions
     {
         return LogOptions::defaults()
-            ->logOnly(['name', 'online_name', 'meta_description', 'sku', 'price', 'cost_price', 'stock_quantity', 'status', 'category_id'])
+            ->logOnly(['name', 'online_name', 'meta_description', 'sku', 'barcode', 'brand', 'price', 'cost_price', 'stock_quantity', 'status', 'category_id'])
             ->logOnlyDirty()
             ->dontSubmitEmptyLogs();
     }

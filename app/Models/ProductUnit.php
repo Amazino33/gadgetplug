@@ -32,6 +32,14 @@ class ProductUnit extends Model
     {
         // The shop always comes from the product, never from the form, so a
         // unit cannot be filed under another shop by a crafted request.
+        // Kept on the product's History tab. The unit's barcodes go one by one
+        // first, so each removal is logged rather than vanishing with the
+        // database's cascade.
+        static::created(fn (ProductUnit $unit) => \App\Services\Products\ProductActivityLog::unit($unit, 'unit_added'));
+        static::updated(fn (ProductUnit $unit) => \App\Services\Products\ProductActivityLog::unit($unit, 'unit_changed'));
+        static::deleting(fn (ProductUnit $unit) => $unit->barcodes()->get()->each->delete());
+        static::deleted(fn (ProductUnit $unit) => \App\Services\Products\ProductActivityLog::unit($unit, 'unit_removed'));
+
         static::saving(function (ProductUnit $unit) {
             if ($unit->product_id && ! $unit->vendor_id) {
                 $unit->vendor_id = Product::whereKey($unit->product_id)->value('vendor_id');

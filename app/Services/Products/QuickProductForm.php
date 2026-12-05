@@ -599,19 +599,20 @@ class QuickProductForm
             ->whereNotIn('barcode', $keepBase ?: [''])
             // The main barcode's row is kept in step by Product::syncMainBarcode.
             ->where('barcode', '!=', (string) $product->getRawOriginal('barcode'))
-            ->delete();
+            // One by one, so each removal reaches the product's History tab.
+            ->get()->each->delete();
 
         $incoming = collect($in['extraUnits'] ?? [])->keyBy(fn ($u) => (int) ($u['id'] ?? 0));
 
         foreach ($product->extraUnits()->get() as $unit) {
             if (! $incoming->has($unit->id)) {
-                $unit->barcodes()->delete();
+                // Its barcodes are removed (and logged) by ProductUnit's deleting hook.
                 $unit->delete();
 
                 continue;
             }
 
-            $unit->barcodes()->whereNotIn('barcode', $incoming[$unit->id]['barcodes'] ?: [''])->delete();
+            $unit->barcodes()->whereNotIn('barcode', $incoming[$unit->id]['barcodes'] ?: [''])->get()->each->delete();
         }
     }
 

@@ -4,12 +4,16 @@ namespace App\Filament\Vendor\Resources\Products\Pages;
 
 use App\Filament\Vendor\Resources\Products\ProductResource;
 use App\Filament\Vendor\Resources\Products\Schemas\ProductForm;
+use App\Livewire\Vendor\ProductHistoryFeed;
 use App\Models\Product;
 use App\Support\Quantity;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Placeholder;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Components\Livewire;
+use Filament\Schemas\Components\Tabs;
+use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Illuminate\Support\HtmlString;
@@ -30,7 +34,23 @@ class ViewProduct extends ViewRecord
         $record = $this->record;
 
         return $schema->schema([
-            Grid::make(['default' => 1, 'lg' => 2])
+            Tabs::make('product')
+                ->persistTabInQueryString()
+                ->columnSpanFull()
+                ->tabs([
+                    Tab::make('Details')->schema([$this->details($record)]),
+
+                    // Loads when the tab is first opened, so the details stay quick.
+                    Tab::make('History')->schema([
+                        Livewire::make(ProductHistoryFeed::class, ['productId' => $record->id])->lazy(),
+                    ]),
+                ]),
+        ]);
+    }
+
+    private function details(Product $record): Grid
+    {
+        return Grid::make(['default' => 1, 'lg' => 2])
                 ->schema([
                     Section::make('Images')
                         ->schema([
@@ -82,8 +102,7 @@ class ViewProduct extends ViewRecord
                                 ->label('')
                                 ->content(fn (): HtmlString => new HtmlString($this->stockTiles($record))),
                         ]),
-                ]),
-        ]);
+                ]);
     }
 
     private function statusBadge(Product $record): string
