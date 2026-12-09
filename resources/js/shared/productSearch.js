@@ -15,8 +15,12 @@
  *     starts with what was typed, then word matches — and among equals, what
  *     this branch sells most (sold_30d) and what a shop's own words say
  *     (search_terms: keywords and learned shortcuts).
- *   - Only when nothing matches is a one-letter slip forgiven (two in long
- *     words), so typos still land without filling every list with noise.
+ *   - Rushed typing still lands. When the proper matches leave room in the
+ *     list, it is filled, below them, with looser ones: a one-letter slip
+ *     (two in long words), letters dropped in a hurry with the first one
+ *     right ("chrgr" for CHARGER, "pwr bnk" for POWER BANK), and letters
+ *     from inside a word ("arger" for CHARGER), the way Aronium's "contains"
+ *     search finds them. A looser match never pushes a proper one down.
  *
  * Each product is broken into words once, when the index is built; a search is
  * then a pass over prepared arrays, a few milliseconds for 10,000 products on
@@ -125,6 +129,42 @@ function nearPrefix(word, token) {
     return false;
 }
 
+/**
+ * Whether a typed word is the product word with letters left out: same first
+ * letter, the rest in order, within the first stretch of the word. "chrgr"
+ * is CHARGER, "pwr" is POWER, "bnk" is BANK; "cr" is too short to mean much.
+ */
+function lettersInOrder(word, token) {
+    if (word.length < 3 || word.length >= token.length || token[0] !== word[0]) return false;
+
+    // Rushed typing drops letters; it does not wander to the end of a long
+    // word. Without this "spr" would find every "s...p...r" word there is.
+    const reach = Math.min(token.length, word.length * 2 + 1);
+    let k = 1;
+
+    for (let i = 1; i < word.length; i++) {
+        while (k < reach && token[k] !== word[i]) k++;
+        if (k >= reach) return false;
+        k++;
+    }
+
+    return true;
+}
+
+/** Letters typed from inside a word: "arger" in CHARGER. Three or more. */
+const inside = (word, token) => word.length >= 3 && token.length > word.length && token.includes(word);
+
+/**
+ * How loosely a typed word can still mean a product word, best first, or 0.
+ * Only asked once the word has no proper match.
+ */
+function looseMatch(word, token) {
+    if (nearPrefix(word, token)) return 0.8;
+    if (inside(word, token)) return 0.7;
+    if (lettersInOrder(word, token)) return 0.6;
+    return 0;
+}
+
 /** Every code a product answers to, as the terminals' payloads carry them. */
 function codesOf(p) {
     const out = new Set();
@@ -177,7 +217,7 @@ export function prepare(product, { preferInStock = false } = {}) {
 
 /**
  * How well one prepared product answers the query, or null when it does not.
- * fuzzy: allow near-misses on words of four letters or more.
+ * fuzzy: also allow the loose matches (looseMatch) for words with no proper one.
  */
 function score(entry, query, qWords, fuzzy) {
     let total = 0;
@@ -205,9 +245,14 @@ function score(entry, query, qWords, fuzzy) {
 
         if (best === 0 && fuzzy) {
             for (let k = 0; k < entry.nameWords.length; k++) {
-                if (nearPrefix(w, entry.nameWords[k])) { best = 0.8; pos = k; usedFuzzy = true; break; }
+                const m = looseMatch(w, entry.nameWords[k]);
+                if (m > best) { best = m; pos = k; }
             }
-            if (best === 0) for (const t of entry.termWords) if (nearPrefix(w, t)) { best = 0.8; usedFuzzy = true; break; }
+            for (const t of [...entry.termWords, ...entry.brandWords]) {
+                const m = looseMatch(w, t);
+                if (m > best) best = m;
+            }
+            if (best > 0) usedFuzzy = true;
         }
 
         if (best === 0) return null;
@@ -294,6 +339,8 @@ function postingList() {
  * search(query) → [{ product, score, exact, fuzzy, prunable }], best first.
  * exact: the query is one of the product's codes (barcode, unit barcode, SKU).
  */
+const MAX_SCORED = 300;
+
 export function createProductSearch(products = [], options = {}) {
     const entries = new Map(); // id → prepared product
     const words = postingList(); // name, shop words, brand, SKU
@@ -354,15 +401,32 @@ export function createProductSearch(products = [], options = {}) {
             }
         }
 
-        if (fuzzy && w.length >= 4) {
-            // A slip is looked for only among whole words with the same first letter.
-            const sorted = words.keys();
-            const first = w[0];
-            for (let i = lowerBound(sorted, first); i < sorted.length && sorted[i][0] === first; i++) {
-                if (nearPrefix(w, sorted[i])) for (const id of words.map.get(sorted[i])) ids.add(id);
-            }
+        if (fuzzy && w.length >= 3) for (const id of looseIds(w)) ids.add(id);
+
+        return ids;
+    };
+
+    // The loose matches for a typed word go through the whole vocabulary (the
+    // shop's distinct words, a few thousand), so they are kept per word until
+    // the vocabulary changes: "oraimo chrgr" does not redo "oraimo" for every
+    // letter typed after it.
+    let looseCache = new Map();
+    let looseFor = null;
+
+    const looseIds = (w) => {
+        const sorted = words.keys();
+        if (looseFor !== sorted) { looseCache = new Map(); looseFor = sorted; }
+
+        let ids = looseCache.get(w);
+        if (ids) return ids;
+
+        ids = new Set();
+        for (const t of sorted) {
+            if (t.startsWith(w)) continue; // a proper match, already found
+            if (looseMatch(w, t)) for (const id of words.map.get(t)) ids.add(id);
         }
 
+        looseCache.set(w, ids);
         return ids;
     };
 
@@ -383,7 +447,23 @@ export function createProductSearch(products = [], options = {}) {
             candidates = next;
         }
 
-        for (const id of candidates) {
+        // One letter matches most of a shop. Scoring every product for it is
+        // what made the first keystroke the slow one; the list shows ten, so
+        // only the likeliest few hundred are scored: names that start with
+        // what was typed, then best sellers in stock.
+        let pool = candidates;
+        if (candidates.size > MAX_SCORED) {
+            pool = [...candidates]
+                .map((id) => {
+                    const e = entries.get(id);
+                    return [id, (e.name.startsWith(q) ? 10 : 0) + e.popularity + e.stockBonus];
+                })
+                .sort((a, b) => b[1] - a[1])
+                .slice(0, MAX_SCORED)
+                .map(([id]) => id);
+        }
+
+        for (const id of pool) {
             const entry = entries.get(id);
             const s = score(entry, q, qWords, fuzzy);
             if (s) out.push({ product: entry.product, ...s, exact: false });
@@ -432,13 +512,21 @@ export function createProductSearch(products = [], options = {}) {
                 product: entries.get(id).product, score: 100, exact: true, fuzzy: false, prunable: true,
             }));
 
-            let found = run(query, false);
-            if (!found.length && !exact.length) found = run(query, true);
-
+            const byScore = (a, b) => b.score - a.score || String(a.product.name).localeCompare(String(b.product.name));
             const seen = new Set(exact.map((r) => r.product.id));
-            found.sort((a, b) => b.score - a.score || String(a.product.name).localeCompare(String(b.product.name)));
 
-            return [...exact, ...found.filter((r) => !seen.has(r.product.id))].slice(0, limit);
+            const found = run(query, false).filter((r) => !seen.has(r.product.id)).sort(byScore);
+            found.forEach((r) => seen.add(r.product.id));
+
+            // Room left in the list: fill it with the loose matches, below
+            // every proper one, so rushed typing still finds the product and
+            // a careful search is never reshuffled by guesses.
+            let loose = [];
+            if (exact.length + found.length < limit) {
+                loose = run(query, true).filter((r) => !seen.has(r.product.id)).sort(byScore);
+            }
+
+            return [...exact, ...found, ...loose].slice(0, limit);
         },
     };
 }

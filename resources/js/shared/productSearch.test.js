@@ -35,8 +35,8 @@ describe('product search', () => {
         expect(find('tin peak')[0]).toBe('PEAK MILK TIN 400G');
     });
 
-    it('does not match the middle of a word', () => {
-        expect(find('ola')).toEqual([]);
+    it('matches letters from the middle of a word, as Aronium did, when nothing starts with them', () => {
+        expect(find('ola')).toEqual(['COCA-COLA 50CL', 'COCA-COLA 1L']);
     });
 
     it('ignores hyphens, spacing and unit spelling', () => {
@@ -52,8 +52,9 @@ describe('product search', () => {
         expect(find('semovta')[0]).toBe('GOLDEN PENNY SEMOVITA 1KG');
     });
 
-    it('does not guess at short words', () => {
-        expect(find('pek')).toEqual([]);
+    it('finds a short word typed with a letter dropped, but not from two letters', () => {
+        expect(find('pek')).toEqual(['PEAK MILK SACHET 16G', 'PEAK MILK TIN 400G']);
+        expect(find('pk')).toEqual([]);
     });
 
     it('puts a name that starts with the query above one that merely contains it', () => {
@@ -132,3 +133,55 @@ describe('distance', () => {
         expect(distance('abcdef', 'uvwxyz', 1)).toBe(2);
     });
 });
+
+// The till at a wholesale gadget counter: cashiers in a rush drop letters,
+// and the store came from Aronium, whose search matched inside words.
+describe('rushed typing at a gadget counter', () => {
+    const gadgets = [
+        { id: 1, name: 'ORAIMO 20W CHARGER TYPE C', sold_30d: 120 },
+        { id: 2, name: 'SAMSUNG 25W CHARGER', sold_30d: 80 },
+        { id: 3, name: 'ORAIMO POWER BANK 20000MAH', sold_30d: 60 },
+        { id: 4, name: 'ITEL POWER BANK 10000MAH', sold_30d: 10 },
+        { id: 5, name: 'USB-C CABLE 1M', sold_30d: 200 },
+        { id: 6, name: 'LIGHTNING CABLE 1M', sold_30d: 40 },
+        { id: 7, name: 'BLUETOOTH SPEAKER JBL GO 3', sold_30d: 15 },
+        { id: 8, name: 'CHROME USB FLASH 32GB', sold_30d: 5 },
+        { id: 9, name: 'IPHONE 13 SCREEN GUARD', sold_30d: 30 },
+    ];
+    const search = (q) => names(createProductSearch(gadgets).search(q));
+
+    it.each([
+        ['chrger', 'ORAIMO 20W CHARGER TYPE C'],          // a letter dropped
+        ['chrgr', 'ORAIMO 20W CHARGER TYPE C'],           // the vowels dropped
+        ['oraimo chrgr', 'ORAIMO 20W CHARGER TYPE C'],
+        ['pwr bnk', 'ORAIMO POWER BANK 20000MAH'],
+        ['powr bank', 'ORAIMO POWER BANK 20000MAH'],
+        ['arger', 'ORAIMO 20W CHARGER TYPE C'],           // the start missed, as Aronium's contains search found
+        ['blutooth', 'BLUETOOTH SPEAKER JBL GO 3'],
+        ['lightnig cable', 'LIGHTNING CABLE 1M'],
+        ['scren gaurd', 'IPHONE 13 SCREEN GUARD'],
+        ['cabel', 'USB-C CABLE 1M'],
+    ])('"%s" finds %s', (q, expected) => {
+        expect(search(q)).toContain(expected);
+    });
+
+    it('never puts a loose match above a proper one', () => {
+        // "chr" properly starts CHROME; CHARGER only matches with letters left out.
+        const list = search('chr');
+        expect(list[0]).toBe('CHROME USB FLASH 32GB');
+        expect(list.indexOf('ORAIMO 20W CHARGER TYPE C')).toBeGreaterThan(0);
+    });
+
+    it('adds no loose matches once the proper ones fill the list', () => {
+        const many = Array.from({ length: 12 }, (_, i) => ({ id: 100 + i, name: `CHARGER MODEL ${i}` }));
+        const index = createProductSearch([...many, { id: 1, name: 'XCHARGERX ADAPTER' }]);
+        expect(names(index.search('charger', { limit: 10 }))).not.toContain('XCHARGERX ADAPTER');
+    });
+
+    it('a loose match is never pruned on the say-so of the server', () => {
+        const [hit] = createProductSearch(gadgets).search('chrgr');
+        expect(hit.fuzzy).toBe(true);
+        expect(hit.prunable).toBe(false);
+    });
+});
+

@@ -13,6 +13,37 @@ import { createSearchLearner } from '../../shared/searchLearning';
 // someone still typing does not send a request per letter.
 const SERVER_DELAY_MS = 250;
 
+// How long a keystroke waits before the device searches. Short enough that a
+// cashier sees the list follow every letter, as on Aronium; long enough that
+// a scanner's burst of digits (a few ms apart) is one search, not thirteen.
+const TYPING_DELAY_MS = 30;
+
+// The server caps a search at this many; under it, its answer is the whole list.
+const SERVER_LIMIT = 20;
+
+/**
+ * The server's answer laid over what is on screen, without moving anything:
+ * every row keeps its place with the server's fresh figures; a row the server
+ * no longer sells is kept, marked unavailable (unless only the device could
+ * have matched it — a forgiven typo — when its absence proves nothing); and
+ * what only the server found goes underneath, in this search's own order.
+ */
+export function steadyMerge(shown, data, q, unprunable = new Set()) {
+    const live = new Map(data.map((p) => [p.id, p]));
+    const complete = data.length < SERVER_LIMIT;
+
+    const kept = shown.map((p) => {
+        if (live.has(p.id)) return live.get(p.id);
+        if (complete && !unprunable.has(p.id)) return { ...p, unavailable: true };
+        return p;
+    });
+
+    const onScreen = new Set(shown.map((p) => p.id));
+    const added = rankProducts(data.filter((p) => !onScreen.has(p.id)), q, { preferInStock: true });
+
+    return [...kept, ...added].slice(0, SERVER_LIMIT);
+}
+
 const SearchBar = forwardRef(function SearchBar({
     vendorId,
     onSelect,
@@ -149,6 +180,13 @@ const SearchBar = forwardRef(function SearchBar({
      * or a new product can be invisible to it for that long. The server is
      * asked behind every search to close that gap — but in the background.
      *
+     * Its answer never moves a row. It used to reorder the list, add rows
+     * above and take rows out, a moment after the cashier had read it and
+     * was reaching for one — "the list jumping". Now each row on screen stays
+     * where it is with its figures refreshed; a product the server no longer
+     * sells stays in its place marked unavailable and cannot be added; and
+     * anything only the server knew is added at the bottom.
+     *
      * An earlier version made Enter wait for this answer and swapped the list
      * out from under the cashier with a spinner while it came, which made
      * every scan as slow as the connection. Nothing waits on it now: the
@@ -183,7 +221,7 @@ const SearchBar = forwardRef(function SearchBar({
             // sold out, unpublished or moved — and must stop being offered.
             // Except a device match the server could not have made (a typo
             // forgiven, a word joined up): its absence proves nothing.
-            if (data.length < 20) {
+            if (data.length < SERVER_LIMIT) {
                 const live = new Set(data.map((p) => p.id));
                 const gone = local.filter((p) => !live.has(p.id) && !unprunable.has(p.id)).map((p) => p.id);
                 if (gone.length) {
@@ -197,27 +235,7 @@ const SearchBar = forwardRef(function SearchBar({
         if (!latestSearch.isCurrent(token)) return;
         if (inputRef.current && inputRef.current.value.trim() !== q) return;
 
-        // Keep the highlight on the product, not the row number — the server
-        // may order or filter differently, and Enter must still add what the
-        // cashier is looking at. If that product is gone, nothing is
-        // highlighted, so Enter adds nothing rather than its neighbour.
-        // The server's answer and the device's, together, in the device's
-        // order — so the list does not reshuffle under the cashier, and what
-        // only the device found (a forgiven typo) stays.
-        const live = new Map(data.map((p) => [p.id, p]));
-        const merged = [
-            ...data,
-            ...local.filter((p) => !live.has(p.id) && unprunable.has(p.id)),
-        ];
-        const ranked = rankProducts(merged, q, { preferInStock: true }).slice(0, 20);
-
-        const shown = resultsRef.current;
-        setActiveIndex((prev) => {
-            if (prev < 0) return prev;
-            const id = shown[prev]?.id;
-            return ranked.findIndex((p) => p.id === id);
-        });
-        setResults(ranked);
+        setResults(steadyMerge(resultsRef.current, data, q, unprunable));
     };
 
     // Everything Enter does ends here: the box empty and ready for the next
@@ -238,6 +256,10 @@ const SearchBar = forwardRef(function SearchBar({
     };
 
     const pick = (product) => {
+        // Sold out or taken off sale since the till last loaded: shown so the
+        // list does not jump, but not for sale.
+        if (product.unavailable) return;
+
         learner.picked(product, query, resultsRef.current.findIndex((p) => p.id === product.id));
         reset();
         onSelect(product);
@@ -303,7 +325,7 @@ const SearchBar = forwardRef(function SearchBar({
         setQuery(q);
         setScanMiss('');
         clearTimeout(debounceRef.current);
-        debounceRef.current = setTimeout(() => search(q), 120);
+        debounceRef.current = setTimeout(() => search(q), TYPING_DELAY_MS);
     };
 
     /**
@@ -342,7 +364,7 @@ const SearchBar = forwardRef(function SearchBar({
         let list = results;
 
         // A scanner types its whole payload and hits Enter well inside the
-        // 120ms this box waits before searching at all, so what is on screen
+        // moment this box waits before searching at all, so what is on screen
         // is still the answer to a half-typed barcode, or to nothing. Enter
         // therefore finishes the search it interrupted before judging it,
         // rather than reading a list that does not describe the box.
@@ -370,7 +392,9 @@ const SearchBar = forwardRef(function SearchBar({
         if (onScan) {
             const scanned = scanFor({ query: trimmed, results: list, burst: arrivedInABurst });
 
-            if (scanned) { takeScan(scanned); return; }
+            // A row marked unavailable is not for sale: a scan of it goes on to
+            // ask the server, which says why ("out of stock", "hidden"...).
+            if (scanned && !scanned.unavailable) { takeScan(scanned); return; }
 
             // Shaped like a barcode, and nothing on the device carries it. The
             // device's copy is up to ten minutes old, so a barcode added in the
@@ -505,7 +529,8 @@ const SearchBar = forwardRef(function SearchBar({
                             onMouseDown={(e) => e.preventDefault()}
                             onClick={() => pick(p)}
                             aria-selected={highlighted === index}
-                            className={`w-full flex items-center gap-3 px-4 py-3 hover:bg-gray-50 dark:hover:bg-gray-800 text-left border-b border-gray-50 dark:border-gray-800 last:border-0 ${highlighted === index ? 'bg-gray-100 dark:bg-gray-800' : ''}`}
+                            aria-disabled={p.unavailable || undefined}
+                            className={`w-full flex items-center gap-3 px-4 py-3 hover:bg-gray-50 dark:hover:bg-gray-800 text-left border-b border-gray-50 dark:border-gray-800 last:border-0 ${highlighted === index ? 'bg-gray-100 dark:bg-gray-800' : ''} ${p.unavailable ? 'opacity-50 cursor-not-allowed' : ''}`}
                         >
                             {p.image
                                 ? <img src={p.image} className="w-10 h-10 rounded-lg object-cover shrink-0" />
@@ -517,9 +542,13 @@ const SearchBar = forwardRef(function SearchBar({
                             </div>
                             <div className="text-right shrink-0">
                                 <p className="text-sm font-semibold text-gray-800 dark:text-gray-100">₦{Number(p.price).toLocaleString()}</p>
-                                <p className={`text-xs ${p.is_low_stock ? 'text-orange-500' : 'text-gray-400 dark:text-gray-500'}`}>
-                                    {formatQty(p.available_stock)} left
-                                </p>
+                                {p.unavailable ? (
+                                    <p className="text-xs text-red-500">No longer available</p>
+                                ) : (
+                                    <p className={`text-xs ${p.is_low_stock ? 'text-orange-500' : 'text-gray-400 dark:text-gray-500'}`}>
+                                        {formatQty(p.available_stock)} left
+                                    </p>
+                                )}
                                 {p.reserved > 0 && (
                                     <p className="text-[11px] text-amber-600 dark:text-amber-400" title="Held by online order(s) not yet dispatched">
                                         {p.reserved} reserved online

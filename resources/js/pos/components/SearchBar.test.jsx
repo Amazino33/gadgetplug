@@ -310,7 +310,7 @@ describe('the server keeps the figures fresh without slowing anything down', () 
         expect(onSelect).toHaveBeenCalledWith(restockedCable);
     });
 
-    it('writes the fresh figures to the device, and drops what the server no longer sells', async () => {
+    it('writes the fresh figures to the device, and marks what the server no longer sells instead of pulling the row away', async () => {
         const { db } = await import('../lib/db');
         db.products.bulkPut.mockClear();
         db.products.bulkDelete.mockClear();
@@ -325,7 +325,56 @@ describe('the server keeps the figures fresh without slowing anything down', () 
 
         await waitFor(() => expect(db.products.bulkDelete).toHaveBeenCalledWith([charger.id]));
         expect(db.products.bulkPut).toHaveBeenCalledWith([cable]);
-        await waitFor(() => expect(screen.queryByText('Samsung 25W Charger')).toBeNull());
+        // Still on screen, in the same row, but plainly not for sale.
+        expect(await screen.findByText('No longer available')).toBeDefined();
+        expect(screen.getAllByRole('button')[0].textContent).toContain('Samsung 25W Charger');
+    });
+
+    it('never moves a row: a differently ordered answer keeps the list as the cashier read it', async () => {
+        const api = (await import('../lib/api')).default;
+        // Same two products, the other way round, the cable restocked.
+        api.get.mockResolvedValue({ data: [{ ...cable, available_stock: 40 }, charger] });
+
+        render(<SearchBar vendorId={1} onSelect={vi.fn()} />);
+
+        await type('samsung');
+        await screen.findByText('Samsung Cable');
+        const before = screen.getAllByRole('button').map((b) => b.textContent.split('₦')[0]);
+
+        expect(await screen.findByText('40 left')).toBeDefined();
+        const after = screen.getAllByRole('button').map((b) => b.textContent.split('₦')[0]);
+
+        expect(after).toEqual(before);
+    });
+
+    it('puts what only the server knew underneath, never above, what is already showing', async () => {
+        const api = (await import('../lib/api')).default;
+        api.get.mockResolvedValue({ data: [addedToday, charger, cable] });
+
+        render(<SearchBar vendorId={1} onSelect={vi.fn()} />);
+
+        await type('samsung');
+        await screen.findByText('Samsung A55 (added today)');
+
+        const rows = screen.getAllByRole('button').map((b) => b.textContent);
+        expect(rows[0]).toContain('Samsung 25W Charger');
+        expect(rows[rows.length - 1]).toContain('Samsung A55 (added today)');
+    });
+
+    it('a row marked no longer available cannot be added, by tap or by Enter', async () => {
+        const api = (await import('../lib/api')).default;
+        api.get.mockResolvedValue({ data: [cable] }); // the charger sold out
+
+        const onSelect = vi.fn();
+        render(<SearchBar vendorId={1} onSelect={onSelect} />);
+
+        await type('samsung');
+        await screen.findByText('No longer available');
+
+        await userEvent.click(screen.getByText('Samsung 25W Charger'));
+        await userEvent.keyboard('{ArrowDown}{Enter}');
+
+        expect(onSelect).not.toHaveBeenCalled();
     });
 
     it('a late answer does not reopen the list after a product has been picked', async () => {
