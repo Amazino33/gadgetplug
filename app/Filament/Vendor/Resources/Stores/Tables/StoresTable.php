@@ -38,6 +38,22 @@ class StoresTable
                     ->formatStateUsing(fn ($state) => $state ? 'Open' : 'Closed')
                     ->color(fn ($state) => $state ? 'success' : 'danger'),
 
+                // Only a branch that differs from the shop says so; the rest
+                // read "Shop setting" so the odd one out stands out.
+                TextColumn::make('allow_negative_stock')
+                    ->label('Below zero')
+                    ->badge()
+                    ->state(fn (Store $record): string => match ($record->allow_negative_stock) {
+                        true => 'Allowed',
+                        false => 'Blocked',
+                        default => 'Shop setting',
+                    })
+                    ->color(fn (string $state): string => match ($state) {
+                        'Allowed' => 'warning',
+                        'Blocked' => 'info',
+                        default => 'gray',
+                    }),
+
                 TextColumn::make('products_held')
                     ->label('Products')
                     ->state(fn (Store $record): int => self::metrics($record)->product_count),

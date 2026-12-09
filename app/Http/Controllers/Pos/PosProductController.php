@@ -7,6 +7,7 @@ use App\Models\Product;
 use App\Models\ProductBarcode;
 use App\Models\ProductStoreStock;
 use App\Models\ProductUnit;
+use App\Models\Store;
 use App\Models\Vendor;
 use App\Services\Inventory\NegativeStock;
 use App\Services\Inventory\TillStore;
@@ -26,6 +27,9 @@ class PosProductController extends Controller
 
     /** @var array<int, array> product id → learned search words that count */
     private array $learned = [];
+
+    /** The till's branch, loaded once by branchCatalogue() for format(). */
+    private ?Store $branch = null;
 
     public function __construct(
         private PosPriceFloor $priceFloor,
@@ -119,7 +123,7 @@ class PosProductController extends Controller
             ! $live => 'it is not published (it is a draft, archived or scheduled). Set its Status to Published.',
             ! $product->show_in_pos => '"Show in POS" is turned off on the product.',
             (int) $product->store_id !== $storeId => 'it belongs to another branch.',
-            $onShelf <= 0 && ! NegativeStock::allowed($product, $vendor) => 'it has no stock at this branch. Add stock with a count, a procurement or Stock Adjustment — or allow selling below zero.',
+            $onShelf <= 0 && ! NegativeStock::allowed($product, $vendor, $storeId) => 'it has no stock at this branch. Add stock with a count, a procurement or Stock Adjustment — or allow selling below zero.',
             default => null,
         };
 
@@ -248,10 +252,12 @@ class PosProductController extends Controller
     private function branchCatalogue(Request $request)
     {
         $storeId = TillStore::resolve($request->user(), (int) $request->vendor_id);
+        $this->branch = Store::find($storeId);
 
-        // A product the shop sells below zero stays on the till with nothing
-        // on the shelf — that is the whole point of allowing it.
-        $shopAllowsNegative = (bool) Vendor::whereKey($request->vendor_id)->value('allow_negative_stock');
+        // A product this branch sells below zero stays on the till with
+        // nothing on the shelf — that is the whole point of allowing it. The
+        // branch's own setting decides, or the shop's when it has none.
+        $branchAllowsNegative = NegativeStock::atBranch(Vendor::find($request->vendor_id), $this->branch);
 
         return Product::visibleInPos()
             ->where('products.vendor_id', $request->vendor_id)
@@ -264,7 +270,7 @@ class PosProductController extends Controller
                     ->where('product_store_stock.store_id', $storeId)
                     ->whereRaw('product_store_stock.quantity - product_store_stock.reserved > 0'))
                 ->orWhere('products.negative_stock_override', true)
-                ->when($shopAllowsNegative, fn ($q) => $q->orWhereNull('products.negative_stock_override')))
+                ->when($branchAllowsNegative, fn ($q) => $q->orWhereNull('products.negative_stock_override')))
             ->select($this->columns())
             ->addSelect([
                 'store_quantity' => ProductStoreStock::select('quantity')
@@ -336,7 +342,7 @@ class PosProductController extends Controller
             'on_hand' => $p->storeQuantity(),
             'base_unit' => $p->base_unit ?: 'Piece',
             'default_unit_id' => $p->default_unit_id,
-            'allow_negative' => NegativeStock::allowed($p, $vendor),
+            'allow_negative' => NegativeStock::allowed($p, $vendor, $this->branch),
             'units' => $this->formatUnits($p, $vendor),
             // Every code this product answers to; unit_id null = base unit.
             // A bigger unit's SKU is listed with its barcodes: the till already

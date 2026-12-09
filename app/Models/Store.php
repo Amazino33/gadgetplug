@@ -31,6 +31,8 @@ class Store extends Model
     protected $casts = [
         'is_default' => 'boolean',
         'is_active' => 'boolean',
+        // null = follow the shop's setting. See NegativeStock.
+        'allow_negative_stock' => 'boolean',
     ];
 
     // Per-vendor uniqueness via extraScope, exactly as Product does it: two
@@ -154,7 +156,7 @@ class Store extends Model
     public function getActivitylogOptions(): LogOptions
     {
         return LogOptions::defaults()
-            ->logOnly(['name', 'is_default', 'is_active', 'address', 'phone'])
+            ->logOnly(['name', 'is_default', 'is_active', 'address', 'phone', 'allow_negative_stock'])
             ->logOnlyDirty()
             ->dontSubmitEmptyLogs()
             ->setDescriptionForEvent(fn (string $event) => 'Store '.$event);

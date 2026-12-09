@@ -14,6 +14,7 @@ use App\Models\PosSale;
 use App\Models\PosSaleItem;
 use App\Models\PosSalePayment;
 use App\Models\Product;
+use App\Models\Store;
 use App\Models\User;
 use App\Models\Vendor;
 use App\Rules\QuantityStep;
@@ -181,6 +182,9 @@ class PosSaleController extends Controller
             $request->filled('store_id') ? (int) $request->store_id : null,
         );
 
+        // Its own "sell below zero" setting, when it has one.
+        $branch = Store::find($storeId);
+
         // Derived from the till's offline_id, exactly as PosSyncController does.
         //
         // The two paths used different schemes: sync built the reference from
@@ -224,7 +228,7 @@ class PosSaleController extends Controller
             // MySQL kills one of the two transactions precisely so the other can
             // finish, and the killed one succeeds on a retry. Laravel re-runs
             // the closure for exactly this class of error.
-            $sale = DB::transaction(function () use ($request, $adjustStock, $priceFloor, $vendor, $revenue, $reference, $storeId, $lines, $products) {
+            $sale = DB::transaction(function () use ($request, $adjustStock, $priceFloor, $vendor, $revenue, $reference, $storeId, $branch, $lines, $products) {
                 $subtotal = collect($lines)->sum(function ($item) {
                     return $item['line_gross'] - ($item['discount_amount'] ?? 0);
                 });
@@ -370,10 +374,11 @@ class PosSaleController extends Controller
                         // Off the shelf the customer is standing at, not the
                         // vendor's default branch.
                         store: $sale->store_id,
-                        // Refused below zero unless the shop (or this product) has
-                        // chosen to allow it — in which case the sale goes through
-                        // and the shortfall shows on the Negative Stock report.
-                        allowNegative: $product ? NegativeStock::allowed($product, $vendor) : false,
+                        // Refused below zero unless this product, this branch or
+                        // the shop has chosen to allow it — in which case the sale
+                        // goes through and the shortfall shows on the Negative
+                        // Stock report.
+                        allowNegative: $product ? NegativeStock::allowed($product, $vendor, $branch) : false,
                     );
 
                     // What these units genuinely cost, from the batches they came

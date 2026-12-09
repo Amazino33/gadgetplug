@@ -182,7 +182,7 @@ class StoreProfile extends Page
                         // can override this either way from its own form.
                         Toggle::make('allow_negative_stock')
                             ->label('Allow selling below zero stock')
-                            ->helperText('When on, the till can sell more than your records say you have — useful when goods arrive before they are entered. Shortfalls appear on the Negative Stock report.')
+                            ->helperText('When on, the till can sell more than your records say you have — useful when goods arrive before they are entered. Shortfalls appear on the Negative Stock report. A branch can be set differently from Stores → edit the branch.')
                             ->default(false),
 
                         // On is how search has always behaved. Scans follow it

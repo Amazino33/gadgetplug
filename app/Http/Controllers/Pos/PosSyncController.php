@@ -12,6 +12,7 @@ use App\Models\PosSale;
 use App\Models\PosSaleItem;
 use App\Models\PosSalePayment;
 use App\Models\Product;
+use App\Models\Store;
 use App\Models\Vendor;
 use App\Services\Inventory\NegativeStock;
 use App\Services\Inventory\TillStore;
@@ -150,6 +151,9 @@ class PosSyncController extends Controller
                     isset($payload['store_id']) ? (int) $payload['store_id'] : null,
                 );
 
+                // Its own "sell below zero" setting, when it has one.
+                $branch = Store::find($storeId);
+
                 // The till enforces the floor before completing an offline
                 // sale, so reaching here below it means the cached rules were
                 // bypassed or tampered with. Re-checked on the pre-VAT goods
@@ -191,7 +195,7 @@ class PosSyncController extends Controller
 
                 $savedSale = null;
 
-                DB::transaction(function () use ($payload, $request, $adjustStock, $existingRef, $storeId, $lines, $products, $vendor, $clientToken, &$savedSale) {
+                DB::transaction(function () use ($payload, $request, $adjustStock, $existingRef, $storeId, $branch, $lines, $products, $vendor, $clientToken, &$savedSale) {
                     $sale = PosSale::create([
                         'public_token' => $clientToken,
                         'reference' => $existingRef,
@@ -295,7 +299,7 @@ class PosSyncController extends Controller
                             reference: $sale->reference,
                             description: PosSaleController::stockDescription('Offline shop sale sync', $item),
                             store: $sale->store_id,
-                            allowNegative: $product ? NegativeStock::allowed($product, $vendor) : false,
+                            allowNegative: $product ? NegativeStock::allowed($product, $vendor, $branch) : false,
                             // The goods left at the till's time, not when it
                             // reached signal. A stock take counting the shelf
                             // in between depends on knowing which side of the

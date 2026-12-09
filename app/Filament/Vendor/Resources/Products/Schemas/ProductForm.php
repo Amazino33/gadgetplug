@@ -1055,7 +1055,7 @@ class ProductForm
                     ->placeholder('Follow shop setting')
                     ->formatStateUsing(fn ($state) => $state === null ? null : ($state ? '1' : '0'))
                     ->dehydrateStateUsing(fn ($state) => $state === null || $state === '' ? null : (bool) (int) $state)
-                    ->helperText('Shop setting is under Store Profile → Sales Point Settings.'),
+                    ->helperText("When left to follow, the branch's setting decides (Stores → edit a branch), or the shop's under Store Profile → Sales Point Settings."),
 
                 Toggle::make('is_service')
                     ->label('This is a service, not a physical item')
