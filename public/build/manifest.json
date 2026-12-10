@@ -1,4 +1,10 @@
 {
+  "../gadgetplug-search/node_modules/@zxing/browser/esm/index.js": {
+    "file": "assets/index-B2ZkNDM-.js",
+    "name": "index",
+    "src": "../gadgetplug-search/node_modules/@zxing/browser/esm/index.js",
+    "isDynamicEntry": true
+  },
   "_CameraScanner-DRGGuZgB.js": {
     "file": "assets/CameraScanner-DRGGuZgB.js",
     "name": "CameraScanner",
@@ -6,11 +12,11 @@
       "_index-DHed1tRg.js"
     ],
     "dynamicImports": [
-      "node_modules/@zxing/browser/esm/index.js"
+      "../gadgetplug-search/node_modules/@zxing/browser/esm/index.js"
     ]
   },
-  "_ModalShell-D1ttIJ_O.js": {
-    "file": "assets/ModalShell-D1ttIJ_O.js",
+  "_ModalShell-DOVgKkoF.js": {
+    "file": "assets/ModalShell-DOVgKkoF.js",
     "name": "ModalShell",
     "imports": [
       "_index-DHed1tRg.js"
@@ -23,12 +29,6 @@
   "_index-DHed1tRg.js": {
     "file": "assets/index-DHed1tRg.js",
     "name": "index"
-  },
-  "node_modules/@zxing/browser/esm/index.js": {
-    "file": "assets/index-B2ZkNDM-.js",
-    "name": "index",
-    "src": "node_modules/@zxing/browser/esm/index.js",
-    "isDynamicEntry": true
   },
   "resources/css/app.css": {
     "file": "assets/app-B95HxFVo.css",
@@ -70,15 +70,24 @@
     "src": "resources/js/app.js",
     "isEntry": true
   },
+  "resources/js/panel-loading.js": {
+    "file": "assets/panel-loading-Bn6OZ07X.js",
+    "name": "panel-loading",
+    "src": "resources/js/panel-loading.js",
+    "isEntry": true,
+    "css": [
+      "assets/panel-loading-BgA4Bxg0.css"
+    ]
+  },
   "resources/js/pos/main.jsx": {
-    "file": "assets/main-C008sxGn.js",
+    "file": "assets/main-CyleasAJ.js",
     "name": "main",
     "src": "resources/js/pos/main.jsx",
     "isEntry": true,
     "imports": [
       "_index-DHed1tRg.js",
       "_import-wrapper-prod-D8rRdVuK.js",
-      "_ModalShell-D1ttIJ_O.js"
+      "_ModalShell-DOVgKkoF.js"
     ],
     "css": [
       "assets/main-BahXEJkD.css"
@@ -102,13 +111,13 @@
     "isEntry": true
   },
   "resources/js/purchases/main.jsx": {
-    "file": "assets/main-D6_q1MAs.js",
+    "file": "assets/main-pU_-CmOs.js",
     "name": "main",
     "src": "resources/js/purchases/main.jsx",
     "isEntry": true,
     "imports": [
       "_index-DHed1tRg.js",
-      "_ModalShell-D1ttIJ_O.js",
+      "_ModalShell-DOVgKkoF.js",
       "_CameraScanner-DRGGuZgB.js"
     ],
     "css": [
@@ -144,7 +153,7 @@
       "_CameraScanner-DRGGuZgB.js"
     ],
     "dynamicImports": [
-      "node_modules/@zxing/browser/esm/index.js"
+      "../gadgetplug-search/node_modules/@zxing/browser/esm/index.js"
     ],
     "css": [
       "assets/main-DoSOKQJe.css"
