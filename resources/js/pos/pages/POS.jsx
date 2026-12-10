@@ -163,6 +163,9 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
         try { return JSON.parse(localStorage.getItem('pos_cart')) || []; } catch { return []; }
     });
     const [selectedIdx, setSelectedIdx]   = useState(null);
+    // The line the last add touched, with a counter so the same line added
+    // again is still news: the cart scrolls to it and flashes it.
+    const [reveal, setReveal]             = useState(null);
     // Picked from the search box, not yet in the sale. Held here rather than
     // added so that Escape at the quantity box means nothing happened.
     const [pendingProduct, setPendingProduct] = useState(null);
@@ -431,6 +434,7 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
         setCart((prev) => {
             const { items, index } = addToCart(prev, product, qty, priceModeRef.current);
             setSelectedIdx(index);
+            setReveal((r) => ({ idx: index, n: (r?.n ?? 0) + 1 }));
             return items;
         });
 
@@ -1061,6 +1065,7 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
                         onPriceTypeChange={changeLinePriceType}
                         onSetDefaultUnit={setDefaultUnit}
                         allowPriceChange={ALLOW_PRICE_CHANGE}
+                        reveal={reveal}
                         // A typed quantity ends with the caret back in the scan
                         // box, so the next scan just goes. After the field has
                         // gone, which is why it waits a tick.

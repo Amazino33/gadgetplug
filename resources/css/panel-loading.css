@@ -1,0 +1,118 @@
+/* ── Loading: three bouncing dots ─────────────────────────────────────────────
+   See resources/js/panel-loading.js. The colour is the panel's own primary
+   colour, so each shop's brand carries through. */
+
+/* The part being refreshed fades and can't be clicked again until it is back. */
+[data-bz-loading] {
+    /* !important: Filament sets an inline opacity on the page area for its
+       own fade-in, which would otherwise win. */
+    opacity: 0.45 !important;
+    pointer-events: none;
+    transition: opacity 0.15s ease;
+}
+
+.bz-loading {
+    position: fixed;
+    /* Above the page, below Filament's dropdowns, modals and top bar. */
+    z-index: 20;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    padding-top: var(--bz-pad, 24px);
+    cursor: progress;
+    animation: bz-fade-in 0.15s ease both;
+}
+
+.bz-loading__pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.55rem 1rem;
+    border-radius: 9999px;
+    background: #fff;
+    box-shadow: 0 6px 24px rgb(0 0 0 / 0.12), 0 0 0 1px rgb(0 0 0 / 0.04);
+}
+
+.dark .bz-loading__pill {
+    background: rgb(24 24 27);
+    box-shadow: 0 6px 24px rgb(0 0 0 / 0.5), 0 0 0 1px rgb(255 255 255 / 0.08);
+}
+
+.bz-loading__dots {
+    display: inline-flex;
+    align-items: flex-end;
+    gap: 5px;
+    height: 18px;
+}
+
+.bz-loading__dots i {
+    width: 9px;
+    height: 9px;
+    border-radius: 9999px;
+    background: var(--primary-600, #068b03);
+    animation: bz-bounce 0.9s ease-in-out infinite;
+}
+
+.dark .bz-loading__dots i { background: var(--primary-400, #2fbf2c); }
+
+.bz-loading__dots i:nth-child(2) { animation-delay: 0.15s; }
+.bz-loading__dots i:nth-child(3) { animation-delay: 0.3s; }
+
+.bz-loading__label {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: rgb(55 65 81);
+}
+
+.dark .bz-loading__label { color: rgb(229 231 235); }
+
+@keyframes bz-bounce {
+    0%, 80%, 100% { transform: translateY(0); opacity: 0.55; }
+    40% { transform: translateY(-9px); opacity: 1; }
+}
+
+@keyframes bz-fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+/* ── A pressed button: the same three dots in place of its label ─────────── */
+[data-bz-pressed] {
+    position: relative;
+    pointer-events: none;
+    -webkit-text-fill-color: transparent;
+}
+
+[data-bz-pressed] > * { visibility: hidden; }
+
+[data-bz-pressed]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    width: 6px;
+    height: 6px;
+    border-radius: 9999px;
+    /* currentColor is the button's own text colour, kept by the fill trick above. */
+    background: currentColor;
+    box-shadow: -10px 0 currentColor, 10px 0 currentColor;
+    animation: bz-button-dots 0.9s ease-in-out infinite;
+}
+
+@keyframes bz-button-dots {
+    0%, 100% { box-shadow: -10px 2px currentColor, 10px 0 currentColor; transform: translateY(0); }
+    33% { box-shadow: -10px -3px currentColor, 10px 0 currentColor; transform: translateY(0); }
+    66% { box-shadow: -10px 0 currentColor, 10px 0 currentColor; transform: translateY(-3px); }
+    83% { box-shadow: -10px 3px currentColor, 10px -3px currentColor; transform: translateY(3px); }
+}
+
+/* Less motion asked for: the dots fade in turn instead of jumping. */
+@media (prefers-reduced-motion: reduce) {
+    .bz-loading__dots i { animation-name: bz-fade-dots; }
+    [data-bz-pressed]::after { animation: none; opacity: 0.7; }
+}
+
+@keyframes bz-fade-dots {
+    0%, 80%, 100% { opacity: 0.3; }
+    40% { opacity: 1; }
+}

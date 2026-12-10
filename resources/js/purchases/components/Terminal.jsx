@@ -10,6 +10,7 @@ import { CreateProductModal, GrnModal, PaymentModal, SupplierModal } from './Mod
 import CameraScanner from './CameraScanner';
 import { createSearchLearner } from '../../shared/searchLearning';
 import { canDetectBarcodes, isTouch, useWide } from '../lib/device';
+import { revealLine } from '../../shared/revealLine';
 
 const CONFIG = window.PURCHASES_CONFIG ?? {};
 const STEP = Number(CONFIG.roundingStep ?? 50);
@@ -212,8 +213,13 @@ export default function Terminal({ active, resume, onResumed, onSaved, refreshKe
 
     // ── Adding ────────────────────────────────────────────────
     const add = useCallback((product) => {
-        setLines((prev) => addProduct(prev, product).lines);
-        setFlash({ id: product.id, unitId: product.scanned_unit_id ?? null, at: Date.now() });
+        // The exact line it landed on — new, or one more on a line already
+        // there — lights up and is scrolled into view.
+        setLines((prev) => {
+            const { lines: next, key } = addProduct(prev, product);
+            setFlash({ key, at: Date.now() });
+            return next;
+        });
         setLastScan({ name: product.name, at: Date.now() });
         setErrors({});
     }, []);
@@ -491,7 +497,7 @@ export default function Terminal({ active, resume, onResumed, onSaved, refreshKe
     const lineProps = (line, i) => ({
         line,
         index: i,
-        flash: flash && flash.id === line.product.id && (flash.unitId ?? line.unitId) === line.unitId ? flash.at : null,
+        flash: flash && flash.key === line.key ? flash.at : null,
         errors,
         onChange: (patch) => update(line.key, patch),
         onUnit: (unitId) => setLines((prev) => prev.map((l) => (l.key === line.key ? changeUnit(l, unitId) : l))),
@@ -542,7 +548,7 @@ export default function Terminal({ active, resume, onResumed, onSaved, refreshKe
         <div className={`${active ? 'flex' : 'hidden'} flex-1 min-h-0 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden`}>
             <div className="flex min-w-0 shrink-0 flex-col lg:flex-1 lg:shrink lg:overflow-hidden">
                 {/* Scan bar */}
-                <div className="sticky top-0 z-20 shrink-0 border-b border-gray-100 dark:border-gray-800 bg-white dark:bg-gray-900 px-3 py-3 sm:px-4 lg:relative">
+                <div data-pin="top" className="sticky top-0 z-20 shrink-0 border-b border-gray-100 dark:border-gray-800 bg-white dark:bg-gray-900 px-3 py-3 sm:px-4 lg:relative">
                     <div className="flex items-center gap-2">
                         <div className="relative flex-1">
                             <svg className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-orange-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
@@ -657,7 +663,7 @@ export default function Terminal({ active, resume, onResumed, onSaved, refreshKe
                         // truncates; the figures that belong together share a
                         // cell (cost with its per-base cost, price with margin).
                         <table className="w-full table-fixed text-sm">
-                            <thead className="sticky top-0 z-10 bg-gray-50 dark:bg-gray-800 text-[10px] uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                            <thead data-pin="top" className="sticky top-0 z-10 bg-gray-50 dark:bg-gray-800 text-[10px] uppercase tracking-wide text-gray-500 dark:text-gray-400">
                                 <tr>
                                     <th className="px-3 py-2 text-left">Product</th>
                                     <th className="w-[6.5rem] px-1 py-2 text-left xl:w-32">Unit</th>
@@ -738,7 +744,7 @@ export default function Terminal({ active, resume, onResumed, onSaved, refreshKe
             </aside>
 
             {/* Phones: the total and the two buttons, always in reach. */}
-            <div className="sticky bottom-0 z-20 mt-auto shrink-0 border-t border-gray-200 dark:border-gray-800 bg-white/95 dark:bg-gray-900/95 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 shadow-[0_-4px_12px_rgba(0,0,0,0.06)] backdrop-blur lg:hidden">
+            <div data-pin="bottom" className="sticky bottom-0 z-20 mt-auto shrink-0 border-t border-gray-200 dark:border-gray-800 bg-white/95 dark:bg-gray-900/95 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 shadow-[0_-4px_12px_rgba(0,0,0,0.06)] backdrop-blur lg:hidden">
                 <div className="mb-2 flex items-baseline justify-between">
                     <span className="text-xs text-gray-500 dark:text-gray-400">
                         {lines.length} line{lines.length === 1 ? '' : 's'} · {sum.units.toLocaleString('en-NG')} units
@@ -834,7 +840,8 @@ function LineRow({ line, index, flash, errors, onChange, onUnit, onCost, onPrice
     const units = unitsFor(line.product);
     const serialIssue = serialProblem(line);
     const lineErrors = Object.entries(errors).filter(([k]) => k.startsWith(`lines.${index}.`)).map(([, v]) => v[0]);
-    const lit = useFlash(flash);
+    const rowRef = useRef(null);
+    const lit = useFlash(flash, rowRef);
 
     // The panel opens itself on a loss, so the problem and the fix are seen
     // together; otherwise it is one tap away.
@@ -843,7 +850,7 @@ function LineRow({ line, index, flash, errors, onChange, onUnit, onCost, onPrice
 
     return (
         <>
-            <tr className={`border-b ${extra ? 'border-transparent' : 'border-gray-100 dark:border-gray-800'} transition-colors ${lit ? 'bg-orange-100 dark:bg-orange-900/40' : ''}`}>
+            <tr ref={rowRef} className={`border-b ${extra ? 'border-transparent' : 'border-gray-100 dark:border-gray-800'} transition-colors ${lit ? 'bg-orange-100 dark:bg-orange-900/40' : ''}`}>
                 <td className="min-w-0 px-3 py-2 align-middle">
                     <div className="truncate font-semibold text-gray-800 dark:text-gray-100" title={line.product.name}>{line.product.name}</div>
                     <div className="truncate font-mono text-[11px] text-gray-400">{line.product.barcode || line.product.sku || '—'}</div>
@@ -924,12 +931,16 @@ function LineRow({ line, index, flash, errors, onChange, onUnit, onCost, onPrice
     );
 }
 
-/** A line just added or scanned again lights up for a moment. */
-function useFlash(flash) {
+/**
+ * A line just added or scanned again lights up for a moment, and is brought
+ * into view if a long delivery had pushed it out of sight.
+ */
+function useFlash(flash, ref) {
     const [lit, setLit] = useState(false);
 
     useEffect(() => {
         if (!flash) return undefined;
+        if (ref?.current) revealLine(ref.current);
         setLit(true);
         const t = setTimeout(() => setLit(false), 600);
         return () => clearTimeout(t);
@@ -947,7 +958,8 @@ function LineCard({ line, index, flash, errors, onChange, onUnit, onCost, onPric
     const units = unitsFor(line.product);
     const serialIssue = serialProblem(line);
     const lineErrors = Object.entries(errors).filter(([k]) => k.startsWith(`lines.${index}.`)).map(([, v]) => v[0]);
-    const lit = useFlash(flash);
+    const cardRef = useRef(null);
+    const lit = useFlash(flash, cardRef);
     const showPrices = line.showPrices || c.warn;
     // A shop that sells halves steps in halves: ½, 1, 1½ …
     const unitStep = HALVES ? 0.5 : 1;
@@ -955,7 +967,7 @@ function LineCard({ line, index, flash, errors, onChange, onUnit, onCost, onPric
     const step = 'flex h-11 w-11 shrink-0 items-center justify-center text-xl font-bold text-orange-700 active:bg-orange-50 disabled:text-gray-300 dark:text-orange-400';
 
     return (
-        <div className={`px-3 py-3 transition-colors ${lit ? 'bg-orange-100 dark:bg-orange-900/40' : ''}`}>
+        <div ref={cardRef} className={`px-3 py-3 transition-colors ${lit ? 'bg-orange-100 dark:bg-orange-900/40' : ''}`}>
             <div className="flex items-start gap-2">
                 <div className="min-w-0 flex-1">
                     <div className="truncate font-semibold text-gray-800 dark:text-gray-100">{line.product.name}</div>

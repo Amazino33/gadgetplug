@@ -3,6 +3,7 @@ import { fmt } from '../lib/format';
 import { roomFor } from '../lib/cartAdd';
 import { shortUnitName, shortfallFor, stockText, unitsOf } from '../lib/units';
 import { cleanQty, formatQty, halvesEnabled, hasHalf, lineNet, parseQty, qtyError, qtyStep } from '../lib/halves';
+import { flashLine, revealLine } from '../../shared/revealLine';
 
 // Clicks inside a row's controls must not also select the row (desktop) or
 // start a swipe (mobile).
@@ -326,6 +327,7 @@ function CartRow({ items, item, idx, isSelected, allowPriceChange, handlers }) {
 
     return (
         <div
+            data-line={idx}
             onClick={() => onSelect(idx)}
             className={`cart-row border-b border-gray-50 dark:border-gray-800 cursor-pointer transition-colors ${
                 isSelected ? 'bg-green-50 dark:bg-green-950' : 'hover:bg-gray-50 dark:hover:bg-gray-800'
@@ -434,6 +436,7 @@ function MobileCartRow({ items, item, idx, isSelected, onSelect, onRemove, onUni
             {/* Swipeable card */}
             <div
                 ref={rowRef}
+                data-line={idx}
                 className={`flex items-center gap-3 px-4 py-3 rounded-2xl border border-gray-100 dark:border-gray-800 ${
                     isSelected ? 'bg-green-50 dark:bg-green-950' : 'bg-white dark:bg-gray-900'
                 }`}
@@ -476,10 +479,26 @@ export default function Cart({
     items, selectedIdx, onSelect, onQtyChange, onRemove, onPriceEdit,
     onUnitChange, onPriceTypeChange, onSetDefaultUnit, onQtyEditDone,
     allowPriceChange = false,
+    reveal = null,
 }) {
     // Two units of one product are two lines, so the id alone is not unique.
     const lineKey = (item, idx) => `${item.id}-${item.unit_id ?? 'x'}-${idx}`;
     const handlers = { onSelect, onQtyChange, onRemove, onPriceEdit, onUnitChange, onPriceTypeChange, onSetDefaultUnit, onQtyEditDone };
+    const boxRef = useRef(null);
+
+    // A product just added — new, or one more on a line already there — is
+    // scrolled into view and flashes, wherever it sits in a long sale. Each
+    // add is a new `reveal`, so scanning the same thing twice flashes twice.
+    // Only the layout on screen is touched; the other one is display:none.
+    useEffect(() => {
+        if (!reveal) return;
+
+        boxRef.current?.querySelectorAll(`[data-line="${reveal.idx}"]`).forEach((el) => {
+            if (el.getClientRects().length === 0) return;
+            revealLine(el);
+            flashLine(el);
+        });
+    }, [reveal]);
 
     if (items.length === 0) {
         return (
@@ -496,7 +515,7 @@ export default function Cart({
     }
 
     return (
-        <>
+        <div ref={boxRef}>
             {/* ── Phone: swipeable cards ─────────────────── */}
             <div className="md:hidden py-2">
                 {items.map((item, idx) => (
@@ -517,7 +536,7 @@ export default function Cart({
             {/* ── Tablet & desktop: aligned grid rows ─────── */}
             <div className="hidden md:block">
                 {/* Headings share the rows' columns, so only on the one-line layout. */}
-                <div className="cart-row cart-head sticky top-0 bg-gray-50 dark:bg-gray-950 z-10 text-xs text-gray-400 dark:text-gray-500 uppercase tracking-wide font-medium">
+                <div data-pin="top" className="cart-row cart-head sticky top-0 bg-gray-50 dark:bg-gray-950 z-10 text-xs text-gray-400 dark:text-gray-500 uppercase tracking-wide font-medium">
                     <span className="cart-thumb" />
                     <span className="cart-name">Product</span>
                     <span className="cart-qty text-center">Qty</span>
@@ -539,6 +558,6 @@ export default function Cart({
                     />
                 ))}
             </div>
-        </>
+        </div>
     );
 }

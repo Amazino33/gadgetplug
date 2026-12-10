@@ -80,6 +80,14 @@ class AppServiceProvider extends ServiceProvider
             PanelsRenderHook::BODY_END,
             fn (): string => Blade::render('<livewire:system-announcement-modal />')
         );
+
+        // Every panel: a tap that loads something shows it is loading — the
+        // part being refreshed fades under three bouncing dots, and so does
+        // the page when moving to another (resources/js/panel-loading.js).
+        \Filament\Support\Facades\FilamentView::registerRenderHook(
+            \Filament\View\PanelsRenderHook::HEAD_END,
+            fn (): string => \Illuminate\Support\Facades\Blade::render("@vite('resources/js/panel-loading.js')")
+        );
         // Your existing HTTPS force code
         if (config('app.env') === 'production') {
             URL::forceScheme('https');

@@ -45,6 +45,8 @@ export default defineConfig({
                 'resources/js/product-quick-form.js',
                 // The Products list's own script: the whole branch kept in the browser.
                 'resources/js/products-list.js',
+                // Every panel: the loading dots on what is being refreshed.
+                'resources/js/panel-loading.js',
             ],
             refresh: true,
         }),
