@@ -32,7 +32,6 @@ const FULL_LOAD_GIVE_UP = 8000;
 const WIDGET_ROOTS = '.fi-wi-widget, .fi-wi-stats-overview, .fi-wi-chart';
 const TABLE_BODY = '.fi-ta-content-ctn, .fi-ta-empty-state';
 const NO_BUTTON_DOTS = '.fi-tabs, .fi-pagination, .fi-ta-header-cell, .fi-dropdown-list';
-const TEXT_ENTRY = 'input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]), textarea, select, [contenteditable=""], [contenteditable="true"]';
 
 /** The nearest Livewire component an element belongs to. */
 const ownerOf = (el) => el?.closest?.('[wire\\:id]') ?? null;
@@ -55,6 +54,32 @@ export function loadingTargetFor(root) {
         ?? (root.matches(WIDGET_ROOTS) ? root : null)
         ?? owned(root, '.fi-page-content')[0]
         ?? null;
+}
+
+/**
+ * What to fade inside `target` without covering the control the person just
+ * used. A report page is its filter form above its figures: changing the
+ * period fades the figures and leaves the form usable, rather than fading
+ * nothing because the dropdown sits inside the page. Steps down through the
+ * one block holding the control until there are other blocks beside it;
+ * nothing at all when the control is all there is (someone typing in a box
+ * inside the rows).
+ */
+export function partsToFade(target, controls = []) {
+    const inside = controls.filter((c) => c && c !== target && target.contains(c));
+
+    if (inside.length === 0) return [target];
+
+    for (let node = target; ;) {
+        const kids = [...node.children];
+        const holders = kids.filter((k) => inside.some((c) => k.contains(c)));
+        const others = kids.filter((k) => !holders.includes(k));
+
+        if (others.length) return others;
+        if (holders.length !== 1) return [];
+
+        node = holders[0];
+    }
 }
 
 /** A link the browser itself will load as a new page (not one Livewire handles). */
@@ -84,7 +109,7 @@ export function installPanelLoading({ doc = document, win = window, livewire = n
     let lastPressed = null;
     let lastPressedAt = -Infinity;
 
-    // key → { target, overlay, count, timer, shownAt, giveUp }
+    // key → { parts, overlay, count, timer, shownAt, giveUp }
     const busy = new Map();
     let frame = null;
 
@@ -119,15 +144,22 @@ export function installPanelLoading({ doc = document, win = window, livewire = n
         return el;
     }
 
-    /** Over the part of the target that is on screen, below the top bar. */
+    /** Over the faded parts, as far as they are on screen and below the top bar. */
     function place(entry) {
-        const { target, overlay } = entry;
+        const { parts, overlay } = entry;
 
         if (!overlay) return;
 
-        if (!target.isConnected) { overlay.style.display = 'none'; return; }
+        const rects = parts.filter((p) => p.isConnected).map((p) => p.getBoundingClientRect()).filter((b) => b.width > 0 && b.height > 0);
 
-        const r = target.getBoundingClientRect();
+        if (rects.length === 0) { overlay.style.display = 'none'; return; }
+
+        const r = {
+            top: Math.min(...rects.map((b) => b.top)),
+            bottom: Math.max(...rects.map((b) => b.bottom)),
+            left: Math.min(...rects.map((b) => b.left)),
+            right: Math.max(...rects.map((b) => b.right)),
+        };
         const bar = doc.querySelector('.fi-topbar')?.getBoundingClientRect();
         const top = Math.max(r.top, bar ? bar.bottom : 0, 0);
         const bottom = Math.min(r.bottom, win.innerHeight);
@@ -161,12 +193,13 @@ export function installPanelLoading({ doc = document, win = window, livewire = n
     function show(entry) {
         entry.timer = null;
         entry.shownAt = now();
-        entry.target.setAttribute('data-bz-loading', '');
+        entry.parts.forEach((p) => p.setAttribute('data-bz-loading', ''));
         entry.overlay = makeOverlay();
         place(entry);
     }
 
-    function begin(key, target, { giveUpAfter = null } = {}) {
+    /** Fade `parts` (one element or several) under the dots, after SHOW_AFTER. */
+    function begin(key, parts, { giveUpAfter = null } = {}) {
         let entry = busy.get(key);
 
         if (entry) {
@@ -174,7 +207,7 @@ export function installPanelLoading({ doc = document, win = window, livewire = n
             return;
         }
 
-        entry = { target, overlay: null, count: 1, timer: null, shownAt: null, giveUp: null };
+        entry = { parts: [].concat(parts), overlay: null, count: 1, timer: null, shownAt: null, giveUp: null };
         busy.set(key, entry);
         entry.timer = setTimeout(() => show(entry), SHOW_AFTER);
 
@@ -196,7 +229,7 @@ export function installPanelLoading({ doc = document, win = window, livewire = n
 
         const finish = () => {
             entry.overlay?.remove();
-            entry.target.removeAttribute?.('data-bz-loading');
+            entry.parts.forEach((p) => p.removeAttribute?.('data-bz-loading'));
         };
 
         if (entry.shownAt === null) { finish(); return; }
@@ -244,9 +277,12 @@ export function installPanelLoading({ doc = document, win = window, livewire = n
             // so itself, and the page behind it is not what is changing.
             const inModal = !!lastUserEl?.closest?.('.fi-modal-window');
             const target = inModal ? null : loadingTargetFor(root);
-            const typing = target && doc.activeElement && target.contains(doc.activeElement) && doc.activeElement.matches(TEXT_ENTRY);
+            // Never over what was just used — the dropdown just changed, the
+            // box being typed in — so it stays usable while the rest reloads.
+            const parts = target ? partsToFade(target, [lastUserEl, doc.activeElement]) : [];
+            const fading = parts.length > 0;
 
-            if (target && !typing) begin(target, target);
+            if (fading) begin(target, parts);
 
             const btn = now() - lastPressedAt <= USER_WINDOW && lastPressed?.isConnected && !filamentHasSpinner(lastPressed) ? lastPressed : null;
 
@@ -259,7 +295,7 @@ export function installPanelLoading({ doc = document, win = window, livewire = n
                 // A reply that sets off more (cards reloading after a filter)
                 // is still the same press.
                 lastUserAt = now();
-                if (target && !typing) end(target);
+                if (fading) end(target);
                 if (btn) pressEnd(btn);
             };
 

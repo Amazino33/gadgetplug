@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MIN_SHOWN, SHOW_AFTER, USER_WINDOW, installPanelLoading, isFullPageLink, loadingTargetFor } from './panel-loading';
+import { MIN_SHOWN, SHOW_AFTER, USER_WINDOW, installPanelLoading, isFullPageLink, loadingTargetFor, partsToFade } from './panel-loading';
 
 // ── What fades ───────────────────────────────────────────────────────────────
 
@@ -65,6 +65,44 @@ describe('isFullPageLink', () => {
         expect(isFullPageLink(click(), link({ href: '/x', download: '' }), loc)).toBe(false);
         expect(isFullPageLink(click(), link({ href: '#top' }), loc)).toBe(false);
         expect(isFullPageLink(click(), link({ href: 'https://wa.me/234' }), loc)).toBe(false);
+    });
+});
+
+// ── Never over the control just used ─────────────────────────────────────────
+
+describe('partsToFade', () => {
+    afterEach(() => { document.body.innerHTML = ''; });
+
+    it('fades the whole area when the control is elsewhere', () => {
+        document.body.innerHTML = '<button id="b"></button><div id="rows"><p></p></div>';
+        const rows = document.getElementById('rows');
+
+        expect(partsToFade(rows, [document.getElementById('b')])).toEqual([rows]);
+    });
+
+    it('on a report, fades the figures and leaves the filter form usable', () => {
+        // The Sales Report: the period dropdown and the figures share the page body.
+        document.body.innerHTML = `
+            <div id="page">
+                <div id="form"><div><select id="period"></select></div></div>
+                <div id="cards"></div>
+                <div id="channels"></div>
+            </div>`;
+        const parts = partsToFade(document.getElementById('page'), [document.getElementById('period')]);
+
+        expect(parts.map((p) => p.id)).toEqual(['cards', 'channels']);
+    });
+
+    it('steps down through a wrapper that holds everything', () => {
+        document.body.innerHTML = '<div id="page"><div><div id="form"><input id="q"></div><div id="results"></div></div></div>';
+
+        expect(partsToFade(document.getElementById('page'), [document.getElementById('q')]).map((p) => p.id)).toEqual(['results']);
+    });
+
+    it('fades nothing when the control is all there is', () => {
+        document.body.innerHTML = '<div id="rows"><input id="q"></div>';
+
+        expect(partsToFade(document.getElementById('rows'), [document.getElementById('q')])).toEqual([]);
     });
 });
 
@@ -198,6 +236,34 @@ describe('installPanelLoading', () => {
 
         document.dispatchEvent(new Event('livewire:navigated'));
         vi.advanceTimersByTime(MIN_SHOWN);
+        expect(overlay()).toBeNull();
+    });
+
+    it('on a report with no table, changing the period fades the figures, not the dropdown', () => {
+        document.body.innerHTML = `
+            <main class="fi-main-ctn">
+                <div wire:id="report" id="report">
+                    <div class="fi-page-content">
+                        <div id="form"><select id="period"><option>Today</option><option>Yesterday</option></select></div>
+                        <div id="cards"></div>
+                        <div id="channels"></div>
+                    </div>
+                </div>
+            </main>`;
+        const period = document.getElementById('period');
+        period.focus();
+        period.dispatchEvent(new Event('change', { bubbles: true }));
+        const msg = send(document.getElementById('report'));
+
+        vi.advanceTimersByTime(SHOW_AFTER);
+        expect(document.getElementById('cards').hasAttribute('data-bz-loading')).toBe(true);
+        expect(document.getElementById('channels').hasAttribute('data-bz-loading')).toBe(true);
+        expect(document.getElementById('form').hasAttribute('data-bz-loading')).toBe(false);
+        expect(overlay()).not.toBeNull();
+
+        msg.finish();
+        vi.advanceTimersByTime(MIN_SHOWN);
+        expect(document.querySelectorAll('[data-bz-loading]').length).toBe(0);
         expect(overlay()).toBeNull();
     });
 });
