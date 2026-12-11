@@ -219,6 +219,9 @@ class Product extends Model implements HasMedia
             $product->syncBaseUnit();
             $product->syncMainBarcode();
         });
+
+        // A change of cost or selling price, kept for the Price changes tab.
+        static::updated(fn (Product $product) => \App\Services\Products\PriceHistoryRecorder::productUpdated($product));
     }
 
     /**

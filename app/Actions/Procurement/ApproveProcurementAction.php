@@ -10,6 +10,7 @@ use App\Models\Store;
 use App\Services\Inventory\StockCostLayers;
 use App\Services\Inventory\StoreStock;
 use App\Services\Products\PriceBelowCost;
+use App\Services\Products\PriceHistoryRecorder;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -30,8 +31,9 @@ class ApproveProcurementAction
             throw new RuntimeException('Only pending procurements can be approved.');
         }
 
-        DB::transaction(function () use ($procurement, $store) {
-            $approverId = auth()->id();
+        // Every cost and price this changes is recorded as this purchase's.
+        PriceHistoryRecorder::during('purchase', $procurement->reference, fn () => DB::transaction(function () use ($procurement, $store) {
+            $approverId  = auth()->id();
             $destination = $procurement->store_id ?? $store;
 
             // Items that cannot be received here, collected rather than thrown
@@ -166,6 +168,6 @@ class ApproveProcurementAction
                     report($e);
                 }
             });
-        });
+        }));
     }
 }

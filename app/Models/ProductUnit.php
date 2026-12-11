@@ -39,6 +39,8 @@ class ProductUnit extends Model
         static::updated(fn (ProductUnit $unit) => \App\Services\Products\ProductActivityLog::unit($unit, 'unit_changed'));
         static::deleting(fn (ProductUnit $unit) => $unit->barcodes()->get()->each->delete());
         static::deleted(fn (ProductUnit $unit) => \App\Services\Products\ProductActivityLog::unit($unit, 'unit_removed'));
+        // A crate's or pack's own price changing, kept for the Price changes tab.
+        static::updated(fn (ProductUnit $unit) => \App\Services\Products\PriceHistoryRecorder::unitUpdated($unit));
 
         static::saving(function (ProductUnit $unit) {
             if ($unit->product_id && ! $unit->vendor_id) {

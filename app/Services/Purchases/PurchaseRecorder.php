@@ -11,6 +11,7 @@ use App\Models\ProcurementItem;
 use App\Models\ProcurementItemSerial;
 use App\Models\Product;
 use App\Models\ProductUnit;
+use App\Services\Products\PriceHistoryRecorder;
 use App\Models\PurchasePayment;
 use App\Models\Store;
 use App\Models\Supplier;
@@ -182,13 +183,18 @@ class PurchaseRecorder
         // The other units' selling prices, set on the line's prices panel and
         // kept on the line. The base unit's is the line's selling_price, which
         // the approval above has already written to the product.
-        foreach ($procurement->items()->get(['product_id', 'unit_prices']) as $item) {
-            foreach ($item->unit_prices ?? [] as $unitId => $price) {
-                ProductUnit::whereKey((int) $unitId)
-                    ->where('product_id', $item->product_id)
-                    ->update(['price' => $price]);
+        // One unit at a time through the model, so each change lands in the
+        // price history as this purchase's.
+        PriceHistoryRecorder::during('purchase', $procurement->reference, function () use ($procurement) {
+            foreach ($procurement->items()->get(['product_id', 'unit_prices']) as $item) {
+                foreach ($item->unit_prices ?? [] as $unitId => $price) {
+                    ProductUnit::whereKey((int) $unitId)
+                        ->where('product_id', $item->product_id)
+                        ->first()
+                        ?->update(['price' => $price]);
+                }
             }
-        }
+        });
 
         if ($payment['amount'] > 0) {
             PurchasePayment::create([

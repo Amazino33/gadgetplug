@@ -58,6 +58,7 @@ class StoreProfile extends Page
             'pos_vat_rate' => $vendor->pos_vat_rate ?? 7.5,
             'pos_blind_count_participants' => $vendor->pos_blind_count_participants ?? 2,
             'pos_min_margin_percent' => $vendor->pos_min_margin_percent ?? 0,
+            'low_margin_percent' => $vendor->low_margin_percent ?? 5,
             'allow_negative_stock' => (bool) $vendor->allow_negative_stock,
             'pos_ask_quantity' => $vendor->pos_ask_quantity ?? true,
             'pos_allow_price_change' => (bool) $vendor->pos_allow_price_change,
@@ -173,6 +174,17 @@ class StoreProfile extends Page
                             ->step(0.5)
                             ->suffix('%')
                             ->default(0)
+                            ->required(),
+
+                        TextInput::make('low_margin_percent')
+                            ->label('Low Margin Warning (%)')
+                            ->helperText('On the Sales & Profit report, a product earning less than this share of what it sells for is marked "Low margin".')
+                            ->numeric()
+                            ->minValue(0)
+                            ->maxValue(100)
+                            ->step(0.5)
+                            ->suffix('%')
+                            ->default(5)
                             ->required(),
 
                         // Off is how every shop has always worked: a sale that
@@ -315,6 +327,7 @@ class StoreProfile extends Page
             'pos_vat_rate' => $data['pos_vat_enabled'] ? ($data['pos_vat_rate'] ?? 7.5) : 0,
             'pos_blind_count_participants' => (int) ($data['pos_blind_count_participants'] ?? 2),
             'pos_min_margin_percent' => (float) ($data['pos_min_margin_percent'] ?? 0),
+            'low_margin_percent' => (float) ($data['low_margin_percent'] ?? 5),
             'allow_negative_stock' => (bool) ($data['allow_negative_stock'] ?? false),
             'pos_ask_quantity' => (bool) ($data['pos_ask_quantity'] ?? true),
             'pos_allow_price_change' => (bool) ($data['pos_allow_price_change'] ?? false),

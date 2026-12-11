@@ -205,7 +205,7 @@ class ProductImporter
                 // whole batch down with a message naming none of them; now it
                 // is undone on its own, named by line, and the rest go in.
                 try {
-                    $counts = DB::transaction(fn () => $this->applyRow($row, $vendor, $userId, $categories, $suppliers));
+                    $counts = \App\Services\Products\PriceHistoryRecorder::during('import', null, fn () => DB::transaction(fn () => $this->applyRow($row, $vendor, $userId, $categories, $suppliers)));
                 } catch (Throwable $e) {
                     $totals['failures'][] = [
                         'line' => $row->line,

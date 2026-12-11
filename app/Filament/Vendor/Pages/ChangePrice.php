@@ -196,7 +196,7 @@ class ChangePrice extends Page
             ? ['half_price' => ($this->newHalfPrice === null || $this->newHalfPrice === '') ? null : round((float) $this->newHalfPrice, 2)]
             : [];
 
-        DB::transaction(function () use ($product, $unit, $newPriceFloat, $halfChange) {
+        \App\Services\Products\PriceHistoryRecorder::during('change_price', null, fn () => DB::transaction(function () use ($product, $unit, $newPriceFloat, $halfChange) {
             if ($unit === null) {
                 // The base unit: the product's own price, exactly as before.
                 // syncBaseUnit() mirrors it into the base unit row, and the
@@ -217,7 +217,7 @@ class ChangePrice extends Page
                 ->causedBy(auth()->user())
                 ->withProperties(['unit' => $unit->name, 'old' => $old, 'new' => $newPriceFloat])
                 ->log("{$unit->name} price changed from ₦".number_format($old, 2).' to ₦'.number_format($newPriceFloat, 2));
-        });
+        }));
 
         Notification::make()
             ->title('Price updated successfully')

@@ -20,7 +20,7 @@ class Vendor extends Model
         'description', 'whatsapp', 'city', 'state', 'bank_name', 'account_number', 'account_name',
         'pos_vat_enabled', 'pos_vat_rate', 'pos_blind_count_participants',
         'pos_blind_count_frequency', 'pos_blind_count_custom_days', 'owner_can_manage_roles',
-        'pos_min_margin_percent', 'online_sales_enabled', 'initial_capital', 'stock_take_enabled', 'stock_take_opens_app', 'inventory_count_enabled',
+        'pos_min_margin_percent', 'low_margin_percent', 'online_sales_enabled', 'initial_capital', 'stock_take_enabled', 'stock_take_opens_app', 'inventory_count_enabled',
         'dashboard_blocked', 'dashboard_blocked_reason', 'dashboard_blocked_at',
         'restock_window_days', 'restock_lead_time_days', 'restock_target_cover_days', 'restock_safety_buffer_days',
         'allow_negative_stock', 'pos_ask_quantity', 'pos_allow_price_change', 'enable_gadget_fields',
@@ -55,6 +55,7 @@ class Vendor extends Model
 
     protected $casts = [
         'pos_min_margin_percent' => 'decimal:2',
+        'low_margin_percent' => 'decimal:2',
         'assistant_daily_cap' => 'integer',
         'allow_negative_stock' => 'boolean',
         'enable_gadget_fields' => 'boolean',
