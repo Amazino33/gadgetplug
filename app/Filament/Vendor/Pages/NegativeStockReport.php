@@ -85,6 +85,7 @@ class NegativeStockReport extends Page
                 'pos_sale_items.unit_name',
                 'pos_sale_items.total',
                 'pos_sale_items.cost_total',
+                'pos_sale_items.line_cost',
             ]);
 
         return [

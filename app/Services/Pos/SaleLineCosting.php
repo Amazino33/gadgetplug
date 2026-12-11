@@ -18,16 +18,29 @@ use Illuminate\Support\Collection;
  * report then reads net_total / line_cost / line_profit instead of doing its
  * own sums, so no two screens can disagree about what a sale earned.
  *
+ * The cost of a line is what its units really cost: the delivery batches they
+ * were drawn from, oldest first (cost_total, written by the stock movement).
+ * Only when a line has no trustworthy batch cost — it sold more than the
+ * batches on record held, or drew on a batch received without a cost
+ * (cost_estimated) — does it fall back to unit_cost × quantity, and it is
+ * marked 'fallback' so the report can say so.
+ *
  * Units: quantity is in base units (a crate of 12 is 12) and unit_cost is the
  * cost of one base unit, so quantity × unit_cost is the line's cost whatever
  * unit it was sold in — crate, half crate, piece, or a half of any of them.
  */
 final class SaleLineCosting
 {
-    public const SOURCE_SALE_TIME = 'sale_time';
+    /** Cost of the delivery batches the units came from. */
+    public const SOURCE_BATCH = 'batch';
 
+    /** No batch cost: unit_cost (the product's cost when sold) × quantity. */
+    public const SOURCE_FALLBACK = 'fallback';
+
+    /** Backfill only: no cost on the line, so the last purchase before the sale. */
     public const SOURCE_HISTORY = 'backfilled_history';
 
+    /** Backfill only: nothing older to go on, so the product's cost today. */
     public const SOURCE_CURRENT = 'backfilled_current';
 
     /**
@@ -45,7 +58,7 @@ final class SaleLineCosting
 
     /**
      * Fill net_total, line_cost, line_profit and cost_source on every line of
-     * a sale that was just saved, using the unit_cost each line already holds.
+     * a sale that was just saved, from the costs each line already holds.
      */
     public static function stamp(PosSale $sale): void
     {
@@ -53,14 +66,42 @@ final class SaleLineCosting
         $nets  = self::netTotals($sale, $items);
 
         foreach ($items as $item) {
-            $cost = self::knownCost($item->unit_cost);
+            [$lineCost, $source] = self::lineCost(
+                $item->getAttributes()['cost_total'] ?? null,
+                (bool) ($item->getAttributes()['cost_estimated'] ?? false),
+                $item->getAttributes()['unit_cost'] ?? null,
+                $item->getAttributes()['quantity'] ?? 0,
+            );
 
             $item->forceFill([
                 // A zero cost is saved as "no cost", as the report shows it.
-                'unit_cost' => $cost,
-                ...self::figures($nets[$item->id], $cost, $item->quantity, $cost !== null ? self::SOURCE_SALE_TIME : null),
+                'unit_cost' => self::knownCost($item->getAttributes()['unit_cost'] ?? null),
+                ...self::figures($nets[$item->id], $lineCost, $source),
             ])->saveQuietly();
         }
+    }
+
+    /**
+     * What a line cost and where that figure came from: its batch cost when it
+     * has a trustworthy one, else unit_cost × quantity, else nothing.
+     *
+     * @return array{0: ?float, 1: ?string}
+     */
+    public static function lineCost(mixed $costTotal, bool $estimated, mixed $unitCost, mixed $quantity): array
+    {
+        $qty = Quantity::of($quantity ?? 0);
+
+        // A batch cost of nothing for goods that left the shelf is not a cost:
+        // it means the batches had none to give.
+        if (! $estimated && $costTotal !== null && $costTotal !== '' && ((float) $costTotal > 0 || $qty <= 0)) {
+            return [round((float) $costTotal, 2), self::SOURCE_BATCH];
+        }
+
+        $each = self::knownCost($unitCost);
+
+        return $each !== null
+            ? [round($each * $qty, 2), self::SOURCE_FALLBACK]
+            : [null, null];
     }
 
     /**
@@ -68,10 +109,8 @@ final class SaleLineCosting
      *
      * @return array{net_total: float, line_cost: ?float, line_profit: ?float, cost_source: ?string}
      */
-    public static function figures(float $netTotal, ?float $unitCost, int|float|string|null $quantity, ?string $source): array
+    public static function figures(float $netTotal, ?float $lineCost, ?string $source): array
     {
-        $lineCost = $unitCost !== null ? round($unitCost * Quantity::of($quantity ?? 0), 2) : null;
-
         return [
             'net_total'   => round($netTotal, 2),
             'line_cost'   => $lineCost,

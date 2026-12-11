@@ -291,8 +291,11 @@ class RecordPickingPaymentAction
                 // What these exact units cost when they left the shelf, kept on
                 // the picking line for this moment. The product's cost price
                 // today may be nothing like it.
-                'unit_cost' => $item->unit_cost,
-                'quantity' => $row['units'],
+                'unit_cost'       => $item->unit_cost,
+                // That figure came from the batches the units left in when
+                // they were released, so it is this line's batch cost.
+                'cost_total'      => $item->unit_cost !== null ? round((float) $item->unit_cost * $row['units'], 2) : null,
+                'quantity'        => $row['units'],
                 'discount_amount' => 0,
                 'total' => round($row['units'] * $row['unit_price'], 2),
             ]);

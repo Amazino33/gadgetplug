@@ -11,6 +11,7 @@ use App\Models\Product;
 use App\Models\StockCostLayer;
 use App\Models\Vendor;
 use App\Services\Pos\SaleLineCosting;
+use App\Support\Quantity;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Console\Command;
@@ -22,15 +23,20 @@ use Illuminate\Support\Facades\DB;
  * before those columns existed, so old days read the same way new ones do.
  *
  * The cost for each line, best first:
- *   1. the cost saved with the line when it sold            → sale_time
- *   2. what the shop last paid for it on or before that day:
+ *   1. the delivery batches its units came from: the line's own cost_total,
+ *      or — for sales synced from a till, which never wrote it onto the line
+ *      — the cost_total on that sale's stock movement             → batch
+ *   2. unit_cost × quantity, the product's cost when it sold        → fallback
+ *   3. what the shop last paid for it on or before that day:
  *      the latest received purchase (its corrected cost if the delivery was
  *      corrected), else the latest cost batch on record   → backfilled_history
- *   3. the product's cost price today                       → backfilled_current
+ *   4. the product's cost price today                       → backfilled_current
  * Nothing found: the line keeps no cost and reads "No cost" on the reports.
+ * A batch cost of nothing for goods that left, or a line that sold past the
+ * batches on record (cost_estimated), is not trusted as a batch cost.
  *
- * unit_cost itself is never changed — it stays the record of what the till
- * saved. Only lines never stamped are touched, unless --retry-no-cost asks to
+ * unit_cost and cost_total are never changed — they stay the record of what
+ * the till and the stock movement saved. Only lines never stamped are touched, unless --retry-no-cost asks to
  * look again at lines that still have no cost.
  */
 class BackfillSaleCostCommand extends Command
@@ -78,8 +84,9 @@ class BackfillSaleCostCommand extends Command
 
         $sales->chunkById(200, function ($chunk) use ($dry, $lines, &$totals, &$samples) {
             $chunk->load('items');
+            $movements = $this->saleMovements($chunk);
 
-            DB::transaction(function () use ($chunk, $dry, $lines, &$totals, &$samples) {
+            DB::transaction(function () use ($chunk, $dry, $lines, &$movements, &$totals, &$samples) {
                 foreach ($chunk as $sale) {
                     $nets = SaleLineCosting::netTotals($sale, $sale->items->sortBy('id')->values());
                     $soldAt = $sale->completed_at ?? $sale->created_at;
@@ -90,8 +97,8 @@ class BackfillSaleCostCommand extends Command
                             continue;
                         }
 
-                        [$cost, $source] = $this->bestCost($item, $soldAt);
-                        $figures = SaleLineCosting::figures($nets[$item->id], $cost, $item->quantity, $source);
+                        [$cost, $source] = $this->bestCost($item, $sale, $soldAt, $movements);
+                        $figures = SaleLineCosting::figures($nets[$item->id], $cost, $source);
 
                         $key = $sale->vendor_id.'|'.($figures['cost_source'] ?? 'no_cost');
                         $totals[$key] ??= ['vendor_id' => $sale->vendor_id, 'source' => $figures['cost_source'] ?? 'no cost', 'lines' => 0, 'sales' => 0.0, 'cost' => 0.0, 'profit' => 0.0];
@@ -100,7 +107,7 @@ class BackfillSaleCostCommand extends Command
                         $totals[$key]['cost'] += (float) ($figures['line_cost'] ?? 0);
                         $totals[$key]['profit'] += (float) ($figures['line_profit'] ?? 0);
 
-                        if ($dry && $samples < 15 && $source !== SaleLineCosting::SOURCE_SALE_TIME) {
+                        if ($dry && $samples < 15 && $source !== SaleLineCosting::SOURCE_BATCH) {
                             $samples++;
                             $this->line(sprintf(
                                 '  %s  %s × %s  net ₦%s  cost %s  (%s)',
@@ -127,30 +134,91 @@ class BackfillSaleCostCommand extends Command
     }
 
     /**
-     * The cost of one base unit for this line, and where it came from.
+     * What this line cost and where that figure came from.
      *
+     * @param  array<string, list<array{qty: float, cost: float}>>  $movements
      * @return array{0: ?float, 1: ?string}
      */
-    private function bestCost(PosSaleItem $item, CarbonInterface $soldAt): array
+    private function bestCost(PosSaleItem $item, PosSale $sale, CarbonInterface $soldAt, array &$movements): array
     {
-        if (($cost = SaleLineCosting::knownCost($item->unit_cost)) !== null) {
-            return [$cost, SaleLineCosting::SOURCE_SALE_TIME];
+        $attributes = $item->getAttributes();
+        $estimated = (bool) ($attributes['cost_estimated'] ?? false);
+        $qty = Quantity::of($attributes['quantity'] ?? 0);
+
+        // 1. The batches, as recorded on the line…
+        [$cost, $source] = SaleLineCosting::lineCost($attributes['cost_total'] ?? null, $estimated, null, $qty);
+
+        if ($source === SaleLineCosting::SOURCE_BATCH) {
+            return [$cost, $source];
         }
 
+        // …or on the stock movement the sale made, matched by product and
+        // quantity and used once, so two lines of the same product each get
+        // their own.
+        if (! $estimated) {
+            $key = $sale->reference.'|'.$item->product_id;
+
+            foreach ($movements[$key] ?? [] as $i => $movement) {
+                if (abs($movement['qty'] - $qty) < 0.0005) {
+                    unset($movements[$key][$i]);
+
+                    return [round($movement['cost'], 2), SaleLineCosting::SOURCE_BATCH];
+                }
+            }
+        }
+
+        // 2. The product's cost when it sold.
+        [$cost, $source] = SaleLineCosting::lineCost(null, true, $attributes['unit_cost'] ?? null, $qty);
+
+        if ($cost !== null) {
+            return [$cost, $source];
+        }
+
+        // 3 and 4. Per base unit, times the quantity.
         $at = $soldAt->getTimestamp();
 
         $history = $this->latestBefore($this->purchaseCostsFor($item->product_id), $at)
             ?? $this->latestBefore($this->layerCostsFor($item->product_id), $at);
 
         if ($history !== null) {
-            return [$history, SaleLineCosting::SOURCE_HISTORY];
+            return [round($history * $qty, 2), SaleLineCosting::SOURCE_HISTORY];
         }
 
         if (($current = $this->currentCostFor($item->product_id)) !== null) {
-            return [$current, SaleLineCosting::SOURCE_CURRENT];
+            return [round($current * $qty, 2), SaleLineCosting::SOURCE_CURRENT];
         }
 
         return [null, null];
+    }
+
+    /**
+     * The batch cost each sale in this chunk took off the shelf, from its
+     * stock movements, keyed "reference|product". Only movements whose cost is
+     * a real figure (above nothing) are kept.
+     *
+     * @param  Collection<int, PosSale>  $sales
+     * @return array<string, list<array{qty: float, cost: float}>>
+     */
+    private function saleMovements(Collection $sales): array
+    {
+        $found = [];
+
+        DB::table('inventory_ledgers')
+            ->whereIn('vendor_id', $sales->pluck('vendor_id')->unique()->values())
+            ->whereIn('reference', $sales->pluck('reference')->filter()->unique()->values())
+            ->where('transaction_type', 'pos_sale')
+            ->where('quantity_change', '<', 0)
+            ->where('cost_total', '>', 0)
+            ->orderBy('id')
+            ->get(['reference', 'product_id', 'quantity_change', 'cost_total'])
+            ->each(function ($row) use (&$found) {
+                $found[$row->reference.'|'.$row->product_id][] = [
+                    'qty'  => abs((float) $row->quantity_change),
+                    'cost' => (float) $row->cost_total,
+                ];
+            });
+
+        return $found;
     }
 
     /** @param  Collection<int, array{at: int, cost: float}>  $costs */

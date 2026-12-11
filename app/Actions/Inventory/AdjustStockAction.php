@@ -25,6 +25,15 @@ class AdjustStockAction
     public int|float $lastShortfall = 0;
 
     /**
+     * Units the last movement out took that no costed batch could account
+     * for: drawn from a batch received without a cost, or beyond what the
+     * batches on record held. Its ledger cost_total counts those units as
+     * nothing, so a caller booking cost of goods sold must not trust it
+     * alone when this is above zero.
+     */
+    public int|float $lastUncostedUnits = 0;
+
+    /**
      * $unitCost: what units coming IN cost, when the caller knows (goods back
      * from a failed delivery re-enter at the cost they left with). Left null,
      * an inbound movement is costed at the product's current cost price, as
@@ -51,6 +60,7 @@ class AdjustStockAction
         ?CarbonInterface $occurredAt = null,
     ) {
         $this->lastShortfall = 0;
+        $this->lastUncostedUnits = 0;
         $quantityChanged = Quantity::of($quantityChanged);
 
         return DB::transaction(function () use ($productId, $quantityChanged, $transactionType, $userId, $reference, $description, $auditSessionId, $reasonCode, $store, $unitCost, $allowNegative, $occurredAt) {
@@ -86,6 +96,10 @@ class AdjustStockAction
             // same transaction and under the same product lock taken above, so
             // the layers can never disagree with the row they describe.
             $movement = StockCostLayers::applyMovement($product, $row->store_id, $quantityChanged, $unitCost);
+
+            if ($movement !== null) {
+                $this->lastUncostedUnits = Quantity::add($movement['uncosted_units'], $movement['shortfall']);
+            }
 
             // 5. Record the immutable movement in the ledger, carrying what the
             // units actually cost when they left. That figure is what the caller

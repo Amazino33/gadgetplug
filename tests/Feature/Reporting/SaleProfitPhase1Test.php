@@ -25,7 +25,9 @@ use Laravel\Sanctum\Sanctum;
 uses(RefreshDatabase::class);
 
 // Sales & Profit, Phase 1: every sold line saves its money, cost and profit,
-// in the unit it was sold in, and every screen reads those same figures.
+// in the unit it was sold in, and every screen reads those same figures. The
+// cost is the delivery batches the units came from; unit_cost × quantity is
+// only the fallback for a line with no batch cost.
 // The numbered tests are the brief's acceptance tests 1–4.
 
 /**
@@ -59,10 +61,12 @@ function profitShop(array $product = []): array
         'show_in_pos'              => true,
     ], $product));
 
+    // One delivery, at the product's cost (none when the product has none).
     StockCostLayer::where('product_id', $product->id)->delete();
     StockCostLayer::create([
         'product_id' => $product->id, 'store_id' => ProductStoreStock::where('product_id', $product->id)->value('store_id'),
-        'unit_cost' => 750, 'quantity_received' => 240, 'quantity_remaining' => 240, 'received_at' => now()->subDay(),
+        'unit_cost' => SaleLineCosting::knownCost($product->cost_price), 'quantity_received' => 240,
+        'quantity_remaining' => 240, 'received_at' => now()->subDay(),
     ]);
 
     $piece = ProductUnit::where('product_id', $product->id)->where('is_base', true)->first();
@@ -119,7 +123,7 @@ it('1. costs a crate of 12 at ₦9,000 and earns ₦1,000 on it', function () {
         ->and((float) $line->net_total)->toBe(10000.0)
         ->and((float) $line->line_cost)->toBe(9000.0)
         ->and((float) $line->line_profit)->toBe(1000.0)
-        ->and($line->cost_source)->toBe('sale_time');
+        ->and($line->cost_source)->toBe('batch');
 });
 
 it('1. costs half a crate at ₦4,500 and earns ₦500 on it', function () {
@@ -216,9 +220,49 @@ it('costs a sale that arrives through offline sync the same way', function () {
 
     $line = PosSaleItem::sole();
 
-    expect((float) $line->line_cost)->toBe(9000.0)
+    // The batch cost is now written onto a synced line too.
+    expect((float) $line->cost_total)->toBe(9000.0)
+        ->and((float) $line->line_cost)->toBe(9000.0)
         ->and((float) $line->line_profit)->toBe(1000.0)
-        ->and($line->cost_source)->toBe('sale_time');
+        ->and($line->cost_source)->toBe('batch');
+});
+
+it('costs a sale at the batches it drew from, not at the latest purchase price', function () {
+    $ctx = profitShop();
+
+    // A dearer delivery arrives after the first: ₦800 a piece. The product's
+    // cost is now ₦800, but the oldest stock (₦750) goes out first.
+    StockCostLayer::create([
+        'product_id' => $ctx['product']->id, 'store_id' => ProductStoreStock::where('product_id', $ctx['product']->id)->value('store_id'),
+        'unit_cost' => 800, 'quantity_received' => 12, 'quantity_remaining' => 12, 'received_at' => now(),
+    ]);
+    $ctx['product']->update(['cost_price' => 800]);
+
+    ringUp($ctx, $ctx['crate'], 1, 10000);
+
+    $line = PosSaleItem::sole();
+
+    expect((float) $line->unit_cost)->toBe(800.0)
+        ->and((float) $line->line_cost)->toBe(9000.0)
+        ->and($line->cost_source)->toBe('batch')
+        ->and(todaysPnl($ctx)['product_cost'])->toBe(9000.0)
+        ->and(todaysSummary($ctx)['profit'])->toBe(1000.0);
+});
+
+it('falls back to unit_cost when the batches it drew from had no cost, and says so', function () {
+    $ctx = profitShop();
+
+    // The stock on the shelf arrived with no cost recorded.
+    StockCostLayer::where('product_id', $ctx['product']->id)->update(['unit_cost' => null]);
+
+    ringUp($ctx, $ctx['crate'], 1, 10000);
+
+    $line = PosSaleItem::sole();
+
+    // Not ₦0 from the empty batches (which would read as 100% profit).
+    expect($line->cost_estimated)->toBeTrue()
+        ->and((float) $line->line_cost)->toBe(9000.0)
+        ->and($line->cost_source)->toBe('fallback');
 });
 
 it('spreads a whole-cart discount across the lines so they add up to the receipt', function () {
@@ -330,7 +374,7 @@ it('a partial refund of half a crate takes back exactly that half\'s cost', func
 
 // ═══ Backfill ═══════════════════════════════════════════════════════════
 
-it('backfills old lines from the cost at sale time, then purchase history, then today\'s cost', function () {
+it('backfills old lines from the batch cost, then unit_cost, then purchase history, then today\'s cost', function () {
     $ctx = profitShop();
     $other = Product::create([
         'vendor_id' => $ctx['vendor']->id, 'store_id' => $ctx['vendor']->defaultStore?->id,
@@ -349,12 +393,22 @@ it('backfills old lines from the cost at sale time, then purchase history, then 
 
     $sale = PosSale::create([
         'reference' => 'POS-OLD-'.uniqid(), 'vendor_id' => $ctx['vendor']->id, 'cashier_id' => $ctx['owner']->id,
-        'subtotal' => 2200, 'discount_amount' => 0, 'vat_amount' => 0, 'total' => 2200,
+        'subtotal' => 6700, 'discount_amount' => 0, 'vat_amount' => 0, 'total' => 6700,
         'payment_method' => 'cash', 'status' => 'completed', 'completed_at' => now()->subDay(),
     ]);
+    $batch = PosSaleItem::create(['pos_sale_id' => $sale->id, 'product_id' => $ctx['product']->id, 'product_name' => 'Malt', 'unit_price' => 900, 'unit_cost' => 700, 'cost_total' => 1380, 'quantity' => 2, 'discount_amount' => 0, 'total' => 1800]);
+    $fromLedger = PosSaleItem::create(['pos_sale_id' => $sale->id, 'product_id' => $ctx['product']->id, 'product_name' => 'Malt', 'unit_price' => 900, 'unit_cost' => 700, 'quantity' => 3, 'discount_amount' => 0, 'total' => 2700]);
     $saved = PosSaleItem::create(['pos_sale_id' => $sale->id, 'product_id' => $ctx['product']->id, 'product_name' => 'Malt', 'unit_price' => 900, 'unit_cost' => 700, 'quantity' => 1, 'discount_amount' => 0, 'total' => 900]);
     $history = PosSaleItem::create(['pos_sale_id' => $sale->id, 'product_id' => $ctx['product']->id, 'product_name' => 'Malt', 'unit_price' => 900, 'unit_cost' => null, 'quantity' => 1, 'discount_amount' => 0, 'total' => 900]);
     $current = PosSaleItem::create(['pos_sale_id' => $sale->id, 'product_id' => $other->id, 'product_name' => 'Biscuit', 'unit_price' => 200, 'unit_cost' => null, 'quantity' => 2, 'discount_amount' => 0, 'total' => 400]);
+
+    // A synced sale never wrote its batch cost onto the line, but its stock
+    // movement recorded it: 3 pieces for ₦2,040.
+    App\Models\InventoryLedger::create([
+        'vendor_id' => $ctx['vendor']->id, 'store_id' => $ctx['vendor']->defaultStore?->id,
+        'product_id' => $ctx['product']->id, 'transaction_type' => 'pos_sale',
+        'quantity_change' => -3, 'cost_total' => 2040, 'reference' => $sale->reference,
+    ]);
 
     // As every line saved before this release looks.
     PosSaleItem::query()->update(['net_total' => null, 'line_cost' => null, 'line_profit' => null, 'cost_source' => null]);
@@ -364,7 +418,13 @@ it('backfills old lines from the cost at sale time, then purchase history, then 
 
     test()->artisan('sales:backfill-cost', ['--vendor' => $ctx['vendor']->id])->assertSuccessful();
 
-    expect($saved->fresh()->cost_source)->toBe('sale_time')
+    expect($batch->fresh()->cost_source)->toBe('batch')
+        ->and((float) $batch->fresh()->line_cost)->toBe(1380.0)
+        ->and($fromLedger->fresh()->cost_source)->toBe('batch')
+        ->and((float) $fromLedger->fresh()->line_cost)->toBe(2040.0)
+        // The movement is not touched, nor the line's own record.
+        ->and($fromLedger->fresh()->cost_total)->toBeNull()
+        ->and($saved->fresh()->cost_source)->toBe('fallback')
         ->and((float) $saved->fresh()->line_cost)->toBe(700.0)
         ->and($history->fresh()->cost_source)->toBe('backfilled_history')
         ->and((float) $history->fresh()->line_cost)->toBe(650.0)

@@ -344,7 +344,6 @@ class PosSaleController extends Controller
                         'discount_amount' => $lineDiscount,
                         'total' => $lineTotal,
                     ]);
-
                 }
 
                 // Stock is deducted in a second pass, ordered by product id.
@@ -390,7 +389,13 @@ class PosSaleController extends Controller
                     if ($adjustStock->lastShortfall > 0) {
                         $saleItems[$line]->update(self::estimatedCost($item, $costPrices[$item['product_id']] ?? null, $ledger?->cost_total));
                     } elseif ($ledger?->cost_total !== null) {
-                        $saleItems[$line]->update(['cost_total' => $ledger->cost_total]);
+                        $saleItems[$line]->update([
+                            'cost_total'     => $ledger->cost_total,
+                            // Some units came from batches with no cost: the
+                            // batch figure is short, so profit falls back to
+                            // unit_cost (SaleLineCosting).
+                            'cost_estimated' => $adjustStock->lastUncostedUnits > 0,
+                        ]);
                     }
                 }
 

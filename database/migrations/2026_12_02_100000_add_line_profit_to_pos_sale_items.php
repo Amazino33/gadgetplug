@@ -12,13 +12,16 @@ use Illuminate\Support\Facades\Schema;
 //                 whole-cart discount, VAT excluded. The lines of a sale add up
 //                 to exactly subtotal − discount_amount, so product totals
 //                 match the receipts.
-//   line_cost   — unit_cost (per base unit, unchanged) × quantity (base units).
-//                 NULL when the cost is not known: a missing cost is shown as
-//                 "No cost", never as 100% profit.
+//   line_cost   — what the units really cost: the delivery batches they were
+//                 drawn from (cost_total), or, for a line with no batch cost,
+//                 unit_cost (per base unit, unchanged) × quantity. NULL when
+//                 the cost is not known: shown as "No cost", never as 100%
+//                 profit.
 //   line_profit — net_total − line_cost; NULL with line_cost.
-//   cost_source — where the cost came from: sale_time, or for lines written
-//                 before this column, backfilled_history / backfilled_current
-//                 (sales:backfill-cost). NULL means not costed yet.
+//   cost_source — where the cost came from: batch or fallback, or for lines
+//                 written before this column with no cost of their own,
+//                 backfilled_history / backfilled_current (sales:backfill-cost).
+//                 NULL means not costed yet.
 //
 // All nullable: old lines stay as they are until the backfill command fills
 // them, and nothing that already reads pos_sale_items changes meaning.

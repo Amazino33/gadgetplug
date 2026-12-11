@@ -53,7 +53,7 @@
         <div class="p-6 pb-3">
             <h3 class="text-base font-semibold text-gray-950 dark:text-white">Sales With Estimated Cost</h3>
             <p class="text-sm text-gray-500 dark:text-gray-400">
-                These sold more than was on record, so there were no purchase batches to cost them from. The product's cost price at the time was used. Latest 50.
+                These sold more than the purchase batches on record held, or came from a batch received without a cost, so there was no batch cost for them. The product's cost price at the time was used. Latest 50.
             </p>
         </div>
 
@@ -89,7 +89,7 @@
                                     @endif
                                 </td>
                                 <td class="px-4 py-3 text-right text-gray-700 dark:text-gray-300">₦{{ number_format((float) $sale->total, 2) }}</td>
-                                <td class="px-6 py-3 text-right text-gray-700 dark:text-gray-300">{{ $sale->cost_total !== null ? '₦' . number_format((float) $sale->cost_total, 2) : '—' }}</td>
+                                <td class="px-6 py-3 text-right text-gray-700 dark:text-gray-300">@php($estimate = $sale->line_cost ?? $sale->cost_total){{ $estimate !== null ? '₦' . number_format((float) $estimate, 2) : '—' }}</td>
                             </tr>
                         @endforeach
                     </tbody>

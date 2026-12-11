@@ -34,9 +34,11 @@ use Illuminate\Support\Facades\DB;
 // Money definitions used throughout:
 //   revenue = net of discounts, EXCLUDING VAT. VAT is collected for the
 //             government, not earned, so counting it would overstate the store.
-//   cost    = the cost saved when the sale was made (pos_sale_items.line_cost,
-//             order_items.unit_cost). Never today's cost price: a restock must
-//             not rewrite what an old sale earned.
+//   cost    = what the goods really cost: the delivery batches they were
+//             drawn from (pos_sale_items.line_cost; order_items.cost_total),
+//             falling back to unit_cost × quantity only for a line with no
+//             batch cost. Never today's cost price: a restock must not
+//             rewrite what an old sale earned.
 //   profit  = earned on the lines that HAVE a cost. A line with no cost is
 //             neither 0% nor 100% profit: its money is reported separately as
 //             no_cost_revenue and left out of profit and margin.
@@ -67,18 +69,22 @@ class SalesReportService
     // chart can never disagree about what a naira of revenue or cost is.
     private const ONLINE_REVENUE_SQL = 'COALESCE(SUM(order_items.quantity * order_items.unit_price), 0)';
 
-    // A line only has a cost when one was saved with it; zero is "no cost".
-    private const ONLINE_COST_SQL = 'COALESCE(SUM(CASE WHEN order_items.unit_cost > 0 THEN order_items.quantity * order_items.unit_cost END), 0)';
+    // The batch cost written when the order was dispatched, else the cost
+    // saved when it was ordered; zero is "no cost".
+    private const ONLINE_COST_SQL = 'COALESCE(SUM(CASE WHEN order_items.cost_total > 0 THEN order_items.cost_total WHEN order_items.unit_cost > 0 THEN order_items.quantity * order_items.unit_cost END), 0)';
 
-    private const ONLINE_COSTED_REVENUE_SQL = 'COALESCE(SUM(CASE WHEN order_items.unit_cost > 0 THEN order_items.quantity * order_items.unit_price END), 0)';
+    private const ONLINE_COSTED_REVENUE_SQL = 'COALESCE(SUM(CASE WHEN order_items.cost_total > 0 OR order_items.unit_cost > 0 THEN order_items.quantity * order_items.unit_price END), 0)';
 
     // The allocated equivalents of the two above: same money definition, but
     // measured in the units a branch actually supplied.
-    private const ALLOCATED_REVENUE_SQL = 'COALESCE(SUM(order_item_store_allocations.quantity * order_items.unit_price), 0)';
+    // Allocations are in stock (base) units; a line sold in a bigger unit
+    // (a Buyo crate) is priced and costed per that unit, so the allocation is
+    // turned back into sold units first.
+    private const ALLOCATED_REVENUE_SQL = 'COALESCE(SUM(order_item_store_allocations.quantity * 1.0 / COALESCE(order_items.unit_factor, 1) * order_items.unit_price), 0)';
 
-    private const ALLOCATED_COST_SQL = 'COALESCE(SUM(CASE WHEN order_items.unit_cost > 0 THEN order_item_store_allocations.quantity * order_items.unit_cost END), 0)';
+    private const ALLOCATED_COST_SQL = 'COALESCE(SUM(CASE WHEN order_items.cost_total > 0 THEN order_items.cost_total * order_item_store_allocations.quantity * 1.0 / NULLIF(order_items.quantity * COALESCE(order_items.unit_factor, 1), 0) WHEN order_items.unit_cost > 0 THEN order_item_store_allocations.quantity * 1.0 / COALESCE(order_items.unit_factor, 1) * order_items.unit_cost END), 0)';
 
-    private const ALLOCATED_COSTED_REVENUE_SQL = 'COALESCE(SUM(CASE WHEN order_items.unit_cost > 0 THEN order_item_store_allocations.quantity * order_items.unit_price END), 0)';
+    private const ALLOCATED_COSTED_REVENUE_SQL = 'COALESCE(SUM(CASE WHEN order_items.cost_total > 0 OR order_items.unit_cost > 0 THEN order_item_store_allocations.quantity * 1.0 / COALESCE(order_items.unit_factor, 1) * order_items.unit_price END), 0)';
 
     private const POS_REVENUE_SQL = 'COALESCE(SUM(subtotal - discount_amount), 0)';
 
@@ -596,7 +602,7 @@ class SalesReportService
             ->where('order_items.vendor_id', $vendorId)
             ->tap(fn ($q) => self::recordedOnline($q, $from, $to))
             ->selectRaw('COUNT(DISTINCT order_items.order_id) as orders')
-            ->selectRaw('SUM(CASE WHEN COALESCE(order_items.unit_cost, 0) <= 0 THEN 1 ELSE 0 END) as estimated')
+            ->selectRaw('SUM(CASE WHEN COALESCE(order_items.cost_total, 0) <= 0 AND COALESCE(order_items.unit_cost, 0) <= 0 THEN 1 ELSE 0 END) as estimated')
             ->first();
 
         return [

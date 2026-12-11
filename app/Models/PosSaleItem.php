@@ -38,14 +38,16 @@ class PosSaleItem extends Model
                 return;
             }
 
-            $cost = SaleLineCosting::knownCost($item->getAttributes()['unit_cost'] ?? null);
+            $attributes = $item->getAttributes();
 
-            $item->forceFill(SaleLineCosting::figures(
-                (float) ($item->getAttributes()['total'] ?? 0),
-                $cost,
-                $item->getAttributes()['quantity'] ?? 0,
-                $cost !== null ? SaleLineCosting::SOURCE_SALE_TIME : null,
-            ));
+            [$lineCost, $source] = SaleLineCosting::lineCost(
+                $attributes['cost_total'] ?? null,
+                (bool) ($attributes['cost_estimated'] ?? false),
+                $attributes['unit_cost'] ?? null,
+                $attributes['quantity'] ?? 0,
+            );
+
+            $item->forceFill(SaleLineCosting::figures((float) ($attributes['total'] ?? 0), $lineCost, $source));
         });
     }
 

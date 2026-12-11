@@ -25,9 +25,11 @@ use Illuminate\Support\Carbon;
 
 // Cash-basis P&L: every cost line counts in the period it was actually PAID
 // (posted_at), never when it was incurred/recorded — matching the honesty
-// label this report renders. Product cost is goods only: the cost saved with
-// each sold line when it sold (pos_sale_items.line_cost, order_items.unit_cost),
-// the same figure the dashboard and Sales Report use. Sales with no saved cost
+// label this report renders. Product cost is goods only: what the goods
+// really cost, from the delivery batches they were drawn from
+// (pos_sale_items.line_cost; order_items.cost_total), falling back to
+// unit_cost × quantity only for a line with no batch cost — the same figure
+// the dashboard and Sales Report use. Sales with no saved cost
 // are shown on their own line and left out of profit, never counted as 100%
 // profit. Inbound logistics, outbound delivery, and every expense category are
 // each their own line, so nothing here is folded into anything else and there
@@ -145,13 +147,14 @@ class FinancialReportService
 
     private function recognizedSales(int $vendorId, CarbonInterface $from, CarbonInterface $to): array
     {
-        // The cost saved with the line when it was ordered; a line without one
-        // (or with zero) has no cost and its money is reported apart.
+        // The batch cost written when the goods were dispatched, else the cost
+        // saved when they were ordered; a line with neither (or zero) has no
+        // cost and its money is reported apart.
         $online = self::recognizedOrderItemsQuery($vendorId, $from, $to)
             ->selectRaw('COALESCE(SUM(order_items.quantity * order_items.unit_price), 0) as revenue')
-            ->selectRaw('COALESCE(SUM(CASE WHEN order_items.unit_cost > 0 THEN order_items.quantity * order_items.unit_cost END), 0) as product_cost')
-            ->selectRaw('COALESCE(SUM(CASE WHEN order_items.unit_cost > 0 THEN 0 ELSE order_items.quantity * order_items.unit_price END), 0) as no_cost_revenue')
-            ->selectRaw('SUM(CASE WHEN COALESCE(order_items.unit_cost, 0) <= 0 THEN 1 ELSE 0 END) as estimated_lines')
+            ->selectRaw('COALESCE(SUM(CASE WHEN order_items.cost_total > 0 THEN order_items.cost_total WHEN order_items.unit_cost > 0 THEN order_items.quantity * order_items.unit_cost END), 0) as product_cost')
+            ->selectRaw('COALESCE(SUM(CASE WHEN order_items.cost_total > 0 OR order_items.unit_cost > 0 THEN 0 ELSE order_items.quantity * order_items.unit_price END), 0) as no_cost_revenue')
+            ->selectRaw('SUM(CASE WHEN COALESCE(order_items.cost_total, 0) <= 0 AND COALESCE(order_items.unit_cost, 0) <= 0 THEN 1 ELSE 0 END) as estimated_lines')
             ->first();
 
         // Cost stays at the item level — it is a per-line figure — but revenue

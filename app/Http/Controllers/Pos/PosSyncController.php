@@ -312,6 +312,15 @@ class PosSyncController extends Controller
 
                         if ($adjustStock->lastShortfall > 0) {
                             $saleItem->update(PosSaleController::estimatedCost($item, $costPrices[$item['product_id']] ?? null, $ledger?->cost_total));
+                        } elseif ($ledger?->cost_total !== null) {
+                            // What these units really cost, from the batches
+                            // they left — as the counter sale has always
+                            // recorded. This path never did, so every synced
+                            // sale was costed at the product's cost instead.
+                            $saleItem->update([
+                                'cost_total'     => $ledger->cost_total,
+                                'cost_estimated' => $adjustStock->lastUncostedUnits > 0,
+                            ]);
                         }
                     }
 
