@@ -134,8 +134,10 @@ final class ExportPosSalesAction
 
         return PosSalesExportFilters::fromArray([
             ...$data,
-            'include_costs'     => $unrestricted || $user->hasVendorPermission($vendor->id, 'view_cost_price'),
-            'allowed_store_ids' => $unrestricted
+            // Cost and profit lines: for those allowed to see both (Visibility).
+            'include_costs'     => $unrestricted || (\App\Support\Visibility::cost($user, $vendor) && \App\Support\Visibility::profit($user, $vendor)),
+            // Branches whose sales they may see (Visibility::reportStores).
+            'allowed_store_ids' => $unrestricted || \App\Support\Visibility::otherBranches($user, $vendor)
                 ? null
                 : ActiveStore::accessibleFor($vendor, $user)->pluck('id')->all(),
         ]);
@@ -159,7 +161,7 @@ final class ExportPosSalesAction
         $vendor = filament()->getTenant();
         $user   = auth()->user();
 
-        return $vendor && $user ? ActiveStore::accessibleFor($vendor, $user)->pluck('name', 'id')->all() : [];
+        return $vendor && $user ? \App\Support\Visibility::reportStores($vendor, $user)->pluck('name', 'id')->all() : [];
     }
 
     /** Everyone who has rung a sale for this vendor. */
