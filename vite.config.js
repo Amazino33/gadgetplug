@@ -47,6 +47,8 @@ export default defineConfig({
                 'resources/js/products-list.js',
                 // Every panel: the loading dots on what is being refreshed.
                 'resources/js/panel-loading.js',
+                // Admin All Products: every vendor's products, in the browser.
+                'resources/js/admin-products-list.js',
             ],
             refresh: true,
         }),

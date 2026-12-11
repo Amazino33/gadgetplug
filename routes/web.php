@@ -283,6 +283,10 @@ Route::get('/stock-take/{vendor:slug}/manifest.webmanifest', [App\Http\Controlle
 Route::get('/vendor-api/{vendor:slug}/products-catalogue', App\Http\Controllers\Vendor\ProductCatalogueController::class)
     ->middleware('auth')->name('vendor.products.catalogue');
 
+// Every vendor's products, for the admin All Products page, the same way.
+Route::get('/admin-api/products-catalogue', App\Http\Controllers\Admin\AdminProductCatalogueController::class)
+    ->middleware('auth')->name('admin.products.catalogue');
+
 // Counters sign in here, from the shop's QR code (release 2): their name and a
 // 6-digit code, no account to find. Public on purpose; the QR's secret is what
 // opens it, and wrong codes are limited per counter and per address.

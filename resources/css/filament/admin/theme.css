@@ -14,6 +14,8 @@
 @source '../../../../resources/views/filament/**/*.blade.php';
 @source '../../../../resources/views/livewire/**/*.blade.php';
 @source '../../../../resources/views/partials/**/*.blade.php';
+/* All Products is drawn in the browser and styled with utilities. */
+@source '../../../../resources/js/admin-products-list.js';
 
 /* The gp-* classes below are plain CSS, like the vendor theme's: that markup
    sits inside Filament's own tables and modals, so it uses Filament's colour

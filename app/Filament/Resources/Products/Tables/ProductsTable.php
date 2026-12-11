@@ -144,10 +144,8 @@ class ProductsTable
             ])
             ->defaultGroup('vendor.name')
             ->defaultSort('name')
-            // A slide-over rather than the dropdown: on a phone the dropdown
-            // was a narrow pop-up holding seven fields and two searchable
-            // selects. "No photo" and "No online name" are also one tap away
-            // as chips beside the search (ListProducts::QUICK_FILTERS).
+            // The admin page now filters in the browser (admin-products-list.js);
+            // these stay as the table's own definition.
             ->filtersTriggerAction(fn (Action $action) => $action->slideOver())
             ->filters([
                 SelectFilter::make('vendor_id')

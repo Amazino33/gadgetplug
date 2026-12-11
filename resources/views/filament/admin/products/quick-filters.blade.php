@@ -1,9 +1,9 @@
 @php
     // Rendered inside a ListProducts table toolbar (TOOLBAR_SEARCH_AFTER), so
-    // the current Livewire component is that page. Both the admin and staff
-    // All Products pages expose QUICK_FILTERS and toggleQuickFilter(); this
-    // duck-types on them rather than naming either class, so the one view
-    // serves both panels.
+    // the current Livewire component is that page: the staff panel's All
+    // Products (the admin one draws its own list, with tiles for these). This
+    // duck-types on QUICK_FILTERS and toggleQuickFilter() rather than naming
+    // the class.
     $page = \Livewire\Livewire::current();
     $quickFilters = is_object($page) && defined($page::class.'::QUICK_FILTERS')
         ? constant($page::class.'::QUICK_FILTERS')

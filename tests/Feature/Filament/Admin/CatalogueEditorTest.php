@@ -3,7 +3,6 @@
 use App\Filament\Pages\Dashboard;
 use App\Filament\Resources\Products\Pages\ListProducts;
 use App\Filament\Resources\Products\ProductResource;
-use App\Filament\Resources\Products\Tables\ProductsTable;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\SupplierLink;
@@ -164,10 +163,16 @@ test('super_admin still sees every admin resource, the cost-side columns and the
         expect($resource::canAccess())->toBeTrue("{$resource} should stay open to super_admin");
     }
 
-    Livewire::test(ListProducts::class)
-        ->assertCanSeeTableRecords([$product])
+    $component = Livewire::test(ListProducts::class)
+        ->assertSee($product->name)
         ->assertTableColumnVisible('commission_rate')
         ->assertTableColumnVisible('reseller_discount');
+
+    // The list's rows carry the override for a super-admin.
+    $config = $component->instance()->getListConfig();
+    $row = array_combine($config['columns'], $config['initial']['rows'][0]);
+    expect($row['commission'])->toBe(4.5)
+        ->and($config['can']['commission'])->toBeTrue();
 
     test()->get(ProductResource::getUrl('edit', ['record' => $product], panel: 'admin'))->assertOk();
 });
@@ -187,7 +192,7 @@ test('cost price is never loaded, rendered or put in Livewire state for the edit
     addPhotos($product, 1);
 
     $component = Livewire::test(ListProducts::class)
-        ->assertCanSeeTableRecords([$product])
+        ->assertSee($product->name)
         ->assertTableColumnHidden('commission_rate')
         ->assertDontSee('77777')
         ->assertDontSee('77,777');
@@ -291,10 +296,12 @@ test('a linked listing offers no image action; its row points at the supplier pr
 
     Livewire::test(ListProducts::class)
         ->assertTableActionHidden('manageImages', $listing)
-        ->assertTableActionVisible('manageImages', $supplierProduct)
-        ->assertSee('Images managed on supplier product')
-        ->assertSee('Reseller of '.$supplierProduct->vendor->name)
-        ->assertSee('Supplier — 1 reseller listing');
+        ->assertTableActionVisible('manageImages', $supplierProduct);
+
+    // The list (drawn in the browser) gets what it needs to say so.
+    $rows = adminCatalogueRows();
+    expect($rows[$listing->id])->toMatchArray(['source' => $supplierProduct->id, 'supplier' => $supplierProduct->vendor->name])
+        ->and($rows[$supplierProduct->id])->toMatchArray(['source' => null, 'resellers' => 1]);
 
     // The permission is there, but the action itself refuses linked listings:
     // forcing the call saves nothing.
@@ -307,18 +314,6 @@ test('a linked listing offers no image action; its row points at the supplier pr
 
     expect($component->get('mountedActions'))->toBeEmpty()
         ->and($listing->fresh()->getMedia('product-images'))->toHaveCount(0);
-});
-
-test('the no-photo filter finds products without images', function () {
-    actAsAdminPanel(catalogueEditor());
-    $withPhoto = catalogueProduct();
-    addPhotos($withPhoto, 1);
-    $without = catalogueProduct();
-
-    Livewire::test(ListProducts::class)
-        ->filterTable('no_photo', true)
-        ->assertCanSeeTableRecords([$without])
-        ->assertCanNotSeeTableRecords([$withPhoto]);
 });
 
 // ── Manage images: what the modal opens with ────────────────────────────────
@@ -373,28 +368,33 @@ test('"Make main" and the arrows reorder through the upload field, saved on Save
         ->and($product->fresh()->getFirstMedia('product-images')->id)->toBe($c);
 });
 
-// ── Phone layout ────────────────────────────────────────────────────────────
+// ── The list's data ─────────────────────────────────────────────────────────
 
-test('each product also renders as a phone card, showing what the editor may see and no cost', function () {
+/** The admin catalogue as the list reads it: id => named columns. */
+function adminCatalogueRows(): array
+{
+    $data = test()->getJson(route('admin.products.catalogue'))->assertOk()->json();
+
+    return collect($data['rows'])->mapWithKeys(fn (array $row) => [$row[0] => array_combine($data['columns'], $row)])->all();
+}
+
+test('the list rows carry what the editor may see, and no cost', function () {
     actAsAdminPanel(catalogueEditor());
     $named = catalogueProduct(null, ['online_name' => 'itel 2160 Keypad Phone']);
     addPhotos($named, 2);
-    catalogueProduct();
+    $bare = catalogueProduct();
 
-    Livewire::test(ListProducts::class)
-        ->assertSeeHtml('class="gp-card"')
-        ->assertSeeHtml('gp-card-action')
-        ->assertSee('itel 2160 Keypad Phone')
-        ->assertSee('Shelf name: '.$named->name)
-        ->assertSee('2 photos')
-        ->assertSee('No photo')
-        ->assertSee('No online name')
-        ->assertSee('Offline')
-        ->assertDontSee('77777')
-        ->assertDontSee('77,777');
+    $response = $this->getJson(route('admin.products.catalogue'))->assertOk();
+    $rows = adminCatalogueRows();
+
+    expect($rows[$named->id])->toMatchArray(['name' => $named->name, 'online_name' => 'itel 2160 Keypad Phone', 'photos' => 2, 'online' => true])
+        ->and($rows[$named->id]['photo'])->not->toBeNull()
+        ->and($rows[$bare->id])->toMatchArray(['online_name' => null, 'photos' => 0, 'photo' => null, 'online' => false])
+        ->and($rows[$bare->id]['commission'])->toBeNull()
+        ->and($response->getContent())->not->toContain('77777');
 });
 
-test('a linked listing\'s phone card says so and points at the supplier product', function () {
+test('a linked listing row names its supplier and points at the supplier product', function () {
     actAsAdminPanel(catalogueEditor());
     $supplierProduct = catalogueProduct();
     $reseller = Vendor::create(['user_id' => User::factory()->create()->id, 'name' => 'Card Reseller', 'online_sales_enabled' => true]);
@@ -408,45 +408,23 @@ test('a linked listing\'s phone card says so and points at the supplier product'
         'supplier_link_id' => $link->id,
         'cost_price' => null,
     ]);
+    addPhotos($supplierProduct, 1);
 
-    Livewire::test(ListProducts::class)
-        ->filterTable('vendor_id', $reseller->id)
-        ->assertSee('Linked to supplier')
-        ->assertSee('Open supplier product')
-        ->assertSeeHtml(e(ProductsTable::supplierRowUrl($listing)))
-        // Its card offers neither action, like its desktop row.
-        ->assertDontSeeHtml('gp-card-action');
+    $row = adminCatalogueRows()[$listing->id];
+
+    // It shows the supplier's photo, as customers see it.
+    expect($row)->toMatchArray(['vendor' => $reseller->id, 'source' => $supplierProduct->id, 'supplier' => $supplierProduct->vendor->name, 'photos' => 1])
+        ->and($row['photo'])->not->toBeNull();
 });
 
-test('the quick filter chips toggle the table\'s own filters, and nothing else', function () {
+test('the All Products page opens the in-browser list with its first rows', function () {
     actAsAdminPanel(catalogueEditor());
-    $complete = catalogueProduct(null, ['online_name' => 'Named Phone']);
-    addPhotos($complete, 1);
-    $bare = catalogueProduct();
-
-    $component = Livewire::test(ListProducts::class)
-        ->call('toggleQuickFilter', 'no_photo')
-        ->assertSet('tableFilters.no_photo.isActive', true)
-        ->assertCanSeeTableRecords([$bare])
-        ->assertCanNotSeeTableRecords([$complete])
-        ->call('toggleQuickFilter', 'no_photo')
-        ->assertCanSeeTableRecords([$bare, $complete])
-        ->call('toggleQuickFilter', 'no_online_name')
-        ->assertCanSeeTableRecords([$bare])
-        ->assertCanNotSeeTableRecords([$complete]);
-
-    $filters = $component->get('tableFilters');
-    $component->call('toggleQuickFilter', 'visible_online');
-
-    expect($component->get('tableFilters'))->toBe($filters);
-});
-
-test('the All Products page renders the quick filter chips', function () {
-    actAsAdminPanel(catalogueEditor());
+    $product = catalogueProduct();
 
     $this->get(ListProducts::getUrl())
         ->assertOk()
-        ->assertSee('gp-quick-filters', false)
-        ->assertSee("toggleQuickFilter('no_photo')", false)
-        ->assertSee("toggleQuickFilter('no_online_name')", false);
+        ->assertSee('adminProductsList(', false)
+        ->assertSee('admin-api', false)
+        ->assertSee($product->name)
+        ->assertDontSee('77777');
 });

@@ -88,6 +88,12 @@ class AdminPanelProvider extends PanelProvider
             ->renderHook(
                 TablesRenderHook::TOOLBAR_SEARCH_AFTER,
                 fn () => view('filament.admin.products.quick-filters'),
+            )
+            // All Products' list script. In <head> so its alpine:init listener
+            // is in place before Livewire starts Alpine.
+            ->renderHook(
+                PanelsRenderHook::HEAD_END,
+                fn () => Blade::render("@vite(['resources/js/admin-products-list.js'])"),
                 scopes: ListProducts::class,
             )
             // Camera / gallery buttons and photo ordering in "Manage images".
