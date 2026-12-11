@@ -49,10 +49,20 @@
         @endforeach
     </div>
 
-    @if ($seesProfit && $summary['cost_is_estimated'])
+    @if ($seesProfit && ($correction = \App\Services\Reporting\ProfitNotes::correction()))
+        <div class="mt-4 rounded-xl bg-gray-50 p-4 text-sm text-gray-700 ring-1 ring-gray-950/5 dark:bg-white/5 dark:text-gray-300">
+            {{ $correction }} Returned goods go back into stock at what they cost, so a refund only takes off the profit those goods made.
+        </div>
+    @endif
+
+    @if ($seesProfit && ($noCostNote = \App\Services\Reporting\ProfitNotes::noCost((float) $summary['no_cost_revenue'])))
         <div class="mt-4 rounded-xl bg-warning-50 p-4 text-sm text-warning-800 ring-1 ring-warning-600/20 dark:bg-warning-400/10 dark:text-warning-300">
-            Some items in this period sold before per-sale cost tracking began, so their profit is
-            calculated from the product's current cost price. Figures for periods after this change are exact.
+            {{ $noCostNote }} Add a cost price to those products so their profit can be counted.
+        </div>
+    @elseif ($seesProfit && $summary['cost_is_estimated'])
+        <div class="mt-4 rounded-xl bg-warning-50 p-4 text-sm text-warning-800 ring-1 ring-warning-600/20 dark:bg-warning-400/10 dark:text-warning-300">
+            Some items in this period sold before cost was saved with each sale, so their cost was filled in
+            later from the product's cost price. Sales from now on are exact.
         </div>
     @endif
 

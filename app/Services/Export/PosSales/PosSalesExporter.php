@@ -315,12 +315,18 @@ class PosSalesExporter
         ];
 
         if ($this->filters->includeCosts) {
-            $cost = $item->cost_total !== null
-                ? (float) $item->cost_total
-                : ($item->unit_cost !== null ? round((float) $item->unit_cost * (float) $item->quantity, 2) : null);
+            // The cost and profit saved with the line (SaleLineCosting), the
+            // same figures every report uses. A line not yet stamped falls
+            // back to its own unit_cost; one with no cost stays blank.
+            $cost = $item->line_cost !== null
+                ? (float) $item->line_cost
+                : ((float) $item->unit_cost > 0 ? round((float) $item->unit_cost * (float) $item->quantity, 2) : null);
             $perUnit = $cost !== null && (float) $sold > 0 ? round($cost / (float) $sold, 2) : null;
+            $profit = $item->line_profit !== null
+                ? (float) $item->line_profit
+                : ($cost !== null ? round((float) $item->total - $cost, 2) : null);
 
-            array_push($values, $perUnit, $cost, $cost !== null ? round((float) $item->total - $cost, 2) : null);
+            array_push($values, $perUnit, $cost, $profit);
         }
 
         $values[] = self::STATUS_LABELS[$status] ?? strtoupper($status);

@@ -258,6 +258,26 @@ document.addEventListener('alpine:init', () => {
             return (this.f.base_unit || 'piece').trim().toLowerCase();
         },
 
+        // A pack's cost typed into the piece field: same rule and wording as
+        // PriceBelowCost::packCostWarning() on the full product form.
+        get packCostWarning() {
+            const cost = num(this.f.cost_price);
+            const price = num(this.f.price);
+            if (!cost || cost <= 0 || !price || price <= 0 || cost <= price) return '';
+
+            const packs = this.f.extraUnits
+                .map((u) => ({ name: (u.name || '').trim(), price: num(u.price) || 0, factor: Math.max(1, parseInt(u.conversion_factor, 10) || 1) }))
+                .filter((u) => u.name && u.factor > 1);
+            const fits = packs.filter((u) => u.price >= cost).sort((a, b) => a.price - b.price);
+            const pack = fits[0] || packs.sort((a, b) => b.factor - a.factor)[0];
+
+            if (!pack) {
+                return `This is more than the selling price per ${this.unitWord}. If it is what you pay for a pack or crate, divide it by the number of ${this.unitWord}s in it.`;
+            }
+
+            return `This looks like a ${pack.name.toLowerCase()} cost. Cost per ${this.unitWord} should be about ${money(cost / pack.factor)} (${money(cost)} ÷ ${pack.factor}).`;
+        },
+
         get chips() {
             const price = num(this.f.price);
             const cost = num(this.f.cost_price);

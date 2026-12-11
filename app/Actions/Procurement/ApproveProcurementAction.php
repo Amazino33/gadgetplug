@@ -9,6 +9,7 @@ use App\Models\ProductStoreStock;
 use App\Models\Store;
 use App\Services\Inventory\StockCostLayers;
 use App\Services\Inventory\StoreStock;
+use App\Services\Products\PriceBelowCost;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -153,6 +154,18 @@ class ApproveProcurementAction
             if ($procurement->hasCorrections()) {
                 $procurement->recalculateFromVerified();
             }
+
+            // A new cost can leave a crate, half crate or wholesale price that
+            // nobody updated selling at a loss. Checked once everything —
+            // including unit prices set in the same purchase — is committed,
+            // and never allowed to undo a delivery that went through.
+            DB::afterCommit(function () use ($procurement) {
+                try {
+                    PriceBelowCost::notifyForPurchase($procurement);
+                } catch (\Throwable $e) {
+                    report($e);
+                }
+            });
         });
     }
 }

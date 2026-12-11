@@ -10,6 +10,7 @@ use App\Models\PickingItem;
 use App\Models\PickingLedgerEntry;
 use App\Models\PosSale;
 use App\Models\PosSaleItem;
+use App\Services\Pos\SaleLineCosting;
 use App\Models\Store;
 use App\Models\User;
 use App\Services\Pickings\PickingLedger;
@@ -296,6 +297,8 @@ class RecordPickingPaymentAction
                 'total' => round($row['units'] * $row['unit_price'], 2),
             ]);
         }
+
+        SaleLineCosting::stamp($sale);
 
         $this->recognizeRevenue->execute($sale);
 

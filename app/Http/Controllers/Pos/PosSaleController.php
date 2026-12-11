@@ -22,6 +22,7 @@ use App\Services\Inventory\NegativeStock;
 use App\Services\Inventory\TillStore;
 use App\Services\Pos\HalfPricing;
 use App\Services\Pos\PosPriceFloor;
+use App\Services\Pos\SaleLineCosting;
 use App\Services\Pos\SaleLineResolver;
 use App\Support\Quantity;
 use Illuminate\Http\JsonResponse;
@@ -392,6 +393,10 @@ class PosSaleController extends Controller
                         $saleItems[$line]->update(['cost_total' => $ledger->cost_total]);
                     }
                 }
+
+                // What each line earned: its share of a cart discount, its cost
+                // and its profit, saved once so every report reads the same.
+                SaleLineCosting::stamp($sale);
 
                 // Update customer spend stats
                 if ($sale->customer_id) {

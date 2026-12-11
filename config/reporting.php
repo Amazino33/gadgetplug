@@ -19,4 +19,18 @@ return [
 
     'timezone' => env('REPORTING_TIMEZONE', 'Africa/Lagos'),
 
+    /*
+    |--------------------------------------------------------------------------
+    | "Profit figures corrected for refunds" note
+    |--------------------------------------------------------------------------
+    |
+    | Refunds now take back the cost of the returned goods, which changes past
+    | days' profit (usually upwards). The dashboard and reports say so until
+    | this Lagos date, about a week after release. Set it in .env when
+    | deploying later than planned.
+    |
+    */
+
+    'profit_correction_note_until' => env('PROFIT_CORRECTION_NOTE_UNTIL', '2026-12-10'),
+
 ];

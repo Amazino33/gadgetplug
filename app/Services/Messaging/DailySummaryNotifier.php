@@ -91,14 +91,16 @@ class DailySummaryNotifier
             'transfer_taken' => self::naira($data['payments']['bank_transfer']),
             'pos_taken' => self::naira($data['payments']['total']),
 
-            'revenue' => self::naira($pnl['revenue']),
-            'product_cost' => self::naira($pnl['product_cost']),
-            'net_profit' => self::naira($pnl['net_profit']),
-            // The P&L leans on today's cost price when a sold line predates cost
-            // snapshotting. Saying so beats presenting an estimate as exact.
-            'profit_note' => $pnl['cost_is_estimated']
-                ? "\n_Profit is approximate — some sold items have no recorded cost price._"
-                : '',
+            'revenue'               => self::naira($pnl['revenue']),
+            'product_cost'          => self::naira($pnl['product_cost']),
+            'net_profit'            => self::naira($pnl['net_profit']),
+            // Sales with no cost price are left out of profit rather than
+            // counted as pure profit. Saying so beats presenting it as exact.
+            'profit_note'           => $pnl['no_cost_revenue'] > 0
+                ? "\n_Profit leaves out ".self::naira($pnl['no_cost_revenue'])." of sales with no cost price._"
+                : ($pnl['cost_is_estimated']
+                    ? "\n_Profit is approximate — some sold items' cost was filled in later._"
+                    : ''),
 
             'expense_lines' => $this->expenseLines($data['expenses']),
             'expenses_total' => self::naira($data['expenses']['total']),

@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Casts\AsQuantity;
 use App\Support\Quantity;
+use App\Services\Pos\SaleLineCosting;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -14,14 +15,39 @@ class PosSaleItem extends Model
     protected $casts = [
         'unit_price' => 'decimal:2',
         'discount_amount' => 'decimal:2',
-        'total' => 'decimal:2',
-        'cost_total' => 'decimal:2',
+        'total'           => 'decimal:2',
+        'cost_total'      => 'decimal:2',
+        'net_total'       => 'decimal:2',
+        'line_cost'       => 'decimal:2',
+        'line_profit'     => 'decimal:2',
         'sold_unit_price' => 'decimal:2',
         'half_unit_price' => 'decimal:2',
         'cost_estimated' => 'boolean',
         'quantity' => AsQuantity::class,
         'unit_qty' => AsQuantity::class,
     ];
+
+    protected static function booted(): void
+    {
+        // Every line is born with its money, cost and profit, however it was
+        // written. The sale paths then re-stamp the whole sale once its lines
+        // are in (SaleLineCosting::stamp), which adds each line's share of a
+        // whole-cart discount — something a single line cannot know.
+        static::creating(function (PosSaleItem $item) {
+            if ($item->net_total !== null) {
+                return;
+            }
+
+            $cost = SaleLineCosting::knownCost($item->getAttributes()['unit_cost'] ?? null);
+
+            $item->forceFill(SaleLineCosting::figures(
+                (float) ($item->getAttributes()['total'] ?? 0),
+                $cost,
+                $item->getAttributes()['quantity'] ?? 0,
+                $cost !== null ? SaleLineCosting::SOURCE_SALE_TIME : null,
+            ));
+        });
+    }
 
     /**
      * How this line reads on a printed receipt: the quantity label, the price

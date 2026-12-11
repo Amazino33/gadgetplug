@@ -34,10 +34,14 @@ use Illuminate\Support\Facades\DB;
 // Money definitions used throughout:
 //   revenue = net of discounts, EXCLUDING VAT. VAT is collected for the
 //             government, not earned, so counting it would overstate the store.
-//   cost    = unit_cost captured at the moment of sale, falling back to the
-//             product's cost_price today for rows written before that column
-//             existed. isEstimated() reports whether any fallback was used, so
-//             an approximate figure is never presented as exact.
+//   cost    = the cost saved when the sale was made (pos_sale_items.line_cost,
+//             order_items.unit_cost). Never today's cost price: a restock must
+//             not rewrite what an old sale earned.
+//   profit  = earned on the lines that HAVE a cost. A line with no cost is
+//             neither 0% nor 100% profit: its money is reported separately as
+//             no_cost_revenue and left out of profit and margin.
+//   refunds = money back AND the cost of the returned goods taken back, at the
+//             rate the sale booked (PosReturnCosts), on the day of the refund.
 class SalesReportService
 {
     /**
@@ -63,13 +67,18 @@ class SalesReportService
     // chart can never disagree about what a naira of revenue or cost is.
     private const ONLINE_REVENUE_SQL = 'COALESCE(SUM(order_items.quantity * order_items.unit_price), 0)';
 
-    private const ONLINE_COST_SQL = 'COALESCE(SUM(order_items.quantity * COALESCE(order_items.unit_cost, products.cost_price)), 0)';
+    // A line only has a cost when one was saved with it; zero is "no cost".
+    private const ONLINE_COST_SQL = 'COALESCE(SUM(CASE WHEN order_items.unit_cost > 0 THEN order_items.quantity * order_items.unit_cost END), 0)';
+
+    private const ONLINE_COSTED_REVENUE_SQL = 'COALESCE(SUM(CASE WHEN order_items.unit_cost > 0 THEN order_items.quantity * order_items.unit_price END), 0)';
 
     // The allocated equivalents of the two above: same money definition, but
     // measured in the units a branch actually supplied.
     private const ALLOCATED_REVENUE_SQL = 'COALESCE(SUM(order_item_store_allocations.quantity * order_items.unit_price), 0)';
 
-    private const ALLOCATED_COST_SQL = 'COALESCE(SUM(order_item_store_allocations.quantity * COALESCE(order_items.unit_cost, products.cost_price)), 0)';
+    private const ALLOCATED_COST_SQL = 'COALESCE(SUM(CASE WHEN order_items.unit_cost > 0 THEN order_item_store_allocations.quantity * order_items.unit_cost END), 0)';
+
+    private const ALLOCATED_COSTED_REVENUE_SQL = 'COALESCE(SUM(CASE WHEN order_items.unit_cost > 0 THEN order_item_store_allocations.quantity * order_items.unit_price END), 0)';
 
     private const POS_REVENUE_SQL = 'COALESCE(SUM(subtotal - discount_amount), 0)';
 
@@ -77,7 +86,15 @@ class SalesReportService
     // 'debt' is goods out on credit, not money in; the views say so.
     public const SALE_TENDERS = ['cash', 'card', 'bank_transfer', 'debt'];
 
-    private const POS_COST_SQL = 'COALESCE(SUM(pos_sale_items.quantity * COALESCE(pos_sale_items.unit_cost, products.cost_price)), 0)';
+    // Read from the figures SaleLineCosting saved on each line.
+    private const POS_COST_SQL = 'COALESCE(SUM(pos_sale_items.line_cost), 0)';
+
+    private const POS_PROFIT_SQL = 'COALESCE(SUM(pos_sale_items.line_profit), 0)';
+
+    private const POS_COSTED_REVENUE_SQL = 'COALESCE(SUM(CASE WHEN pos_sale_items.line_cost IS NOT NULL THEN pos_sale_items.net_total END), 0)';
+
+    // Lines with no cost, or whose cost is only today's price filled in later.
+    private const POS_ESTIMATED_SQL = "SUM(CASE WHEN pos_sale_items.line_cost IS NULL OR pos_sale_items.cost_source = 'backfilled_current' THEN 1 ELSE 0 END)";
 
     public function summary(int $vendorId, CarbonInterface $from, CarbonInterface $to, ?int $storeId = null): array
     {
@@ -86,19 +103,27 @@ class SalesReportService
 
         $revenue = $online['revenue'] + $pos['revenue'];
         $cost = $online['cost'] + $pos['cost'];
-        $profit = $revenue - $cost;
+        $profit = $online['profit'] + $pos['profit'];
+        $noCost = $online['no_cost_revenue'] + $pos['no_cost_revenue'];
+        $costedRevenue = $revenue - $noCost;
 
         return [
             'revenue' => $revenue,
             'cost' => $cost,
-            'profit' => $profit,
-            'margin' => $revenue > 0 ? ($profit / $revenue) * 100 : 0.0,
+            'profit' => round($profit, 2),
+            // Margin on the sales that have a cost: the only ones whose
+            // profit is known.
+            'margin' => $costedRevenue > 0 ? ($profit / $costedRevenue) * 100 : 0.0,
+            // Sales whose cost is unknown, left out of profit and margin.
+            'no_cost_revenue' => round($noCost, 2),
+            'no_cost_lines' => $online['no_cost_lines'] + $pos['no_cost_lines'],
+            'refunds' => $pos['refunds'],
             'orders' => $online['orders'] + $pos['orders'],
             'units' => $online['units'] + $pos['units'],
             'online_revenue' => $online['revenue'],
             'pos_revenue' => $pos['revenue'],
-            // True when at least one sold line had no recorded cost, so its
-            // profit leans on today's cost price rather than the real one.
+            // True when a sold line has no cost, or a cost filled in later
+            // from today's price, so the profit is not the whole story.
             'cost_is_estimated' => $online['estimated'] || $pos['estimated'],
         ];
     }
@@ -134,7 +159,7 @@ class SalesReportService
             ->groupBy(DB::raw($onlineDay = BusinessDate::sqlDate('orders.revenue_recognized_at')))
             ->selectRaw($onlineDay.' as day')
             ->selectRaw(self::ONLINE_REVENUE_SQL.' as revenue')
-            ->selectRaw(self::ONLINE_COST_SQL.' as cost')
+            ->selectRaw(self::ONLINE_COSTED_REVENUE_SQL.' - '.self::ONLINE_COST_SQL.' as profit')
             ->get()
             ->keyBy(fn ($row) => (string) $row->day);
 
@@ -148,15 +173,14 @@ class SalesReportService
             ->get()
             ->keyBy(fn ($row) => (string) $row->day);
 
-        $posCostByDay = PosSaleItem::query()
+        $posProfitByDay = PosSaleItem::query()
             ->join('pos_sales', 'pos_sales.id', '=', 'pos_sale_items.pos_sale_id')
-            ->join('products', 'products.id', '=', 'pos_sale_items.product_id')
             ->where('pos_sales.vendor_id', $vendorId)
             ->where('pos_sales.status', '!=', 'voided')
             ->whereBetween(DB::raw('COALESCE(pos_sales.completed_at, pos_sales.created_at)'), [$from, $to])
             ->groupBy(DB::raw($posCostDay = BusinessDate::sqlDate('COALESCE(pos_sales.completed_at, pos_sales.created_at)')))
             ->selectRaw($posCostDay.' as day')
-            ->selectRaw(self::POS_COST_SQL.' as cost')
+            ->selectRaw(self::POS_PROFIT_SQL.' as profit')
             ->get()
             ->keyBy(fn ($row) => (string) $row->day);
 
@@ -177,18 +201,25 @@ class SalesReportService
         // arrive in UTC, where today's midnight is still yesterday.
         $tz = config('reporting.timezone', 'Africa/Lagos');
 
+        // The profit each day's refunds took back: money returned less the
+        // cost of the goods that came back onto the shelf.
+        $returnProfitByDay = PosReturnCosts::forReturns(PosReturnCosts::query($vendorId, $from, $to)->get())
+            ->groupBy(fn (array $row) => $row['return']->created_at->copy()->setTimezone($tz)->format('Y-m-d'))
+            ->map(fn (Collection $rows) => (float) $rows->sum('profit'));
+
         foreach (CarbonPeriod::create($from->copy()->setTimezone($tz)->startOfDay(), $to->copy()->setTimezone($tz)->startOfDay()) as $day) {
             $key = $day->format('Y-m-d');
 
             $revenue = (float) ($onlineByDay[$key]->revenue ?? 0)
                 + max(0.0, (float) ($posByDay[$key]->revenue ?? 0) - (float) ($refundsByDay[$key]->refunds ?? 0));
 
-            $cost = (float) ($onlineByDay[$key]->cost ?? 0)
-                + (float) ($posCostByDay[$key]->cost ?? 0);
+            $profit = (float) ($onlineByDay[$key]->profit ?? 0)
+                + (float) ($posProfitByDay[$key]->profit ?? 0)
+                - (float) ($returnProfitByDay[$key] ?? 0);
 
             $labels[] = $day->format('j M');
             $revenueSeries[] = round($revenue, 2);
-            $profitSeries[] = round($revenue - $cost, 2);
+            $profitSeries[] = round($profit, 2);
         }
 
         return ['labels' => $labels, 'revenue' => $revenueSeries, 'profit' => $profitSeries];
@@ -497,7 +528,7 @@ class SalesReportService
             ->selectRaw('order_items.product_id, products.name as name')
             ->selectRaw('SUM(order_items.quantity) as units')
             ->selectRaw('SUM(order_items.quantity * order_items.unit_price) as revenue')
-            ->selectRaw('SUM(order_items.quantity * COALESCE(order_items.unit_cost, products.cost_price)) as cost')
+            ->selectRaw(self::ONLINE_COSTED_REVENUE_SQL.' - '.self::ONLINE_COST_SQL.' as profit')
             ->get();
 
         $pos = PosSaleItem::query()
@@ -510,21 +541,21 @@ class SalesReportService
             ->groupBy('pos_sale_items.product_id', 'products.name')
             ->selectRaw('pos_sale_items.product_id, products.name as name')
             ->selectRaw('SUM(pos_sale_items.quantity) as units')
-            ->selectRaw('SUM(pos_sale_items.total) as revenue')
-            ->selectRaw('SUM(pos_sale_items.quantity * COALESCE(pos_sale_items.unit_cost, products.cost_price)) as cost')
+            // After its share of any whole-cart discount, so these rows add up
+            // to what the receipts took.
+            ->selectRaw('SUM(COALESCE(pos_sale_items.net_total, pos_sale_items.total)) as revenue')
+            ->selectRaw(self::POS_PROFIT_SQL.' as profit')
             ->get();
 
         return $online->concat($pos)
             ->groupBy('product_id')
             ->map(function (Collection $rows) {
-                $revenue = (float) $rows->sum('revenue');
-                $cost = (float) $rows->sum('cost');
-
                 return [
                     'name' => $rows->first()->name,
                     'units' => (int) $rows->sum('units'),
-                    'revenue' => $revenue,
-                    'profit' => $revenue - $cost,
+                    'revenue' => (float) $rows->sum('revenue'),
+                    // Profit on the units that have a cost.
+                    'profit' => (float) $rows->sum('profit'),
                 ];
             })
             ->sortByDesc('revenue')
@@ -549,12 +580,14 @@ class SalesReportService
             ? OrderItem::query()
                 ->selectRaw(self::ONLINE_REVENUE_SQL.' as revenue')
                 ->selectRaw(self::ONLINE_COST_SQL.' as cost')
+                ->selectRaw(self::ONLINE_COSTED_REVENUE_SQL.' as costed_revenue')
                 ->selectRaw('COALESCE(SUM(order_items.quantity), 0) as units')
             : OrderItemStoreAllocation::query()
                 ->join('order_items', 'order_items.id', '=', 'order_item_store_allocations.order_item_id')
                 ->where('order_item_store_allocations.store_id', $storeId)
                 ->selectRaw(self::ALLOCATED_REVENUE_SQL.' as revenue')
                 ->selectRaw(self::ALLOCATED_COST_SQL.' as cost')
+                ->selectRaw(self::ALLOCATED_COSTED_REVENUE_SQL.' as costed_revenue')
                 ->selectRaw('COALESCE(SUM(order_item_store_allocations.quantity), 0) as units');
 
         $row = $base
@@ -563,12 +596,15 @@ class SalesReportService
             ->where('order_items.vendor_id', $vendorId)
             ->tap(fn ($q) => self::recordedOnline($q, $from, $to))
             ->selectRaw('COUNT(DISTINCT order_items.order_id) as orders')
-            ->selectRaw('SUM(CASE WHEN order_items.unit_cost IS NULL THEN 1 ELSE 0 END) as estimated')
+            ->selectRaw('SUM(CASE WHEN COALESCE(order_items.unit_cost, 0) <= 0 THEN 1 ELSE 0 END) as estimated')
             ->first();
 
         return [
             'revenue' => (float) $row->revenue,
             'cost' => (float) $row->cost,
+            'profit' => (float) $row->costed_revenue - (float) $row->cost,
+            'no_cost_revenue' => (float) $row->revenue - (float) $row->costed_revenue,
+            'no_cost_lines' => (int) $row->estimated,
             'units' => Quantity::of($row->units),
             'orders' => (int) $row->orders,
             'estimated' => ((int) $row->estimated) > 0,
@@ -593,34 +629,31 @@ class SalesReportService
         // Line-level for cost and units.
         $items = PosSaleItem::query()
             ->join('pos_sales', 'pos_sales.id', '=', 'pos_sale_items.pos_sale_id')
-            ->join('products', 'products.id', '=', 'pos_sale_items.product_id')
             ->where('pos_sales.vendor_id', $vendorId)
             ->where('pos_sales.status', '!=', 'voided')
             ->when($storeId, fn ($q) => $q->where('pos_sales.store_id', $storeId))
             ->whereBetween(DB::raw('COALESCE(pos_sales.completed_at, pos_sales.created_at)'), [$from, $to])
             ->selectRaw(self::POS_COST_SQL.' as cost')
+            ->selectRaw(self::POS_PROFIT_SQL.' as profit')
+            ->selectRaw(self::POS_COSTED_REVENUE_SQL.' as costed_revenue')
+            ->selectRaw('SUM(CASE WHEN pos_sale_items.line_cost IS NULL THEN 1 ELSE 0 END) as no_cost_lines')
             ->selectRaw('COALESCE(SUM(pos_sale_items.quantity), 0) as units')
-            ->selectRaw('SUM(CASE WHEN pos_sale_items.unit_cost IS NULL THEN 1 ELSE 0 END) as estimated')
+            ->selectRaw(self::POS_ESTIMATED_SQL.' as estimated')
             ->first();
 
-        // Refunds are netted off revenue so a returned sale stops counting as
-        // earnings. The cost of returned goods is NOT reversed here, which makes
-        // profit conservative rather than flattering in a heavy-refund period.
-        $refunds = (float) PosReturn::query()
-            ->where('pos_returns.vendor_id', $vendorId)
-            ->whereBetween('pos_returns.created_at', [$from, $to])
-            // A return has no branch column: it belongs to the branch that made
-            // the sale being reversed, so it is netted off that branch's takings
-            // rather than spread across all of them.
-            ->when($storeId, fn ($q) => $q->whereIn(
-                'pos_returns.original_sale_id',
-                PosSale::query()->select('id')->where('store_id', $storeId),
-            ))
-            ->sum('refund_amount');
+        // Refunds take back the money AND the cost of the goods that came back
+        // onto the shelf, at the rate the sale booked.
+        $refunds = PosReturnCosts::totals($vendorId, $from, $to, $storeId);
+
+        $revenue = (float) $sales->revenue;
 
         return [
-            'revenue' => max(0.0, (float) $sales->revenue - $refunds),
-            'cost' => (float) $items->cost,
+            'revenue' => max(0.0, $revenue - $refunds['refund']),
+            'cost' => (float) $items->cost - $refunds['cost'],
+            'profit' => (float) $items->profit - $refunds['profit'],
+            'no_cost_revenue' => max(0.0, $revenue - (float) $items->costed_revenue - $refunds['no_cost_refund']),
+            'no_cost_lines' => (int) $items->no_cost_lines,
+            'refunds' => $refunds['refund'],
             'units' => Quantity::of($items->units),
             'orders' => (int) $sales->orders,
             'estimated' => ((int) $items->estimated) > 0,

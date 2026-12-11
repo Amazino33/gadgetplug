@@ -94,7 +94,7 @@ test('product cost uses the snapshotted unit_cost, not today\'s cost_price', fun
         ->and($report['cost_is_estimated'])->toBeFalse();
 });
 
-test('product cost falls back to current cost_price and flags the figure when unit_cost is missing', function () {
+test('a line with no saved cost is reported as no-cost sales, never costed at today\'s price', function () {
     $data = reportVendor();
     $order = reportOrder($data);
     $order->items()->update(['unit_cost' => null]);
@@ -102,7 +102,10 @@ test('product cost falls back to current cost_price and flags the figure when un
 
     $report = app(FinancialReportService::class)->report($data['vendor']->id, now()->subDay(), now()->addDay());
 
-    expect($report['product_cost'])->toBe(3500.0)
+    // Not 3,500 from today's cost price, and not counted as pure profit either.
+    expect($report['product_cost'])->toBe(0.0)
+        ->and($report['no_cost_revenue'])->toBe($report['revenue'])
+        ->and($report['net_profit'])->toBe(0.0)
         ->and($report['cost_is_estimated'])->toBeTrue();
 });
 
@@ -328,15 +331,18 @@ test('VAT is never counted as revenue', function () {
     expect($report['revenue'])->toBe(5000.0);
 });
 
-test('POS product cost falls back to current cost_price and flags the figure when unit_cost is missing', function () {
+test('a POS line with no saved cost is reported as no-cost sales, never costed at today\'s price', function () {
     $data = reportVendor();
     $sale = reportPosSale($data);
-    $sale->items()->update(['unit_cost' => null]);
+    // As a line saved before cost and profit were stored with it.
+    $sale->items()->update(['unit_cost' => null, 'net_total' => null, 'line_cost' => null, 'line_profit' => null, 'cost_source' => null]);
     $data['product']->update(['cost_price' => 3500]);
 
     $report = app(FinancialReportService::class)->report($data['vendor']->id, now()->subDay(), now()->addDay());
 
-    expect($report['product_cost'])->toBe(3500.0)
+    expect($report['product_cost'])->toBe(0.0)
+        ->and($report['no_cost_revenue'])->toBe($report['revenue'])
+        ->and($report['net_profit'])->toBe(0.0)
         ->and($report['cost_is_estimated'])->toBeTrue();
 });
 

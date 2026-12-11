@@ -145,7 +145,7 @@ test('a voided sale is still excluded outright, and is not double-reversed by a 
 
 test('a return whose sale never snapshotted a cost flags the figure instead of guessing', function () {
     $ctx = returnsContext();
-    $ctx['sale']->items()->update(['unit_cost' => null]);
+    $ctx['sale']->items()->update(['unit_cost' => null, 'net_total' => null, 'line_cost' => null, 'line_profit' => null, 'cost_source' => null]);
 
     recordReturn($ctx, 1, 10000.0);
 

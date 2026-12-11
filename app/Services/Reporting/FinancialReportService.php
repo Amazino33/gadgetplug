@@ -25,9 +25,11 @@ use Illuminate\Support\Carbon;
 
 // Cash-basis P&L: every cost line counts in the period it was actually PAID
 // (posted_at), never when it was incurred/recorded — matching the honesty
-// label this report renders. Product cost is goods only (order_items.unit_cost,
-// falling back to the product's current cost_price when a pre-snapshot row has
-// none); inbound logistics, outbound delivery, and every expense category are
+// label this report renders. Product cost is goods only: the cost saved with
+// each sold line when it sold (pos_sale_items.line_cost, order_items.unit_cost),
+// the same figure the dashboard and Sales Report use. Sales with no saved cost
+// are shown on their own line and left out of profit, never counted as 100%
+// profit. Inbound logistics, outbound delivery, and every expense category are
 // each their own line, so nothing here is folded into anything else and there
 // is nothing to double-count.
 //
@@ -70,6 +72,7 @@ class FinancialReportService
         $expenses = $this->postedExpenses($vendorId, $from, $to);
 
         $netProfit = $sales['revenue']
+            - $sales['no_cost_revenue']
             - $sales['product_cost']
             - $inboundLogistics
             - $outboundDelivery
@@ -78,19 +81,21 @@ class FinancialReportService
             - $expenses['other'];
 
         return [
-            'revenue' => $sales['revenue'],
+            'revenue'           => $sales['revenue'],
             // Already netted off revenue above; reported so the page can say so.
             'cancelled_online_revenue' => $sales['cancelled_online_revenue'],
-            'product_cost' => $sales['product_cost'],
+            // Sales with no saved cost: their profit is unknown, so they are
+            // taken out before profit rather than counted as pure profit.
+            'no_cost_revenue'   => $sales['no_cost_revenue'],
+            'product_cost'      => $sales['product_cost'],
             'inbound_logistics' => $inboundLogistics,
             'outbound_delivery' => $outboundDelivery,
-            'advertising' => $expenses['advertising'],
-            'other_logistics' => $expenses['logistics_other'],
-            'other_expenses' => $expenses['other'],
-            'net_profit' => $netProfit,
-            // True when any sold line in range had no recorded unit_cost, so
-            // product_cost (and therefore net_profit) leans partly on today's
-            // cost_price rather than what that unit actually cost at sale time.
+            'advertising'       => $expenses['advertising'],
+            'other_logistics'   => $expenses['logistics_other'],
+            'other_expenses'    => $expenses['other'],
+            'net_profit'        => $netProfit,
+            // True when any sold line in range has no saved cost, or a cost
+            // filled in later from today's price.
             'cost_is_estimated' => $sales['estimated'],
         ];
     }
@@ -140,14 +145,13 @@ class FinancialReportService
 
     private function recognizedSales(int $vendorId, CarbonInterface $from, CarbonInterface $to): array
     {
+        // The cost saved with the line when it was ordered; a line without one
+        // (or with zero) has no cost and its money is reported apart.
         $online = self::recognizedOrderItemsQuery($vendorId, $from, $to)
-            ->join('products', 'products.id', '=', 'order_items.product_id')
             ->selectRaw('COALESCE(SUM(order_items.quantity * order_items.unit_price), 0) as revenue')
-            // cost_total is what the dispatched units actually cost, from the
-            // batches they left in. The quantity x unit_cost arithmetic behind
-            // it is the fallback for lines dispatched before batches existed.
-            ->selectRaw('COALESCE(SUM(COALESCE(order_items.cost_total, order_items.quantity * COALESCE(order_items.unit_cost, products.cost_price))), 0) as product_cost')
-            ->selectRaw('SUM(CASE WHEN order_items.cost_total IS NULL AND order_items.unit_cost IS NULL THEN 1 ELSE 0 END) as estimated_lines')
+            ->selectRaw('COALESCE(SUM(CASE WHEN order_items.unit_cost > 0 THEN order_items.quantity * order_items.unit_cost END), 0) as product_cost')
+            ->selectRaw('COALESCE(SUM(CASE WHEN order_items.unit_cost > 0 THEN 0 ELSE order_items.quantity * order_items.unit_price END), 0) as no_cost_revenue')
+            ->selectRaw('SUM(CASE WHEN COALESCE(order_items.unit_cost, 0) <= 0 THEN 1 ELSE 0 END) as estimated_lines')
             ->first();
 
         // Cost stays at the item level — it is a per-line figure — but revenue
@@ -155,10 +159,11 @@ class FinancialReportService
         // else. Summing pos_sale_items.total reaches only the subtotal, so a
         // whole-cart discount was charged to the customer and never taken off
         // what the business reported earning.
+        // The figures SaleLineCosting saved on each line.
         $pos = self::recognizedPosSaleItemsQuery($vendorId, $from, $to)
-            ->join('products', 'products.id', '=', 'pos_sale_items.product_id')
-            ->selectRaw('COALESCE(SUM(COALESCE(pos_sale_items.cost_total, pos_sale_items.quantity * COALESCE(pos_sale_items.unit_cost, products.cost_price))), 0) as product_cost')
-            ->selectRaw('SUM(CASE WHEN pos_sale_items.cost_total IS NULL AND pos_sale_items.unit_cost IS NULL THEN 1 ELSE 0 END) as estimated_lines')
+            ->selectRaw('COALESCE(SUM(pos_sale_items.line_cost), 0) as product_cost')
+            ->selectRaw('COALESCE(SUM(CASE WHEN pos_sale_items.line_cost IS NOT NULL THEN pos_sale_items.net_total END), 0) as costed_revenue')
+            ->selectRaw("SUM(CASE WHEN pos_sale_items.line_cost IS NULL OR pos_sale_items.cost_source = 'backfilled_current' THEN 1 ELSE 0 END) as estimated_lines")
             ->first();
 
         // subtotal is already net of every line discount (see
@@ -172,22 +177,25 @@ class FinancialReportService
             ->selectRaw('COALESCE(SUM(subtotal - discount_amount), 0) as revenue')
             ->value('revenue');
 
-        $returns = $this->posReturns($vendorId, $from, $to);
+        $returns = PosReturnCosts::totals($vendorId, $from, $to);
         $cancelled = $this->onlineCancellations($vendorId, $from, $to);
 
         return [
-            'revenue' => (float) $online->revenue + $posRevenue - $returns['revenue'] - $cancelled['revenue'],
-            'product_cost' => (float) $online->product_cost + (float) $pos->product_cost - $returns['product_cost'] - $cancelled['product_cost'],
+            'revenue'         => (float) $online->revenue + $posRevenue - $returns['refund'] - $cancelled['revenue'],
+            'product_cost'    => (float) $online->product_cost + (float) $pos->product_cost - $returns['cost'] - $cancelled['product_cost'],
             'cancelled_online_revenue' => $cancelled['revenue'],
-            'estimated' => ((int) $online->estimated_lines) > 0
+            'no_cost_revenue' => max(0.0, (float) $online->no_cost_revenue
+                + ($posRevenue - (float) $pos->costed_revenue)
+                - $returns['no_cost_refund']),
+            'estimated'       => ((int) $online->estimated_lines) > 0
                 || ((int) $pos->estimated_lines) > 0
-                || $returns['estimated'],
+                || $returns['no_cost_refund'] > 0,
         ];
     }
 
     // Online orders cancelled after their revenue was recorded, reversed in
     // the period of the cancellation — never by editing the period the sale
-    // was in. The mirror of posReturns().
+    // was in. The mirror of PosReturnCosts.
     //
     // The date is the ledger's: the reversing entry OrderStatusService posts
     // against the original revenue entry. An order with no reversal entry (a
@@ -264,80 +272,9 @@ class FinancialReportService
         ];
     }
 
-    // Goods handed back, netted off the period the RETURN happened in — not the
-    // period of the sale it reverses.
-    //
-    // A sale stays counted where it was made, so a closed month never changes
-    // underneath the person who already read it; the reversal lands where the
-    // money actually went back out. Over any range covering both, the two
-    // cancel exactly. This is why a refunded sale is NOT simply excluded from
-    // recognizedPosSaleItemsQuery(): excluding it would rewrite history for the
-    // period the sale belonged to.
-    //
-    // Cost is reversed at the SALE's own snapshotted unit_cost, not today's
-    // cost_price — the same figure the sale booked, so the pair nets to zero
-    // even if the product has been repriced since. Returned stock goes back on
-    // the shelf (AdjustStockAction, transaction type 'pos_return'), so leaving
-    // the cost booked here would count those goods as both sold and held.
-    private function posReturns(int $vendorId, CarbonInterface $from, CarbonInterface $to): array
-    {
-        $returns = PosReturn::query()
-            ->where('vendor_id', $vendorId)
-            ->whereBetween('created_at', [$from, $to])
-            ->get(['id', 'original_sale_id', 'return_items']);
-
-        if ($returns->isEmpty()) {
-            return ['revenue' => 0.0, 'product_cost' => 0.0, 'estimated' => false];
-        }
-
-        // The originating sale's own cost per product, keyed so a return can
-        // find exactly what its sale booked.
-        $saleCosts = PosSaleItem::query()
-            ->whereIn('pos_sale_id', $returns->pluck('original_sale_id')->filter()->unique())
-            ->get(['pos_sale_id', 'product_id', 'unit_cost', 'quantity', 'cost_total'])
-            ->keyBy(fn (PosSaleItem $item) => $item->pos_sale_id.':'.$item->product_id);
-
-        $revenue = 0.0;
-        $productCost = 0.0;
-        $estimated = false;
-
-        foreach ($returns as $return) {
-            foreach ((array) ($return->return_items ?? []) as $line) {
-                $quantity = (int) ($line['quantity'] ?? 0);
-
-                // What was actually refunded for these units.
-                $revenue += (float) ($line['total'] ?? 0);
-
-                $soldLine = $saleCosts->get($return->original_sale_id.':'.($line['product_id'] ?? 0));
-
-                // Reversed at the rate the sale itself booked. Where the sale
-                // was costed from its batches, cost_total covers the whole line
-                // and is spread back across its units, so returning some of a
-                // line reverses its share and no more.
-                $unitCost = ($soldLine?->cost_total !== null && Quantity::of($soldLine->quantity) > 0)
-                    ? (float) $soldLine->cost_total / Quantity::of($soldLine->quantity)
-                    : $soldLine?->unit_cost;
-
-                if ($unitCost === null) {
-                    // Nothing was snapshotted, so there is no figure to reverse
-                    // that is guaranteed to match what the sale booked. Flagged
-                    // rather than guessed at with today's cost_price, which
-                    // would leave a residue in profit if the price has moved.
-                    $estimated = true;
-
-                    continue;
-                }
-
-                $productCost += $quantity * (float) $unitCost;
-            }
-        }
-
-        return [
-            'revenue' => round($revenue, 2),
-            'product_cost' => round($productCost, 2),
-            'estimated' => $estimated,
-        ];
-    }
+    // Refunds are netted off the period the RETURN happened in, not the period
+    // of the sale it reverses, and take back the cost of the returned goods at
+    // the rate the sale booked: see PosReturnCosts, shared with the dashboard.
 
     private function postedLegs(int $vendorId, CarbonInterface $from, CarbonInterface $to): float
     {

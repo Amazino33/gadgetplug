@@ -17,6 +17,7 @@ use App\Models\Vendor;
 use App\Services\Inventory\NegativeStock;
 use App\Services\Inventory\TillStore;
 use App\Services\Pos\PosPriceFloor;
+use App\Services\Pos\SaleLineCosting;
 use App\Services\Pos\SaleLineResolver;
 use App\Support\Quantity;
 use Illuminate\Http\JsonResponse;
@@ -313,6 +314,10 @@ class PosSyncController extends Controller
                             $saleItem->update(PosSaleController::estimatedCost($item, $costPrices[$item['product_id']] ?? null, $ledger?->cost_total));
                         }
                     }
+
+                    // What each line earned, saved once so every report reads
+                    // the same figures — see SaleLineCosting.
+                    SaleLineCosting::stamp($sale);
 
                     if ($sale->customer_id) {
                         PosCustomer::where('id', $sale->customer_id)->increment('total_spent', $sale->total);

@@ -100,23 +100,23 @@ it('renders the financial report page with net profit and the balances block', f
         ->assertSee('Total worth', false);
 });
 
-it('shows the approximate-cost warning only when a sold line has no recorded unit_cost', function () {
+it('says how much was sold with no cost price when a sold line has none', function () {
     $data = setUpFinancialReportStore();
     $data['order']->items()->update(['unit_cost' => null]);
 
     $this->actingAs($data['owner'])
         ->get(route('filament.vendor.pages.financial-report', ['tenant' => $data['vendor']->slug]))
         ->assertOk()
-        ->assertSee('partly approximate');
+        ->assertSee('of sales have no cost price and are left out of profit');
 });
 
-it('does not show the approximate-cost warning when every sold line has a recorded unit_cost', function () {
+it('does not show the no-cost warning when every sold line has a saved cost', function () {
     $data = setUpFinancialReportStore();
 
     $this->actingAs($data['owner'])
         ->get(route('filament.vendor.pages.financial-report', ['tenant' => $data['vendor']->slug]))
         ->assertOk()
-        ->assertDontSee('partly approximate');
+        ->assertDontSee('of sales have no cost price and are left out of profit');
 });
 
 it('shows the bank and cash balances', function () {

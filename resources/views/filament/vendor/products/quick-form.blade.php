@@ -157,7 +157,8 @@
                                 <span class="{{ $naira }}">₦</span>
                                 <input id="pq-cost" type="number" step="any" min="0" inputmode="decimal" x-model="f.cost_price" placeholder="Leave blank if unknown" class="{{ $money }}">
                             </div>
-                            <p class="{{ $hint }}">What you pay. Optional — shown as "—" in reports until set.</p>
+                            <p class="{{ $hint }}" x-show="!packCostWarning">What you pay. Optional — shown as "—" in reports until set.</p>
+                            <p class="mt-1 text-xs font-semibold text-danger-600 dark:text-danger-400" x-show="packCostWarning" x-text="packCostWarning"></p>
                             <p class="{{ $error }}" x-show="err('cost_price')" x-text="err('cost_price')"></p>
                         </div>
 

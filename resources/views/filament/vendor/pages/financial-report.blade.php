@@ -20,9 +20,19 @@
         </p>
     </div>
 
-    @if ($report['cost_is_estimated'])
+    @if ($correction = \App\Services\Reporting\ProfitNotes::correction())
+        <div class="mt-4 rounded-xl bg-gray-50 p-4 text-sm text-gray-700 ring-1 ring-gray-950/5 dark:bg-white/5 dark:text-gray-300">
+            {{ $correction }} Returned goods go back into stock at what they cost, so a refund only takes off the profit those goods made.
+        </div>
+    @endif
+
+    @if ($noCostNote = \App\Services\Reporting\ProfitNotes::noCost((float) $report['no_cost_revenue']))
         <div class="mt-4 rounded-xl bg-warning-50 p-4 text-sm text-warning-800 ring-1 ring-warning-600/20 dark:bg-warning-400/10 dark:text-warning-300">
-            Some of what sold in this period was recorded before this system started saving the exact cost at the moment of sale, so today's cost price was used as a stand-in for those. The profit figure above is partly approximate because of this — anything sold from now on will be exact.
+            {{ $noCostNote }} They show below as "Sales with no cost price". Add a cost price to those products so their profit can be counted.
+        </div>
+    @elseif ($report['cost_is_estimated'])
+        <div class="mt-4 rounded-xl bg-warning-50 p-4 text-sm text-warning-800 ring-1 ring-warning-600/20 dark:bg-warning-400/10 dark:text-warning-300">
+            Some of what sold in this period was recorded before cost was saved with each sale, so its cost was filled in later from the product's cost price. Anything sold from now on is exact.
         </div>
     @endif
 
@@ -36,6 +46,7 @@
         <div class="divide-y divide-gray-200 dark:divide-white/10">
             @foreach ([
                 ['Money In (Revenue)', $report['revenue'], false],
+                ['Sales with no cost price (profit unknown)', -$report['no_cost_revenue'], true],
                 ['Cost of Goods Sold', -$report['product_cost'], true],
                 ['Transport — Getting Stock In', -$report['inbound_logistics'], true],
                 ['Delivery — Getting Orders Out', -$report['outbound_delivery'], true],

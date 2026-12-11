@@ -149,7 +149,11 @@ class HomeDashboard extends Component
                 'icon' => 'heroicon-o-banknotes',
                 'route' => null,
                 'value' => '₦' . number_format($summary['revenue']),
-                'subtext' => Visibility::profit($user, $vendor) ? 'Profit: ₦' . number_format($summary['profit']) : null,
+                'subtext' => Visibility::profit($user, $vendor)
+                    ? 'Profit: ₦' . number_format($summary['profit'])
+                        . ($summary['no_cost_revenue'] > 0 ? ' · ₦' . number_format($summary['no_cost_revenue']) . ' no cost' : '')
+                        . (\App\Services\Reporting\ProfitNotes::correction() ? ' (corrected for refunds)' : '')
+                    : null,
                 'permission' => 'view_inventory_reports',
                 'owner_prominence' => 'hidden',
                 'staff_prominence' => 'secondary',

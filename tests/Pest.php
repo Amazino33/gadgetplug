@@ -238,7 +238,7 @@ function receiveBatch(array $ctx, int $quantity, float $unitCost): void
         'vendor_id' => $ctx['vendor']->id, 'supplier_id' => $ctx['supplier']->id,
         'created_by' => $ctx['owner']->id, 'store_id' => $ctx['store']->id,
         'status' => 'pending', 'total_cost' => $quantity * $unitCost, 'amount_paid' => 0,
-        'payment_status' => 'unpaid', 'payment_method' => 'cash',
+        'payment_status' => 'credit', 'payment_method' => 'cash',
     ]);
 
     ProcurementItem::create([

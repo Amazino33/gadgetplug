@@ -35,6 +35,7 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Illuminate\Support\HtmlString;
+use App\Services\Products\PriceBelowCost;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
@@ -385,7 +386,20 @@ class ProductForm
                             ->numeric()
                             ->prefix('₦')
                             ->placeholder('Leave blank if unknown')
-                            ->helperText('What you pay. Optional — shown as "—" in reports until set.')
+                            ->helperText(function (Get $get) {
+                                // A pack's cost typed into the piece field shows
+                                // every sale as a loss: say so while typing.
+                                $warning = PriceBelowCost::packCostWarning(
+                                    $get('cost_price'),
+                                    $get('price'),
+                                    $get('extraUnits') ?? [],
+                                    self::unitWord($get('base_unit')),
+                                );
+
+                                return $warning === null
+                                    ? 'What you pay. Optional — shown as "—" in reports until set.'
+                                    : new HtmlString('<span class="font-semibold text-danger-600 dark:text-danger-400">'.e($warning).'</span>');
+                            })
                             ->live()
                             ->hidden(fn () => ! self::canSeeCostPrice()),
 

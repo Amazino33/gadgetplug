@@ -188,12 +188,12 @@ it('respects the date range', function () {
     expect($summary['revenue'])->toEqualWithDelta(1000.0, 0.01);
 });
 
-it('falls back to current cost price and flags the figure as estimated', function () {
+it('reports a line with no saved cost as no-cost sales rather than guessing its profit', function () {
     $ctx = makeReportVendor('Legacy Store');
 
-    // A row written before unit_cost existed
+    // A row written before cost was saved with each sale.
     makePosSale($ctx, unitPrice: 1000, unitCost: 600, qty: 1);
-    PosSaleItem::query()->update(['unit_cost' => null]);
+    PosSaleItem::query()->update(['unit_cost' => null, 'net_total' => null, 'line_cost' => null, 'line_profit' => null, 'cost_source' => null]);
 
     $summary = app(SalesReportService::class)->summary(
         $ctx['vendor']->id,
@@ -201,8 +201,10 @@ it('falls back to current cost price and flags the figure as estimated', functio
         CarbonImmutable::now()->addDay(),
     );
 
-    // Falls back to the product's current cost_price of 600
-    expect($summary['profit'])->toEqualWithDelta(400.0, 0.01)
+    // Not 400 from today's cost price, not 1,000 as if it were free: left out
+    // of profit and shown as sales with no cost until sales:backfill-cost runs.
+    expect($summary['profit'])->toEqualWithDelta(0.0, 0.01)
+        ->and($summary['no_cost_revenue'])->toEqualWithDelta(1000.0, 0.01)
         ->and($summary['cost_is_estimated'])->toBeTrue();
 });
 

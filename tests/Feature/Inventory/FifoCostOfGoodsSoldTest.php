@@ -9,14 +9,18 @@ use Laravel\Sanctum\Sanctum;
 
 uses(RefreshDatabase::class);
 
-// Phase 2: a sale is costed at what the units it consumed actually cost, not
-// at whatever the product's single cost_price happened to be that day.
+// A sale still records what the units it consumed actually cost, batch by
+// batch (cost_total), and stock value still comes from what the batches have
+// left. Profit, though, is measured on every screen at the cost saved when the
+// sale was made (line_cost = unit_cost × quantity) — the shop's decision of
+// 2 December 2026, so the dashboard, Sales Report and P&L all agree.
 
 function cogsContext(): array
 {
     $ctx = layersContext();
 
-    // Two deliveries at different prices, oldest first.
+    // Two deliveries at different prices, oldest first. The second leaves the
+    // product's cost price at 1,500.
     receiveBatch($ctx, 10, 1000.0);
     receiveBatch($ctx, 10, 1500.0);
 
@@ -52,22 +56,30 @@ function cogsFor(array $ctx): float
         ->report($ctx['vendor']->id, now()->subDay(), now()->addDay())['product_cost'];
 }
 
-test('a sale drawing from one batch is costed at that batch', function () {
+function batchCostSold(array $ctx): float
+{
+    return (float) PosSaleItem::whereHas('sale', fn ($q) => $q->where('vendor_id', $ctx['vendor']->id))->sum('cost_total');
+}
+
+test('a sale drawing from one batch records that batch cost on the line', function () {
     $ctx = cogsContext();
 
     sellAtTill($ctx, 4);
 
-    // 4 x 1,000, the oldest batch.
-    expect(cogsFor($ctx))->toBe(4000.0);
+    // 4 x 1,000, the oldest batch, kept on the line…
+    expect(batchCostSold($ctx))->toBe(4000.0)
+        // …while profit uses the cost when sold: 4 x 1,500.
+        ->and(cogsFor($ctx))->toBe(6000.0);
 });
 
-test('a sale spanning two batches is costed at both, not at an average of neither', function () {
+test('a sale spanning two batches records both, not an average of neither', function () {
     $ctx = cogsContext();
 
     sellAtTill($ctx, 12);
 
-    // 10 x 1,000 + 2 x 1,500. The old snapshot would have said 12 x 1,500.
-    expect(cogsFor($ctx))->toBe(13000.0);
+    // 10 x 1,000 + 2 x 1,500 in the batches; 12 x 1,500 for profit.
+    expect(batchCostSold($ctx))->toBe(13000.0)
+        ->and(cogsFor($ctx))->toBe(18000.0);
 });
 
 test('the real batch cost is written onto the sale line', function () {
@@ -76,10 +88,12 @@ test('the real batch cost is written onto the sale line', function () {
     $sale = sellAtTill($ctx, 12);
     $line = PosSaleItem::where('pos_sale_id', $sale['id'])->first();
 
-    expect((float) $line->cost_total)->toBe(13000.0);
+    expect((float) $line->cost_total)->toBe(13000.0)
+        ->and((float) $line->line_cost)->toBe(18000.0)
+        ->and($line->cost_source)->toBe('sale_time');
 });
 
-test('profit reflects what the goods actually cost', function () {
+test('profit uses the cost saved when the goods sold', function () {
     $ctx = cogsContext();
 
     sellAtTill($ctx, 12);
@@ -87,22 +101,21 @@ test('profit reflects what the goods actually cost', function () {
     $report = app(FinancialReportService::class)
         ->report($ctx['vendor']->id, now()->subDay(), now()->addDay());
 
-    // 12 x 5,000 sold, 13,000 of goods consumed.
+    // 12 x 5,000 sold at a cost of 1,500 each.
     expect($report['revenue'])->toBe(60000.0)
-        ->and($report['product_cost'])->toBe(13000.0)
-        ->and($report['net_profit'])->toBe(47000.0);
+        ->and($report['product_cost'])->toBe(18000.0)
+        ->and($report['net_profit'])->toBe(42000.0);
 });
 
-test('what was sold and what is left add up to what was bought', function () {
+test('what the batches gave up and what they still hold add up to what was bought', function () {
     $ctx = cogsContext();
 
     sellAtTill($ctx, 12);
 
-    $sold = cogsFor($ctx);
-    $left = StockValuation::forVendor($ctx['vendor']->id)['value'];
+    $left = App\Services\Inventory\StockValuation::forVendor($ctx['vendor']->id)['value'];
 
     // (10 x 1,000) + (10 x 1,500) = 25,000 came in and none of it evaporated.
-    expect($sold + $left)->toBe(25000.0);
+    expect(batchCostSold($ctx) + $left)->toBe(25000.0);
 });
 
 test('two lines of the same product on one cart are each costed on their own', function () {
@@ -129,7 +142,9 @@ test('two lines of the same product on one cart are each costed on their own', f
     expect($lines)->toHaveCount(2)
         ->and((float) $lines[0]->cost_total)->toBe(6000.0)
         ->and((float) $lines[1]->cost_total)->toBe(7000.0)
-        ->and(cogsFor($ctx))->toBe(13000.0);
+        ->and((float) $lines[0]->line_cost)->toBe(9000.0)
+        ->and((float) $lines[1]->line_cost)->toBe(9000.0)
+        ->and(cogsFor($ctx))->toBe(18000.0);
 });
 
 test('a sale made before batches existed still reports its old cost', function () {
@@ -150,20 +165,21 @@ test('a sale made before batches existed still reports its old cost', function (
         'cost_total' => null, 'quantity' => 2, 'discount_amount' => 0, 'total' => 10000,
     ]);
 
-    // Falls back to 2 x 900 rather than reporting nothing.
+    // 2 x 900, the cost saved with the line.
     expect(cogsFor($ctx))->toBe(1800.0);
 });
 
-test('returning part of a sale reverses that share of what it really cost', function () {
+test('returning part of a sale takes back that share of its cost', function () {
     $ctx = cogsContext();
 
     $sale = sellAtTill($ctx, 12);
 
-    // Hand back 6 of the 12. The line cost 13,000, so 6/12 of it comes back.
+    // Hand back 6 of the 12. The line cost 18,000 when sold, so 6/12 of it
+    // comes back.
     test()->postJson("/api/pos/sales/{$sale['id']}/return", [
         'items' => [['product_id' => $ctx['product']->id, 'quantity' => 6]],
         'refund_method' => 'cash',
     ])->assertSuccessful();
 
-    expect(cogsFor($ctx))->toBe(13000.0 - 6500.0);
+    expect(cogsFor($ctx))->toBe(18000.0 - 9000.0);
 });
