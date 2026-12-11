@@ -326,3 +326,17 @@ it('opens on every tab for the owner', function () {
 
     $page->call('setStatus', 'loss')->assertSet('tab', 'products')->assertSee('Nothing sold matches these filters');
 });
+
+it('sorts from the phone sort picker, and ignores a column it does not know', function () {
+    $ctx = profitShop();
+    ringUp($ctx, $ctx['crate'], 1, 10000);
+    spPage($ctx, $ctx['owner']);
+
+    Livewire::test(SalesAndProfit::class)
+        ->call('setSort', 'sales:desc')
+        ->assertSet('sort', 'sales')
+        ->assertSet('dir', 'desc')
+        ->call('setSort', 'password:asc')
+        ->assertSet('sort', 'sales')
+        ->assertSee('More filters');
+});

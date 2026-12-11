@@ -23,6 +23,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TimePicker;
 use Filament\Forms\Concerns\InteractsWithForms;
 use Filament\Pages\Page;
+use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
@@ -118,15 +119,25 @@ class SalesAndProfit extends Page
         return $form
             ->statePath('filters')
             ->components([
-                Section::make('Filters')
-                    ->collapsible()
+                // The date is what everyone changes, so it stays in view; the
+                // rest fold away, which on a phone keeps the figures on the
+                // first screen.
+                Grid::make(['default' => 2, 'lg' => 4])
                     ->schema([
                         Select::make('preset')->label('Date')
-                            ->options(self::PRESETS)->default('today')->selectablePlaceholder(false)->live(),
+                            ->options(self::PRESETS)->default('today')->selectablePlaceholder(false)->live()
+                            ->columnSpan(['default' => 2, 'lg' => 1]),
                         DatePicker::make('from')->label('From')->maxDate(now())->live()
                             ->visible(fn (Get $get) => $get('preset') === 'custom'),
                         DatePicker::make('to')->label('To')->maxDate(now())->live()
                             ->visible(fn (Get $get) => $get('preset') === 'custom'),
+                    ]),
+                Section::make('More filters')
+                    ->description(fn () => $this->activeFiltersLabel())
+                    ->collapsible()
+                    ->collapsed()
+                    ->compact()
+                    ->schema([
                         TimePicker::make('time_from')->label('From time')->seconds(false)->live(onBlur: true),
                         TimePicker::make('time_to')->label('To time')->seconds(false)->live(onBlur: true),
                         Select::make('store')->label('Branch')->placeholder('All branches')
@@ -151,6 +162,30 @@ class SalesAndProfit extends Page
     public function updatedFilters(): void
     {
         $this->resetPages();
+    }
+
+    /** "2 in use" under More filters, so a folded filter is never forgotten. */
+    private function activeFiltersLabel(): string
+    {
+        $f = $this->filters ?? [];
+        $count = collect(['time_from', 'time_to', 'store', 'cashier', 'category', 'unit', 'payment', 'channel'])
+            ->filter(fn ($key) => filled($f[$key] ?? null))
+            ->count();
+
+        return $count === 0 ? 'Time, branch, cashier, category, unit, payment' : $count.' in use';
+    }
+
+    /** The sort picker shown on phones, where there are no column headers to tap. */
+    public function setSort(string $value): void
+    {
+        [$column, $dir] = array_pad(explode(':', $value, 2), 2, 'asc');
+        $allowed = $this->tab === 'sales' ? SalesProfitReport::SALE_SORTS : SalesProfitReport::PRODUCT_SORTS;
+
+        if (in_array($column, $allowed, true)) {
+            $this->sort = $column;
+            $this->dir = $dir === 'desc' ? 'desc' : 'asc';
+            $this->resetPages();
+        }
     }
 
     public function updatedSearch(): void
