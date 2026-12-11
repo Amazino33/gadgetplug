@@ -31,7 +31,7 @@
     "name": "index"
   },
   "resources/css/app.css": {
-    "file": "assets/app-B95HxFVo.css",
+    "file": "assets/app-DBdBy-WO.css",
     "src": "resources/css/app.css",
     "isEntry": true,
     "name": "app",
@@ -40,7 +40,7 @@
     ]
   },
   "resources/css/filament/admin/theme.css": {
-    "file": "assets/theme-8J6w3Cxe.css",
+    "file": "assets/theme-Cu9w1pue.css",
     "src": "resources/css/filament/admin/theme.css",
     "isEntry": true,
     "name": "theme",
@@ -49,7 +49,7 @@
     ]
   },
   "resources/css/filament/vendor/theme.css": {
-    "file": "assets/theme-leN_ADR1.css",
+    "file": "assets/theme-B9TMlCjv.css",
     "src": "resources/css/filament/vendor/theme.css"
   },
   "resources/fonts/poppins/poppins-500.woff2": {
@@ -63,6 +63,12 @@
   "resources/fonts/poppins/poppins-700.woff2": {
     "file": "assets/poppins-700-Qrb0O0WB.woff2",
     "src": "resources/fonts/poppins/poppins-700.woff2"
+  },
+  "resources/js/admin-products-list.js": {
+    "file": "assets/admin-products-list-kWk9JKAg.js",
+    "name": "admin-products-list",
+    "src": "resources/js/admin-products-list.js",
+    "isEntry": true
   },
   "resources/js/app.js": {
     "file": "assets/app-BkMfzF6k.js",
@@ -80,7 +86,7 @@
     ]
   },
   "resources/js/pos/main.jsx": {
-    "file": "assets/main-BUSv6FGq.js",
+    "file": "assets/main-BhqBi8zX.js",
     "name": "main",
     "src": "resources/js/pos/main.jsx",
     "isEntry": true,
@@ -90,7 +96,7 @@
       "_ModalShell-DOVgKkoF.js"
     ],
     "css": [
-      "assets/main-BahXEJkD.css"
+      "assets/main-URSBDtql.css"
     ],
     "assets": [
       "assets/poppins-500-C8OXljZJ.woff2",
@@ -99,7 +105,7 @@
     ]
   },
   "resources/js/product-quick-form.js": {
-    "file": "assets/product-quick-form-D0DwRpVO.js",
+    "file": "assets/product-quick-form-BCusKFvk.js",
     "name": "product-quick-form",
     "src": "resources/js/product-quick-form.js",
     "isEntry": true
@@ -111,7 +117,7 @@
     "isEntry": true
   },
   "resources/js/purchases/main.jsx": {
-    "file": "assets/main-pU_-CmOs.js",
+    "file": "assets/main-Ck0eniJV.js",
     "name": "main",
     "src": "resources/js/purchases/main.jsx",
     "isEntry": true,
@@ -121,7 +127,7 @@
       "_CameraScanner-DRGGuZgB.js"
     ],
     "css": [
-      "assets/main-bJY4txgq.css"
+      "assets/main-ju1CC2nx.css"
     ]
   },
   "resources/js/pwa.js": {
