@@ -509,7 +509,7 @@ test('the migration grants export_sales to the default manager roles only', func
     // As a vendor's roles stood before this shipped.
     $admin->revokePermissionTo($permission);
 
-    (require database_path('migrations/2026_11_03_100000_add_export_sales_permission.php'))->up();
+    (require database_path('migrations/2026_11_03_090000_add_export_sales_permission.php'))->up();
 
     expect($admin->fresh()->hasPermissionTo('export_sales'))->toBeTrue()
         ->and($keeper->fresh()->hasPermissionTo('export_sales'))->toBeFalse()

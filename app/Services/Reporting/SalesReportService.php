@@ -80,11 +80,11 @@ class SalesReportService
     // Allocations are in stock (base) units; a line sold in a bigger unit
     // (a Buyo crate) is priced and costed per that unit, so the allocation is
     // turned back into sold units first.
-    private const ALLOCATED_REVENUE_SQL = 'COALESCE(SUM(order_item_store_allocations.quantity * 1.0 / COALESCE(order_items.unit_factor, 1) * order_items.unit_price), 0)';
+    private const ALLOCATED_REVENUE_SQL = 'COALESCE(SUM(order_item_store_allocations.quantity * 1.0 / 1 * order_items.unit_price), 0)';
 
-    private const ALLOCATED_COST_SQL = 'COALESCE(SUM(CASE WHEN order_items.cost_total > 0 THEN order_items.cost_total * order_item_store_allocations.quantity * 1.0 / NULLIF(order_items.quantity * COALESCE(order_items.unit_factor, 1), 0) WHEN order_items.unit_cost > 0 THEN order_item_store_allocations.quantity * 1.0 / COALESCE(order_items.unit_factor, 1) * order_items.unit_cost END), 0)';
+    private const ALLOCATED_COST_SQL = 'COALESCE(SUM(CASE WHEN order_items.cost_total > 0 THEN order_items.cost_total * order_item_store_allocations.quantity * 1.0 / NULLIF(order_items.quantity * 1, 0) WHEN order_items.unit_cost > 0 THEN order_item_store_allocations.quantity * 1.0 / 1 * order_items.unit_cost END), 0)';
 
-    private const ALLOCATED_COSTED_REVENUE_SQL = 'COALESCE(SUM(CASE WHEN order_items.cost_total > 0 OR order_items.unit_cost > 0 THEN order_item_store_allocations.quantity * 1.0 / COALESCE(order_items.unit_factor, 1) * order_items.unit_price END), 0)';
+    private const ALLOCATED_COSTED_REVENUE_SQL = 'COALESCE(SUM(CASE WHEN order_items.cost_total > 0 OR order_items.unit_cost > 0 THEN order_item_store_allocations.quantity * 1.0 / 1 * order_items.unit_price END), 0)';
 
     private const POS_REVENUE_SQL = 'COALESCE(SUM(subtotal - discount_amount), 0)';
 

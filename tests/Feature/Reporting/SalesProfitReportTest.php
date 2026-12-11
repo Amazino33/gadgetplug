@@ -161,11 +161,10 @@ it('7. totals match the receipts, whole-cart discounts included', function () {
     // A shop that lets cashiers negotiate, so a cart discount is allowed.
     $other = spProduct($ctx, 'Biscuit', 500, 300, ['allow_pos_price_override' => true]);
 
-    // ₦200 off the whole cart, approved by the owner as the till would ask.
-    $token = app(App\Services\Pos\DiscountApproval::class)->issue($ctx['vendor']->id, 'SP-CART-1', $ctx['owner']->id, 'fixed', 200)['token'];
+    // ₦200 off the whole cart, approved by the owner (GadgetPlug's till sends the approver's id).
     spSell($ctx, $other, 4, 500, [
         'offline_id' => 'SP-CART-1', 'discount_amount' => 200, 'discount_type' => 'fixed',
-        'discount_scope' => 'cart', 'discount_approval' => $token,
+        'discount_scope' => 'cart', 'discount_approved_by' => $ctx['owner']->id,
     ]);
     ringUp($ctx, $ctx['crate'], 1, 10000);
 

@@ -80,8 +80,10 @@ final class SalesProfitReport
                 ->selectRaw('o.created_at as sold_at')
                 ->selectRaw('NULL as cashier_id, NULL as store_id, o.payment_method')
                 ->selectRaw('oi.id as line_id, oi.product_id, COALESCE(oi.product_name, p.name) as product_name, p.category_id')
-                ->selectRaw("COALESCE(oi.unit_name, p.base_unit, 'Piece') as unit_name")
-                ->selectRaw('oi.quantity as qty_sold, oi.quantity * COALESCE(oi.unit_factor, 1) as base_qty')
+                // GadgetPlug's online orders are sold in the product's base unit
+                // (order_items has no unit columns here, unlike bizac's market).
+                ->selectRaw("COALESCE(p.base_unit, 'Piece') as unit_name")
+                ->selectRaw('oi.quantity as qty_sold, oi.quantity as base_qty')
                 ->selectRaw('0 as discount')
                 ->selectRaw('oi.quantity * oi.unit_price as net_total')
                 ->selectRaw("$costSql as line_cost")
