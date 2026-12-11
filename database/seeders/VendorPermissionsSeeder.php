@@ -149,6 +149,12 @@ class VendorPermissionsSeeder extends Seeder
             'view_profit', 'view_sales_totals', 'view_stock_value', 'view_other_branches',
             'perform_stock_takes',
             'map_aisles',
+
+            // The shop sales export: every sale, payment line and item in a
+            // period, for matching against the Moniepoint statements and the
+            // cash count. Separate from view_inventory_reports because the
+            // file leaves the building, and with it every figure on it.
+            'export_sales',
         ];
 
         foreach ($permissions as $permission) {

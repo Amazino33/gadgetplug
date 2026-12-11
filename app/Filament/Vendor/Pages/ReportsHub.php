@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Vendor\Pages;
 
 use App\Support\Visibility;
+use App\Filament\Vendor\Actions\ExportPosSalesAction;
 use App\Services\Reporting\Cards\AdEfficiencyCardProvider;
 use App\Services\Reporting\Cards\CardSummary;
 use App\Services\Reporting\Cards\DeadStockCardProvider;
@@ -97,6 +98,13 @@ class ReportsHub extends Page
             DeadStockCardProvider::class      => $all && Visibility::stockValue($user, $vendor),
             default                           => true,
         };
+    }
+
+    protected function getHeaderActions(): array
+    {
+        return [
+            ExportPosSalesAction::make(),
+        ];
     }
 
     public static function canAccess(): bool

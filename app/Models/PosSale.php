@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Pos\PaymentLine;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -249,6 +250,73 @@ class PosSale extends Model
     public function isSplit(): bool
     {
         return $this->payment_method === 'split';
+    }
+
+    /**
+     * How this sale was paid, one line per tender.
+     *
+     * A sale with pos_sale_payments rows is read off those rows alone; one
+     * without — a single-tender sale, on today's tills — gets one line built
+     * from its own columns. Never both, so when every sale is given its rows
+     * the same money is still counted exactly once.
+     *
+     * Change comes off cash, because that is the drawer it was handed back
+     * from, and only out of what was paid above the total. Split rows add up
+     * to everything handed over, so the change comes off them; a row that only
+     * records the amount owed has nothing above the total to take it from.
+     * Card and transfer are worth the sale total, as CashUpExpectation counts
+     * them; cash is tendered less change, as CashDrawer does.
+     *
+     * Reads the payments relation when it is loaded, so a caller streaming
+     * sales eager-loads it once rather than querying per sale.
+     *
+     * @return list<PaymentLine>
+     */
+    public function paymentBreakdown(): array
+    {
+        $payments = $this->relationLoaded('payments') ? $this->payments : $this->payments()->get();
+
+        if ($payments->isEmpty()) {
+            $isCash   = $this->payment_method === 'cash';
+            $received = $isCash ? (float) $this->amount_tendered : (float) $this->total;
+            $change   = $isCash ? (float) $this->change_given : 0.0;
+
+            return [new PaymentLine(
+                method: (string) $this->payment_method,
+                amount: round($received - $change, 2),
+                received: round($received, 2),
+                change: round($change, 2),
+                reference: $isCash ? null : $this->bank_transfer_reference,
+                fromSale: true,
+            )];
+        }
+
+        $overpaid = max(0.0, round((float) $payments->sum('amount') - (float) $this->total, 2));
+        $change   = min((float) $this->change_given, $overpaid);
+
+        return $payments
+            ->sortBy('id')
+            ->map(function (PosSalePayment $payment) use (&$change) {
+                $received = (float) $payment->amount;
+                $given    = 0.0;
+
+                if ($payment->method === 'cash' && $change > 0) {
+                    $given  = min($change, $received);
+                    $change = round($change - $given, 2);
+                }
+
+                return new PaymentLine(
+                    method: (string) $payment->method,
+                    amount: round($received - $given, 2),
+                    received: round($received, 2),
+                    change: round($given, 2),
+                    reference: $payment->reference,
+                    fromSale: false,
+                    senderName: $payment->getAttribute('sender_name'),
+                );
+            })
+            ->values()
+            ->all();
     }
 
     public function getActivitylogOptions(): LogOptions

@@ -3,6 +3,7 @@
 namespace App\Filament\Vendor\Resources\PosSales\Pages;
 
 use App\Support\Visibility;
+use App\Filament\Vendor\Actions\ExportPosSalesAction;
 use App\Filament\Vendor\Resources\PosSales\PosSaleResource;
 use App\Models\PosSale;
 use Filament\Resources\Pages\ListRecords;
@@ -17,7 +18,9 @@ class ListPosSales extends ListRecords
 
     protected function getHeaderActions(): array
     {
-        return [];
+        return [
+            ExportPosSalesAction::make()->label('Export'),
+        ];
     }
 
     /**

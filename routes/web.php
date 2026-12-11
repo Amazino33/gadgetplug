@@ -215,6 +215,12 @@ Route::middleware('auth')->group(function () {
         ->name('account-close.show');
     Route::get('/account-close/{close}/pdf', [StoreAccountCloseController::class, 'pdf'])
         ->name('account-close.pdf');
+
+    // A shop sales export built in the background. Signed and addressed to
+    // the person who asked for it; the link expires with the file.
+    Route::get('/exports/pos-sales/{token}', App\Http\Controllers\PosSalesExportDownloadController::class)
+        ->middleware('signed')
+        ->name('pos-sales-export.download');
 });
 
 // A sale rendered as an 80mm receipt document, printed from its own page rather

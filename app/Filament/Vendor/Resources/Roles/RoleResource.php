@@ -54,6 +54,7 @@ class RoleResource extends ShieldRoleResource
         'manage_expenses',
         'manage_financial_reports',
         'view_reports_hub',
+        'export_sales',
         'manage_stock_takes', 'perform_stock_takes', 'map_aisles', 'manage_counters',
         // What they can see (App\Support\Visibility), shown in their own
         // section of the form.
