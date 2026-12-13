@@ -58,26 +58,57 @@ class CustomerDebtService
     }
 
     /**
-     * The three figures a debt screen shows, in one pass rather than three
-     * round trips.
+     * Write-offs split by what they really were, positive.
      *
-     * @return array{charged: float, paid: float, written_off: float, outstanding: float}
+     * A voided or returned credit sale is recorded as a write-off tagged
+     * "[void]" / "[return:<id>]" (PosCustomerLedgerEntry::SALE_REVERSAL_PATTERNS);
+     * a forgiven debt carries no such tag. Summed together they read as
+     * "bad debt" that was mostly goods coming back, so every total that shows
+     * write-offs shows these two instead of (or beside) the single figure.
+     *
+     * @return array{voided_sale: float, bad_debt: float}
+     */
+    public function writeOffBreakdown(int $customerId): array
+    {
+        return [
+            'voided_sale' => round(abs((float) PosCustomerLedgerEntry::where('pos_customer_id', $customerId)
+                ->voidedSaleWriteOffs()
+                ->sum('amount')), 2),
+            'bad_debt' => round(abs((float) PosCustomerLedgerEntry::where('pos_customer_id', $customerId)
+                ->badDebtWriteOffs()
+                ->sum('amount')), 2),
+        ];
+    }
+
+    /**
+     * The figures a debt screen shows, in one pass rather than several round
+     * trips. written_off stays the total of both kinds (outstanding depends on
+     * it); its two parts sit beside it.
+     *
+     * @return array{charged: float, paid: float, written_off: float, written_off_voided_sale: float, written_off_bad_debt: float, outstanding: float}
      */
     public function summary(int $customerId): array
     {
+        [$void, $return] = PosCustomerLedgerEntry::SALE_REVERSAL_PATTERNS;
+
         $rows = PosCustomerLedgerEntry::where('pos_customer_id', $customerId)
             ->selectRaw('direction, SUM(amount) as total')
+            ->selectRaw('SUM(CASE WHEN description LIKE ? OR description LIKE ? THEN amount ELSE 0 END) as from_sales', [$void, $return])
             ->groupBy('direction')
-            ->pluck('total', 'direction');
+            ->get()
+            ->keyBy('direction');
 
-        $charged = round((float) ($rows[PosCustomerLedgerEntry::DIRECTION_CHARGE] ?? 0), 2);
-        $paid = round(abs((float) ($rows[PosCustomerLedgerEntry::DIRECTION_PAYMENT] ?? 0)), 2);
-        $writtenOff = round(abs((float) ($rows[PosCustomerLedgerEntry::DIRECTION_WRITEOFF] ?? 0)), 2);
+        $charged = round((float) ($rows[PosCustomerLedgerEntry::DIRECTION_CHARGE]->total ?? 0), 2);
+        $paid = round(abs((float) ($rows[PosCustomerLedgerEntry::DIRECTION_PAYMENT]->total ?? 0)), 2);
+        $writtenOff = round(abs((float) ($rows[PosCustomerLedgerEntry::DIRECTION_WRITEOFF]->total ?? 0)), 2);
+        $voidedSale = round(abs((float) ($rows[PosCustomerLedgerEntry::DIRECTION_WRITEOFF]->from_sales ?? 0)), 2);
 
         return [
             'charged' => $charged,
             'paid' => $paid,
             'written_off' => $writtenOff,
+            'written_off_voided_sale' => $voidedSale,
+            'written_off_bad_debt' => round($writtenOff - $voidedSale, 2),
             'outstanding' => round($charged - $paid - $writtenOff, 2),
         ];
     }

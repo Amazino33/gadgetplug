@@ -84,7 +84,7 @@ test('with --force it removes this store products and dated POS sales', function
     purgeSale($vendor, $main, 'POS-OLD', '2026-08-10 10:00');
     $kept = purgeSale($vendor, $main, 'POS-NEW', '2026-08-22 12:44');
 
-    $this->artisan("store:purge {$vendor->id} {$main->id} --pos-before=2026-08-14 --force")
+    $this->artisan("store:purge {$vendor->id} {$main->id} --pos-before=2026-08-14 --force --i-understand-this-deletes-real-data")
         ->expectsConfirmation('This permanently deletes the rows listed above. Continue?', 'yes')
         ->assertSuccessful();
 
@@ -110,7 +110,7 @@ test('another store under the same vendor is untouched', function () {
     purgeSale($vendor, $main, 'POS-MAIN', '2026-08-10 10:00');
     $safeSale = purgeSale($vendor, $other, 'POS-BRANCH', '2026-08-10 10:00');
 
-    $this->artisan("store:purge {$vendor->id} {$main->id} --pos-before=2026-08-14 --force")
+    $this->artisan("store:purge {$vendor->id} {$main->id} --pos-before=2026-08-14 --force --i-understand-this-deletes-real-data")
         ->expectsConfirmation('This permanently deletes the rows listed above. Continue?', 'yes')
         ->assertSuccessful();
 
@@ -128,7 +128,7 @@ test('another vendor is untouched entirely', function () {
     $safe = purgeProduct($theirs, $theirMain, 'Their Widget');
     purgeSale($theirs, $theirMain, 'POS-THEIRS', '2026-08-10 10:00');
 
-    $this->artisan("store:purge {$mine->id} {$main->id} --pos-before=2026-08-14 --force")
+    $this->artisan("store:purge {$mine->id} {$main->id} --pos-before=2026-08-14 --force --i-understand-this-deletes-real-data")
         ->expectsConfirmation('This permanently deletes the rows listed above. Continue?', 'yes')
         ->assertSuccessful();
 
@@ -154,7 +154,7 @@ test('a shared online order keeps another vendor lines and survives', function (
     $theirItem = OrderItem::create(['order_id' => $order->id, 'product_id' => $theirProduct->id,
         'vendor_id' => $theirs->id, 'quantity' => 1, 'unit_price' => 1000]);
 
-    $this->artisan("store:purge {$mine->id} {$main->id} --force")
+    $this->artisan("store:purge {$mine->id} {$main->id} --force --i-understand-this-deletes-real-data")
         ->expectsConfirmation('This permanently deletes the rows listed above. Continue?', 'yes')
         ->assertSuccessful();
 
@@ -178,7 +178,7 @@ test('an order left with nothing in it is removed', function () {
     OrderItem::create(['order_id' => $order->id, 'product_id' => $product->id,
         'vendor_id' => $vendor->id, 'quantity' => 1, 'unit_price' => 1000]);
 
-    $this->artisan("store:purge {$vendor->id} {$main->id} --force")
+    $this->artisan("store:purge {$vendor->id} {$main->id} --force --i-understand-this-deletes-real-data")
         ->expectsConfirmation('This permanently deletes the rows listed above. Continue?', 'yes')
         ->assertSuccessful();
 
@@ -205,7 +205,7 @@ test('financial ledger entries for the deleted sales go with them', function () 
         'created_at' => now(), 'updated_at' => now(),
     ]);
 
-    $this->artisan("store:purge {$vendor->id} {$main->id} --pos-before=2026-08-14 --force")
+    $this->artisan("store:purge {$vendor->id} {$main->id} --pos-before=2026-08-14 --force --i-understand-this-deletes-real-data")
         ->expectsConfirmation('This permanently deletes the rows listed above. Continue?', 'yes')
         ->assertSuccessful();
 
@@ -219,7 +219,7 @@ test('--keep-products removes trading data but leaves the catalogue', function (
     $product = purgeProduct($vendor, $main, 'Kept Widget');
     purgeSale($vendor, $main, 'POS-KEEP', '2026-08-10 10:00');
 
-    $this->artisan("store:purge {$vendor->id} {$main->id} --pos-before=2026-08-14 --keep-products --force")
+    $this->artisan("store:purge {$vendor->id} {$main->id} --pos-before=2026-08-14 --keep-products --force --i-understand-this-deletes-real-data")
         ->expectsConfirmation('This permanently deletes the rows listed above. Continue?', 'yes')
         ->assertSuccessful();
 
@@ -232,7 +232,7 @@ test('answering no to the confirmation deletes nothing', function () {
     $main = Store::where('vendor_id', $vendor->id)->where('is_default', true)->first();
     purgeProduct($vendor, $main, 'Safe Widget');
 
-    $this->artisan("store:purge {$vendor->id} {$main->id} --force")
+    $this->artisan("store:purge {$vendor->id} {$main->id} --force --i-understand-this-deletes-real-data")
         ->expectsConfirmation('This permanently deletes the rows listed above. Continue?', 'no')
         ->assertSuccessful();
 
@@ -242,7 +242,7 @@ test('answering no to the confirmation deletes nothing', function () {
 test('an unknown store is refused rather than guessed at', function () {
     $vendor = purgeVendor('Unknown Store');
 
-    $this->artisan("store:purge {$vendor->id} not-a-real-store --force")->assertFailed();
+    $this->artisan("store:purge {$vendor->id} not-a-real-store --force --i-understand-this-deletes-real-data")->assertFailed();
 });
 
 test('the ledger lookup uses the same source_type the app writes, not a guess', function () {
@@ -270,4 +270,84 @@ test('the ledger lookup uses the same source_type the app writes, not a guess', 
         ->assertSuccessful();
 
     expect(DB::table('financial_ledger_entries')->count())->toBe(1);
+});
+
+// ── Phase 1 of the monthly store statement: real trading data is protected ──
+
+test('a store with real sales is not deleted without the second flag', function () {
+    $vendor = purgeVendor('Real Shop');
+    $main = Store::where('vendor_id', $vendor->id)->where('is_default', true)->first();
+    purgeSale($vendor, $main, 'POS-REAL-1', '2026-11-10 10:00');
+
+    $this->artisan("store:purge {$vendor->id} {$main->id} --force")
+        ->expectsOutputToContain('real trading history')
+        ->expectsOutputToContain('Refusing to delete a store with real sales or stock history.')
+        ->assertFailed();
+
+    expect(PosSale::where('reference', 'POS-REAL-1')->exists())->toBeTrue();
+});
+
+test('a store whose stock has moved is protected even with no sales', function () {
+    $vendor = purgeVendor('Stocked Shop');
+    $main = Store::where('vendor_id', $vendor->id)->where('is_default', true)->first();
+    $product = purgeProduct($vendor, $main, 'Moved Widget');
+
+    DB::table('inventory_ledgers')->insert([
+        'vendor_id' => $vendor->id, 'store_id' => $main->id, 'product_id' => $product->id,
+        'transaction_type' => 'restock', 'quantity_change' => 5,
+        'occurred_at' => now(), 'created_at' => now(), 'updated_at' => now(),
+    ]);
+
+    $this->artisan("store:purge {$vendor->id} {$main->id} --force")->assertFailed();
+
+    expect(Product::whereKey($product->id)->exists())->toBeTrue();
+});
+
+test('opening stock from the importer alone does not count as trading history', function () {
+    $vendor = purgeVendor('Fresh Import');
+    $main = Store::where('vendor_id', $vendor->id)->where('is_default', true)->first();
+    $product = purgeProduct($vendor, $main, 'Imported Widget');
+
+    DB::table('inventory_ledgers')->insert([
+        'vendor_id' => $vendor->id, 'store_id' => $main->id, 'product_id' => $product->id,
+        'transaction_type' => 'stock_adjustment', 'reason_code' => 'opening_stock', 'quantity_change' => 10,
+        'occurred_at' => now(), 'created_at' => now(), 'updated_at' => now(),
+    ]);
+
+    $this->artisan("store:purge {$vendor->id} {$main->id} --force")
+        ->expectsConfirmation('This permanently deletes the rows listed above. Continue?', 'yes')
+        ->assertSuccessful();
+
+    expect(Product::whereKey($product->id)->exists())->toBeFalse();
+});
+
+test('a dry run still reports on a store with real sales and deletes nothing', function () {
+    $vendor = purgeVendor('Looked At');
+    $main = Store::where('vendor_id', $vendor->id)->where('is_default', true)->first();
+    purgeSale($vendor, $main, 'POS-LOOK', '2026-11-10 10:00');
+
+    $this->artisan("store:purge {$vendor->id} {$main->id}")
+        ->expectsOutputToContain('real trading history')
+        ->expectsOutputToContain('Dry run. Nothing was deleted.')
+        ->assertSuccessful();
+
+    expect(PosSale::where('reference', 'POS-LOOK')->exists())->toBeTrue();
+});
+
+test('on production a store with real sales is refused even with both flags', function () {
+    $vendor = purgeVendor('Live Shop');
+    $main = Store::where('vendor_id', $vendor->id)->where('is_default', true)->first();
+    purgeSale($vendor, $main, 'POS-LIVE', '2026-11-10 10:00');
+
+    app()->detectEnvironment(fn () => 'production');
+
+    try {
+        $this->artisan("store:purge {$vendor->id} {$main->id} --force --i-understand-this-is-production --i-understand-this-deletes-real-data")
+            ->expectsOutputToContain('never allowed on production')
+            ->assertFailed();
+    } finally {
+        app()->detectEnvironment(fn () => 'testing');
+    }
+
+    expect(PosSale::where('reference', 'POS-LIVE')->exists())->toBeTrue();
 });

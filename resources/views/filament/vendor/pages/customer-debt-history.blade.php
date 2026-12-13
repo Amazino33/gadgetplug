@@ -13,9 +13,16 @@
             <div class="text-2xl font-bold text-success-600 dark:text-success-400">
                 ₦{{ number_format($summary['paid'], 2) }}
             </div>
-            @if ($summary['written_off'] > 0)
+            {{-- Split, because a voided credit sale and a forgiven debt are
+                 both stored as write-offs but mean very different things. --}}
+            @if (($summary['written_off_voided_sale'] ?? 0) > 0)
                 <div class="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                    Plus ₦{{ number_format($summary['written_off'], 2) }} written off
+                    Plus ₦{{ number_format($summary['written_off_voided_sale'], 2) }} cancelled by voided or returned sales
+                </div>
+            @endif
+            @if (($summary['written_off_bad_debt'] ?? 0) > 0)
+                <div class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                    Plus ₦{{ number_format($summary['written_off_bad_debt'], 2) }} written off as bad debt
                 </div>
             @endif
         </x-filament::section>
@@ -83,7 +90,7 @@
                                         'bg-success-50 text-success-700 dark:bg-success-950 dark:text-success-400' => $entry->isPayment(),
                                         'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300' => $entry->isWriteoff(),
                                     ])>
-                                        {{ $entry->isCharge() ? 'Credit sale' : ($entry->isPayment() ? 'Payment' : 'Written off') }}
+                                        {{ $entry->isCharge() ? 'Credit sale' : ($entry->isPayment() ? 'Payment' : ($entry->isSaleReversal() ? 'Sale voided / returned' : 'Written off')) }}
                                     </span>
                                     @if ($entry->description)
                                         <div class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{{ $entry->description }}</div>

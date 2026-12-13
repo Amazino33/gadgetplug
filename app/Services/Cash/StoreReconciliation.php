@@ -277,6 +277,16 @@ class StoreReconciliation
 
             // Positive means short: less came back than should have.
             'shortage' => round($expected - $confirmed, 2),
+
+            // Already inside takings above: debt customers paid down in cash at
+            // a till. Shown on its own so the figure can be traced.
+            'till_debt_repayments' => CashDrawer::tillDebtRepaymentsIn($store->vendor_id, $store->id, from: $from, to: $to),
+
+            // NOT inside takings: cash repayments recorded on the Customer Debts
+            // screen or settled at a cash-up review. No drawer is expected to
+            // hold it, but somebody does — one row per person who recorded it.
+            'repaid_outside_till' => $outside = CashDrawer::repaidOutsideTill($store->vendor_id, $store->id, $from, $to)->all(),
+            'repaid_outside_till_total' => round(array_sum(array_column($outside, 'amount')), 2),
         ];
     }
 

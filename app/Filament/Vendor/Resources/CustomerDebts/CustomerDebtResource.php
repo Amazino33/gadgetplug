@@ -110,6 +110,10 @@ class CustomerDebtResource extends Resource
             ->withSum(['ledgerEntries as charged_amount' => $sumOf(PosCustomerLedgerEntry::DIRECTION_CHARGE)], 'amount')
             ->withSum(['ledgerEntries as paid_amount' => $sumOf(PosCustomerLedgerEntry::DIRECTION_PAYMENT)], 'amount')
             ->withSum(['ledgerEntries as written_off_amount' => $sumOf(PosCustomerLedgerEntry::DIRECTION_WRITEOFF)], 'amount')
+            // The same total in its two parts: debt cancelled because a credit
+            // sale was voided or returned, and debt the owner chose to forgive.
+            ->withSum(['ledgerEntries as voided_sale_written_off_amount' => fn ($query) => $query->voidedSaleWriteOffs()], 'amount')
+            ->withSum(['ledgerEntries as bad_debt_written_off_amount' => fn ($query) => $query->badDebtWriteOffs()], 'amount')
             // Filtered with a correlated subquery, not HAVING: SQLite refuses a
             // HAVING clause on a non-aggregate query, and adding a GROUP BY to
             // satisfy it would then break MySQL under ONLY_FULL_GROUP_BY. This

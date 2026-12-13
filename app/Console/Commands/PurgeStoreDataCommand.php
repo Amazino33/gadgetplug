@@ -34,7 +34,8 @@ class PurgeStoreDataCommand extends Command
         {--pos-before= : Only delete POS sales completed on or before this date (Y-m-d)}
         {--keep-products : Leave the catalogue alone, remove trading data only}
         {--force : Actually delete. Without it this is a dry run}
-        {--i-understand-this-is-production : Required to run against production at all}';
+        {--i-understand-this-is-production : Required to run against production at all}
+        {--i-understand-this-deletes-real-data : Required to delete from a store that has real sales or stock history (never allowed on production)}';
 
     protected $description = "Delete a store's products, POS sales, online order lines, reservations and matching financial entries";
 
@@ -83,6 +84,31 @@ class PurgeStoreDataCommand extends Command
             return self::SUCCESS;
         }
 
+        // The command exists to clear TEST data. A store that has rung real
+        // sales, or whose stock has moved for any reason other than its opening
+        // count, is a trading store: deleting its rows erases the history every
+        // statement, stock reconstruction and shortage is calculated from. That
+        // is refused outright on production, flag or no flag, and elsewhere only
+        // with an explicit second flag. A dry run still reports, since it
+        // deletes nothing.
+        $history = $this->realHistory($store);
+
+        if ($history !== []) {
+            $this->newLine();
+            $this->warn('This store has real trading history: '.implode(', ', $history).'.');
+
+            $allowed = $this->option('i-understand-this-deletes-real-data') && ! app()->isProduction();
+
+            if ($this->option('force') && ! $allowed) {
+                $this->error('Refusing to delete a store with real sales or stock history.');
+                $this->line(app()->isProduction()
+                    ? 'This is never allowed on production. Correct real data with reversals and stock adjustments instead.'
+                    : 'Outside production, re-run with --i-understand-this-deletes-real-data if this really is test data.');
+
+                return self::FAILURE;
+            }
+        }
+
         if (! $this->option('force')) {
             $this->newLine();
             $this->warn('Dry run. Nothing was deleted.');
@@ -103,6 +129,35 @@ class PurgeStoreDataCommand extends Command
         $this->info('Done. Re-check the dashboard - the figures should now reflect real trading only.');
 
         return self::SUCCESS;
+    }
+
+    /**
+     * What makes this a trading store rather than a test one: any POS sale at
+     * all (a voided sale is history too), or any stock movement other than an
+     * opening-stock entry from the importer.
+     *
+     * @return list<string>
+     */
+    private function realHistory(Store $store): array
+    {
+        $found = [];
+
+        $sales = PosSale::where('store_id', $store->id)->count();
+
+        if ($sales > 0) {
+            $found[] = "{$sales} POS sale(s)";
+        }
+
+        $movements = DB::table('inventory_ledgers')
+            ->where('store_id', $store->id)
+            ->where(fn ($query) => $query->whereNull('reason_code')->orWhere('reason_code', '!=', 'opening_stock'))
+            ->count();
+
+        if ($movements > 0) {
+            $found[] = "{$movements} stock movement(s)";
+        }
+
+        return $found;
     }
 
     /**

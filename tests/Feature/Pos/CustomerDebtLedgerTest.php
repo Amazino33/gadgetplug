@@ -108,6 +108,9 @@ test('the summary agrees with the individual figures', function () {
         'charged' => 7500.50,
         'paid' => 2500.25,
         'written_off' => 0.0,
+        // Its two parts (monthly statement, Phase 1): voided sales vs bad debt.
+        'written_off_voided_sale' => 0.0,
+        'written_off_bad_debt' => 0.0,
         'outstanding' => 5000.25,
     ]);
 });

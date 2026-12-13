@@ -150,7 +150,7 @@ class RecordPickingPaymentAction
 
                 $assign = round($units * $line['price'] - $line['credit'], 2);
 
-                $this->writePayment($picker, $line['item'], $units, $assign, $line['price'], $userId, $reference);
+                $this->writePayment($picker, $line['item'], $units, $assign, $line['price'], $userId, $reference, $paymentMethod);
 
                 $remaining = round($remaining - $assign, 2);
                 $lines[$index]['held'] = Quantity::sub($lines[$index]['held'], $units);
@@ -172,7 +172,7 @@ class RecordPickingPaymentAction
                         continue;
                     }
 
-                    $this->writePayment($picker, $line['item'], 0, $remaining, $line['price'], $userId, $reference);
+                    $this->writePayment($picker, $line['item'], 0, $remaining, $line['price'], $userId, $reference, $paymentMethod);
                     $remaining = 0.0;
 
                     break;
@@ -222,6 +222,7 @@ class RecordPickingPaymentAction
         float $price,
         int $userId,
         ?string $reference,
+        string $paymentMethod,
     ): void {
         PickingLedgerEntry::create([
             'vendor_id' => $picker->vendor_id,
@@ -232,6 +233,12 @@ class RecordPickingPaymentAction
             'amount' => $amount,
             'unit_price' => $price,
             'user_id' => $userId,
+            // How and by whom THIS money was taken. A banked part-payment only
+            // becomes a sale when a later payment completes the unit — possibly
+            // another cashier, on another method — so the sale cannot say
+            // which drawer the earlier money went into. These rows can.
+            'payment_method' => $paymentMethod,
+            'collected_by' => $userId,
         ]);
     }
 

@@ -33,7 +33,7 @@ class VendorRoles
             'manage_stock_takes', 'map_aisles', 'manage_counters',
             // What they can see. Profit is the owner's until a role is given it.
             'view_sales_totals', 'view_stock_value', 'view_other_branches',
-            'export_sales',
+            'export_sales', 'view_sync_rejections',
         ],
         'product_manager' => [
             'view_products', 'view_any_products', 'create_products', 'edit_products', 'delete_products',
@@ -66,7 +66,7 @@ class VendorRoles
             'manage_stock_takes', 'map_aisles', 'manage_counters',
             // What they can see. Profit is the owner's until a role is given it.
             'view_sales_totals', 'view_stock_value', 'view_other_branches',
-            'export_sales',
+            'export_sales', 'view_sync_rejections',
         ],
         'storekeeper' => [
             'view_products', 'view_any_products',

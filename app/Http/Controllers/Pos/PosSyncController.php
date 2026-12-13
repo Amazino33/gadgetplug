@@ -19,6 +19,7 @@ use App\Services\Inventory\TillStore;
 use App\Services\Pos\PosPriceFloor;
 use App\Services\Pos\SaleLineCosting;
 use App\Services\Pos\SaleLineResolver;
+use App\Services\Pos\SyncRejectionLog;
 use App\Support\Quantity;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -363,6 +364,37 @@ class PosSyncController extends Controller
             }
         }
 
+        $this->remember($request, (int) $vendor->id, $results);
+
         return response()->json(['results' => $results]);
+    }
+
+    /**
+     * Keep the server's own record of what it refused, and of a refused sale
+     * that later got in. Done once over the results rather than at each of the
+     * refusal sites above, so a new refusal path cannot forget to be logged.
+     *
+     * @param  list<array<string, mixed>>  $results
+     */
+    private function remember(Request $request, int $vendorId, array $results): void
+    {
+        $log = app(SyncRejectionLog::class);
+        $payloads = collect($request->input('sales', []))->keyBy('offline_id');
+
+        foreach ($results as $result) {
+            $offlineId = (string) ($result['offline_id'] ?? '');
+
+            match ($result['status'] ?? null) {
+                'rejected', 'error' => $log->record(
+                    $request,
+                    $vendorId,
+                    (array) ($payloads[$offlineId] ?? ['offline_id' => $offlineId]),
+                    (string) $result['status'],
+                    isset($result['message']) ? (string) $result['message'] : null,
+                ),
+                'synced', 'duplicate' => $log->resolved($vendorId, $offlineId, isset($result['id']) ? (int) $result['id'] : null),
+                default => null,
+            };
+        }
     }
 }

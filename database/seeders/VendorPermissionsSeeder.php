@@ -155,6 +155,12 @@ class VendorPermissionsSeeder extends Seeder
             // cash count. Separate from view_inventory_reports because the
             // file leaves the building, and with it every figure on it.
             'export_sales',
+
+            // Offline sales the server refused. Each one is a sale whose goods
+            // left with nothing in the reports to show for it, so it is for the
+            // people who reconcile a branch — but it carries the till's own copy
+            // of every line and payment, which is not for every cashier.
+            'view_sync_rejections',
         ];
 
         foreach ($permissions as $permission) {
