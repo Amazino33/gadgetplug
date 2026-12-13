@@ -135,11 +135,12 @@ class PosCustomerLedgerEntry extends Model
      * How a write-off that cancelled a voided or returned credit sale is marked.
      *
      * ReverseCustomerDebtAction records the cancelled debt as a write-off (in
-     * ledger terms the customer will not be paying it) and ends its description
-     * with a key: "[void]" for a void, "[return:<id>]" for a return. It does NOT
-     * set source_type/source_id, so the key is the only thing that tells these
-     * rows from a debt the owner chose to forgive ("Written off — <reason>").
-     * Stored rows are never changed; this is how they are told apart.
+     * ledger terms the customer will not be paying it). Since Phase 1b of the
+     * monthly statement it links the row to the sale (source_type/source_id).
+     * Rows written before that carry only a tag at the end of the description:
+     * "[void]" for a void, "[return:<id>]" for a return. Either one marks a
+     * voided sale; a debt the owner chose to forgive has neither. Stored rows
+     * are never changed; this is how they are told apart.
      */
     public const SALE_REVERSAL_PATTERNS = ['% [void]', '% [return:%]'];
 
@@ -149,18 +150,23 @@ class PosCustomerLedgerEntry extends Model
             return false;
         }
 
+        if ($this->source_type === (new PosSale)->getMorphClass()) {
+            return true;
+        }
+
         $description = (string) $this->description;
 
         return str_ends_with($description, ' [void]')
             || preg_match('/ \[return:[^\]]*\]$/', $description) === 1;
     }
 
-    /** Write-offs that cancelled a voided or returned credit sale. */
+    /** Write-offs that cancelled a voided or returned credit sale: linked, or tagged (older rows). */
     public function scopeVoidedSaleWriteOffs(Builder $query): Builder
     {
         return $query->where('direction', self::DIRECTION_WRITEOFF)
             ->where(fn (Builder $query) => $query
-                ->where('description', 'like', self::SALE_REVERSAL_PATTERNS[0])
+                ->where('source_type', (new PosSale)->getMorphClass())
+                ->orWhere('description', 'like', self::SALE_REVERSAL_PATTERNS[0])
                 ->orWhere('description', 'like', self::SALE_REVERSAL_PATTERNS[1]));
     }
 
@@ -168,6 +174,9 @@ class PosCustomerLedgerEntry extends Model
     public function scopeBadDebtWriteOffs(Builder $query): Builder
     {
         return $query->where('direction', self::DIRECTION_WRITEOFF)
+            ->where(fn (Builder $query) => $query
+                ->whereNull('source_type')
+                ->orWhere('source_type', '!=', (new PosSale)->getMorphClass()))
             ->where(fn (Builder $query) => $query
                 ->whereNull('description')
                 ->orWhere(fn (Builder $query) => $query

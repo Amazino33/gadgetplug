@@ -85,6 +85,16 @@ class ReverseCustomerDebtAction
             return null;
         }
 
+        // Idempotent per reversal: a retried void, or the same return processed
+        // twice, finds its own row already written rather than cancelling the
+        // debt twice over. Looked for BEFORE capping the amount, so a retry
+        // hands back the row it already wrote rather than nothing.
+        $existing = $this->existingReversal($sale, $key);
+
+        if ($existing) {
+            return $existing;
+        }
+
         // Never more than the customer still owes. Repayments may already have
         // cleared part or all of it, and reversing beyond that would leave them
         // in credit off the back of goods they were never charged for.
@@ -92,19 +102,6 @@ class ReverseCustomerDebtAction
 
         if ($amount <= 0) {
             return null;
-        }
-
-        // Idempotent per reversal: a retried void, or the same return processed
-        // twice, finds its own row already written rather than cancelling the
-        // debt twice over.
-        $existing = PosCustomerLedgerEntry::where('source_type', $sale->getMorphClass())
-            ->where('source_id', $sale->getKey())
-            ->where('direction', PosCustomerLedgerEntry::DIRECTION_WRITEOFF)
-            ->where('description', 'like', "%[{$key}]")
-            ->first();
-
-        if ($existing) {
-            return $existing;
         }
 
         return PosCustomerLedgerEntry::create([
@@ -117,10 +114,43 @@ class ReverseCustomerDebtAction
             // to forgive anything here, the goods simply came back.
             'direction' => PosCustomerLedgerEntry::DIRECTION_WRITEOFF,
             'amount' => -1 * $amount,
+            // Linked to the sale it cancels. Rows written before this link
+            // existed carry only the tag below; both are read as a voided sale
+            // (PosCustomerLedgerEntry::scopeVoidedSaleWriteOffs).
+            'source_type' => $sale->getMorphClass(),
+            'source_id' => $sale->getKey(),
             'store_id' => $sale->store_id,
             'created_by' => auth()->id(),
             'occurred_at' => BusinessDate::today(),
             'description' => "{$description} [{$key}]",
         ]);
+    }
+
+    /**
+     * The write-off this reversal already produced, if any.
+     *
+     * By the sale link first. Older rows have no link — only their tag, and the
+     * sale's reference in the description ("Credit sale voided — POS-… [void]",
+     * "Goods returned — RET-… against POS-… [return:<id>]") — so those are
+     * matched on both, never on the tag alone: "[void]" is the same for every
+     * sale, and on its own would make one sale's void look like another's.
+     */
+    private function existingReversal(PosSale $sale, string $key): ?PosCustomerLedgerEntry
+    {
+        $linked = PosCustomerLedgerEntry::where('source_type', $sale->getMorphClass())
+            ->where('source_id', $sale->getKey())
+            ->where('direction', PosCustomerLedgerEntry::DIRECTION_WRITEOFF)
+            ->where('description', 'like', "%[{$key}]")
+            ->first();
+
+        if ($linked) {
+            return $linked;
+        }
+
+        return PosCustomerLedgerEntry::where('pos_customer_id', $sale->customer_id)
+            ->whereNull('source_type')
+            ->where('direction', PosCustomerLedgerEntry::DIRECTION_WRITEOFF)
+            ->where('description', 'like', "% {$sale->reference} [{$key}]")
+            ->first();
     }
 }

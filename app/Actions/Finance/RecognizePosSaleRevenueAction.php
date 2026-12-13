@@ -43,7 +43,17 @@ class RecognizePosSaleRevenueAction
         if ($sale->payment_method === 'split') {
             $sale->loadMissing('payments');
 
-            foreach ($sale->payments as $payment) {
+            // Change is always handed back in cash regardless of how the
+            // customer paid, so only cash legs are reduced by it — the same
+            // cash-specific meaning amount_tendered/change_given already carry
+            // in store(). It is handed back ONCE per sale: taken off the cash
+            // legs in order until it is used up. Taking the full change off
+            // every cash leg (as before 2026-12-13) understated revenue on a
+            // split with two cash legs; entries posted before then are left
+            // as they are (see pos:split-change-audit).
+            $changeLeft = (float) $sale->change_given;
+
+            foreach ($sale->payments->sortBy('id') as $payment) {
                 // The unpaid slice of a part-paid sale, deferred for the same
                 // reason. Its charge is already on the customer's ledger, and
                 // each repayment recognises itself as it lands.
@@ -51,15 +61,15 @@ class RecognizePosSaleRevenueAction
                     continue;
                 }
 
-                // Change is always handed back in cash regardless of how the
-                // customer paid, so only the cash leg of a split can be
-                // reduced by it — the same cash-specific meaning
-                // amount_tendered/change_given already carry in store().
-                $amount = $payment->method === 'cash'
-                    ? max(0, (float) $payment->amount - (float) $sale->change_given)
-                    : (float) $payment->amount;
+                $amount = (float) $payment->amount;
 
-                $this->post($sale->vendor_id, $payment, $amount, $payment->method, "Split payment — sale {$sale->reference}");
+                if ($payment->method === 'cash' && $changeLeft > 0) {
+                    $taken = min($changeLeft, $amount);
+                    $amount -= $taken;
+                    $changeLeft = round($changeLeft - $taken, 2);
+                }
+
+                $this->post($sale->vendor_id, $payment, round($amount, 2), $payment->method, "Split payment — sale {$sale->reference}");
             }
 
             return;

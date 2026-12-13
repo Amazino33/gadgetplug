@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Pos;
 
 use App\Models\PosCustomerLedgerEntry;
+use App\Models\PosSale;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
@@ -60,9 +61,9 @@ class CustomerDebtService
     /**
      * Write-offs split by what they really were, positive.
      *
-     * A voided or returned credit sale is recorded as a write-off tagged
-     * "[void]" / "[return:<id>]" (PosCustomerLedgerEntry::SALE_REVERSAL_PATTERNS);
-     * a forgiven debt carries no such tag. Summed together they read as
+     * A voided or returned credit sale is recorded as a write-off linked to the
+     * sale (older rows: tagged "[void]" / "[return:<id>]" instead, see
+     * PosCustomerLedgerEntry::SALE_REVERSAL_PATTERNS); a forgiven debt has neither. Summed together they read as
      * "bad debt" that was mostly goods coming back, so every total that shows
      * write-offs shows these two instead of (or beside) the single figure.
      *
@@ -93,7 +94,7 @@ class CustomerDebtService
 
         $rows = PosCustomerLedgerEntry::where('pos_customer_id', $customerId)
             ->selectRaw('direction, SUM(amount) as total')
-            ->selectRaw('SUM(CASE WHEN description LIKE ? OR description LIKE ? THEN amount ELSE 0 END) as from_sales', [$void, $return])
+            ->selectRaw('SUM(CASE WHEN source_type = ? OR description LIKE ? OR description LIKE ? THEN amount ELSE 0 END) as from_sales', [(new PosSale)->getMorphClass(), $void, $return])
             ->groupBy('direction')
             ->get()
             ->keyBy('direction');

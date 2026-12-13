@@ -374,6 +374,29 @@ it('breaks shop takings down by how the customer paid, splitting split sales int
         ->and($payments['repayments'])->toBe(['cash' => 0.0, 'card' => 0.0, 'bank_transfer' => 0.0]);
 });
 
+it('takes split-sale change off the cash once, even with two cash legs', function () {
+    $ctx = makeReportVendor('Two Cash Legs Store');
+
+    // 2150 owed, paid 1000 + 1000 in cash and 200 by card: 50 change back in cash.
+    $split = makePosSale($ctx, unitPrice: 1000, unitCost: 600, qty: 2, over: [
+        'payment_method' => 'split', 'amount_tendered' => 2200, 'change_given' => 50,
+    ]);
+    PosSalePayment::create(['pos_sale_id' => $split->id, 'method' => 'cash', 'amount' => 1000]);
+    PosSalePayment::create(['pos_sale_id' => $split->id, 'method' => 'cash', 'amount' => 1000]);
+    PosSalePayment::create(['pos_sale_id' => $split->id, 'method' => 'card', 'amount' => 200]);
+
+    $service = app(SalesReportService::class);
+    $from = CarbonImmutable::now()->subDay();
+    $to = CarbonImmutable::now()->addDay();
+
+    expect($service->paymentBreakdown($ctx['vendor']->id, $from, $to)['sales'])->toBe([
+        'cash' => 1950.0,
+        'card' => 200.0,
+        'bank_transfer' => 0.0,
+        'debt' => 0.0,
+    ]);
+});
+
 it('reports refunds and debt repayments beside the tenders without netting them in', function () {
     $ctx = makeReportVendor('Refund Tender Store');
     $sale = makePosSale($ctx, unitPrice: 1000, unitCost: 600, qty: 2);

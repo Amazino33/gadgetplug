@@ -160,6 +160,37 @@ test('change on a split sale reduces only the cash leg posted to the ledger', fu
         ->and($cash->fresh()->balance() + $bank->fresh()->balance())->toBe(4500.0);
 });
 
+test('change on a split sale with two cash legs is taken off the cash once', function () {
+    $data = posRevenueVendor();
+    $data['product']->update(['price' => 4500]);
+    $cash = FinancialAccount::where('vendor_id', $data['vendor']->id)->where('type', 'cash')->first();
+    $bank = FinancialAccount::where('vendor_id', $data['vendor']->id)->where('type', 'bank')->first();
+    Sanctum::actingAs($data['owner']);
+
+    // Total due 4500; tendered 2000 + 2000 cash and 1000 card = 5000, so 500
+    // change. Before the fix each cash leg lost the full 500 (cash kept 3000).
+    $this->postJson('/api/pos/sales', [
+        'vendor_id' => $data['vendor']->id,
+        'items' => [[
+            'product_id' => $data['product']->id,
+            'product_name' => $data['product']->name,
+            'unit_price' => 4500,
+            'quantity' => 1,
+        ]],
+        'payment_method' => 'split',
+        'payments' => [
+            ['method' => 'cash', 'amount' => 2000],
+            ['method' => 'cash', 'amount' => 2000],
+            ['method' => 'card', 'amount' => 1000],
+        ],
+        'vat_rate' => 0,
+    ])->assertSuccessful();
+
+    expect($cash->fresh()->balance())->toBe(3500.0)
+        ->and($bank->fresh()->balance())->toBe(1000.0)
+        ->and($cash->fresh()->balance() + $bank->fresh()->balance())->toBe(4500.0);
+});
+
 // ─── Void reversal ─────────────────────────────────────────────────────
 
 test('voiding a cash sale reverses the ledger entry and restores the balance to zero', function () {

@@ -33,19 +33,22 @@ Each item says which phase owns it and why it was deferred.
     completes, and attribute each part to its own collector and method.
   - Phase 1 deliberately did not change expected cash for these.
 
-## Flagged in Phase 1, not fixed (needs a decision)
+## Flagged in Phase 1, fixed in Phase 1b
 
-- **Change subtracted per cash leg in two other places.** `RecognizePosSaleRevenueAction`
-  (financial ledger posting for split sales) and `SalesReportService` (payment-method
-  breakdown) subtract `change_given` from every cash leg of a split sale. On a split sale with
-  two cash legs, revenue posted and the report's cash figure come out low by the change. The
-  settlement calculation (`CashDrawer`) was fixed in Phase 1; these two were left alone.
-- **Debt reversals are not linked to their sale.** `ReverseCustomerDebtAction` writes the
-  write-off with no `source_type`/`source_id`, only a description tag (`[void]`,
-  `[return:<id>]`). Its own "already reversed?" check looks for `source_type = PosSale`, so it
-  never finds an earlier reversal. A second reversal of the same sale would cancel up to
-  whatever else the customer still owes. In practice a sale cannot be voided twice, so the
-  risk is low. The Phase 1 write-off split uses the description tag.
+- **Change subtracted per cash leg in two other places.** On a split sale with two cash legs
+  the change came off twice.
+  - `SalesReportService` (payment-method breakdown, computed live): fixed; change now comes
+    off the day's cash once per sale, as `CashDrawer` / `CashUpExpectation` count it.
+  - `RecognizePosSaleRevenueAction` (revenue posted to financial accounts): fixed **going
+    forward only**. Ledger entries posted before the fix are not edited or re-posted.
+    `php artisan pos:split-change-audit [--vendor=ID] [--list]` (read-only) lists the past split
+    sales whose cash revenue was understated: count, total, Lagos date range, per vendor. The
+    owner decides later whether to post correcting entries.
+- **Debt reversals are now linked to their sale.** New void/return write-offs store
+  `source_type`/`source_id` of the sale. Older rows keep only their tag (`[void]`,
+  `[return:<id>]`), and the write-off split reads either. The "already reversed?" check uses the
+  link, and for older rows falls back to the tag plus the sale's reference (never the tag alone,
+  which is the same for every sale).
 
 ## For a future POS (SPA) task
 

@@ -128,3 +128,106 @@ it('counts debt cancelled by returned goods as a voided sale, not bad debt', fun
         ->and(app(CustomerDebtService::class)->writeOffBreakdown($ctx['customer']->id))
         ->toBe(['voided_sale' => 4000.0, 'bad_debt' => 0.0]);
 });
+
+// ── Phase 1b: reversals are linked to their sale ────────────────────────────
+
+/** A cash vendor with a cashier and a customer owing on two credit sales. */
+function p1bTwoSales(): array
+{
+    $ctx = repaymentContext(0);
+    $cashier = User::factory()->create();
+    $ctx['vendor']->users()->syncWithoutDetaching([$cashier->id]);
+
+    return $ctx + [
+        'cashier' => $cashier,
+        'a' => p1CreditSale($ctx, $cashier),
+        'b' => p1CreditSale($ctx, $cashier),
+    ];
+}
+
+it('links a new void reversal to the sale it cancels', function () {
+    $ctx = p1bTwoSales();
+
+    $entry = app(ReverseCustomerDebtAction::class)->forVoid($ctx['a']);
+
+    expect($entry->source_type)->toBe($ctx['a']->getMorphClass())
+        ->and((int) $entry->source_id)->toBe($ctx['a']->id)
+        ->and($entry->description)->toEndWith('[void]')
+        ->and($entry->isSaleReversal())->toBeTrue();
+});
+
+it('does not cancel debt twice when the same void is retried', function () {
+    $ctx = p1bTwoSales();
+    $reverse = app(ReverseCustomerDebtAction::class);
+
+    $first = $reverse->forVoid($ctx['a']);
+    $second = $reverse->forVoid($ctx['a']);
+
+    // Sale B is still owed in full: the retry must not eat into it.
+    expect($second->id)->toBe($first->id)
+        ->and(PosCustomerLedgerEntry::where('direction', 'writeoff')->count())->toBe(1)
+        ->and(app(CustomerDebtService::class)->outstanding($ctx['customer']->id))->toBe(10000.0);
+});
+
+it('recognises an old unlinked reversal by its tag and sale reference', function () {
+    $ctx = p1bTwoSales();
+
+    // Exactly what the action wrote before Phase 1b: tag only, no link.
+    $old = PosCustomerLedgerEntry::create([
+        'pos_customer_id' => $ctx['customer']->id,
+        'vendor_id' => $ctx['vendor']->id,
+        'direction' => PosCustomerLedgerEntry::DIRECTION_WRITEOFF,
+        'amount' => -10000,
+        'store_id' => $ctx['store']->id,
+        'occurred_at' => '2026-11-05',
+        'description' => "Credit sale voided — {$ctx['a']->reference} [void]",
+    ]);
+
+    $retry = app(ReverseCustomerDebtAction::class)->forVoid($ctx['a']);
+
+    expect($retry->id)->toBe($old->id)
+        ->and(PosCustomerLedgerEntry::where('direction', 'writeoff')->count())->toBe(1)
+        ->and(app(CustomerDebtService::class)->outstanding($ctx['customer']->id))->toBe(10000.0);
+});
+
+it('does not mistake another sale old reversal for this one', function () {
+    $ctx = p1bTwoSales();
+
+    PosCustomerLedgerEntry::create([
+        'pos_customer_id' => $ctx['customer']->id,
+        'vendor_id' => $ctx['vendor']->id,
+        'direction' => PosCustomerLedgerEntry::DIRECTION_WRITEOFF,
+        'amount' => -10000,
+        'store_id' => $ctx['store']->id,
+        'occurred_at' => '2026-11-05',
+        'description' => "Credit sale voided — {$ctx['a']->reference} [void]",
+    ]);
+
+    $entry = app(ReverseCustomerDebtAction::class)->forVoid($ctx['b']);
+
+    expect((int) $entry->source_id)->toBe($ctx['b']->id)
+        ->and(PosCustomerLedgerEntry::where('direction', 'writeoff')->count())->toBe(2)
+        ->and(app(CustomerDebtService::class)->outstanding($ctx['customer']->id))->toBe(0.0);
+});
+
+it('splits linked and old tagged reversals the same way', function () {
+    $ctx = p1bTwoSales();
+
+    app(ReverseCustomerDebtAction::class)->forVoid($ctx['a']);   // linked
+    PosCustomerLedgerEntry::create([                              // old, tag only
+        'pos_customer_id' => $ctx['customer']->id,
+        'vendor_id' => $ctx['vendor']->id,
+        'direction' => PosCustomerLedgerEntry::DIRECTION_WRITEOFF,
+        'amount' => -4000,
+        'store_id' => $ctx['store']->id,
+        'occurred_at' => '2026-11-05',
+        'description' => "Credit sale voided — {$ctx['b']->reference} [void]",
+    ]);
+
+    $debt = app(CustomerDebtService::class);
+    $summary = $debt->summary($ctx['customer']->id);
+
+    expect($debt->writeOffBreakdown($ctx['customer']->id))->toBe(['voided_sale' => 14000.0, 'bad_debt' => 0.0])
+        ->and($summary['written_off_voided_sale'])->toBe(14000.0)
+        ->and($summary['written_off_bad_debt'])->toBe(0.0);
+});

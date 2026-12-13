@@ -353,7 +353,7 @@ class SalesReportService
 
     /**
      * Shop takings by trading day and tender. A split sale contributes one row
-     * per leg, with its change taken off the cash leg.
+     * per leg, and its change comes off the day's cash once per sale.
      *
      * @return Collection<int, object{day: string, method: string, amount: float}>
      */
@@ -385,11 +385,29 @@ class SalesReportService
             ->groupBy(DB::raw($day), 'pos_sale_payments.method')
             ->selectRaw($day.' as day')
             ->selectRaw('pos_sale_payments.method as method')
-            ->selectRaw("COALESCE(SUM(pos_sale_payments.amount - CASE WHEN pos_sale_payments.method = 'cash' THEN pos_sales.change_given ELSE 0 END), 0) as amount")
+            ->selectRaw('COALESCE(SUM(pos_sale_payments.amount), 0) as amount')
             ->toBase()
             ->get();
 
-        return $direct->concat($split);
+        // Change on a split sale is handed back in cash, once per sale. Taking
+        // it off every cash leg (as this did before 2026-12-13) took it twice
+        // from a sale with two cash legs. Subtracted from the day's cash as its
+        // own row, the same way CashDrawer and CashUpExpectation count it.
+        $splitChange = PosSale::query()
+            ->where('pos_sales.vendor_id', $vendorId)
+            ->where('pos_sales.status', '!=', 'voided')
+            ->where('pos_sales.payment_method', 'split')
+            ->where('pos_sales.change_given', '>', 0)
+            ->when($storeId, fn ($q) => $q->where('pos_sales.store_id', $storeId))
+            ->whereBetween(DB::raw($completedAt), [$from, $to])
+            ->groupBy(DB::raw($day))
+            ->selectRaw($day.' as day')
+            ->selectRaw("'cash' as method")
+            ->selectRaw('-1 * COALESCE(SUM(pos_sales.change_given), 0) as amount')
+            ->toBase()
+            ->get();
+
+        return $direct->concat($split)->concat($splitChange);
     }
 
     /**
