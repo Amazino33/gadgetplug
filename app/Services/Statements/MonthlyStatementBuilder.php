@@ -18,14 +18,15 @@ use App\Support\Pos\BusinessDate;
  * Built on the settlement (StoreReconciliation::forStore) for profit, cash and
  * the outstanding buckets, so the statement and the Store Settlement page can
  * never disagree about the same money; the other sections read the ledgers
- * they own. Everything is computed here, nothing is stored: freezing a draft
- * into a snapshot is Phase 4.
+ * they own. Everything is computed here, nothing is stored: a finalised
+ * statement freezes this payload whole.
  *
  * The payload is plain arrays of scalars so it can be frozen as JSON whole.
  */
 final class MonthlyStatementBuilder
 {
-    public const VERSION = 1;
+    /** 2: book_lines and provisional added (Phase 4). */
+    public const VERSION = 2;
 
     public function __construct(
         private readonly StoreReconciliation $reconciliation,
@@ -37,6 +38,7 @@ final class MonthlyStatementBuilder
         private readonly StatementExpenses $expenses,
         private readonly StatementRedFlags $redFlags,
         private readonly StatementHealthChecks $health,
+        private readonly StatementBookLines $bookLines,
     ) {}
 
     /** @return array<string, mixed> */
@@ -60,7 +62,7 @@ final class MonthlyStatementBuilder
         $outstanding = $settlement['outstanding'];
         $grossProfit = (float) $settlement['profit']['profit'];
 
-        return [
+        $statement = [
             'version' => self::VERSION,
             'meta' => [
                 'vendor' => ['id' => $store->vendor_id, 'name' => $store->vendor?->name],
@@ -155,11 +157,18 @@ final class MonthlyStatementBuilder
             'stock' => $stock,                 // B
             'sales_days' => $salesDays,        // C
             'cash_days' => $cashDays,          // D
+            'book_lines' => $this->bookLines->for($store, $period), // D, line by line
             'debtors' => $debtors,             // E
             'expenses' => $expenses,           // F
             'red_flags' => $redFlags,          // G
             'health' => $health,               // H
         ];
+
+        // Read from the statement itself, so a frozen copy keeps the reasons
+        // that stood when it was finalised.
+        $statement['provisional'] = StatementProvisional::assess($statement);
+
+        return $statement;
     }
 
     /**

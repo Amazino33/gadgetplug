@@ -92,6 +92,22 @@ test('a manager sees only the branches they work at, even with another id put in
     expect($page->instance()->statement()['meta']['store']['id'])->toBe($ctx['store']->id);
 });
 
+test('picking another branch in the Branch box shows that branch, whatever the branch switcher says', function () {
+    $ctx = p2AccessContext();
+    p2VendorPanel($ctx, $ctx['owner']);
+    \App\Services\ActiveStore::set($ctx['vendor'], $ctx['owner'], $ctx['store']->id);
+
+    $page = Livewire::test(MonthlyStatement::class)
+        ->assertSet('filters.store_id', $ctx['store']->id)
+        ->assertSee($ctx['store']->name.' · '.$ctx['vendor']->name);
+
+    $page->set('filters.store_id', $ctx['other']->id)
+        ->assertHasNoErrors()
+        ->assertSet('filters.store_id', $ctx['other']->id)
+        ->assertSee('Second Branch · '.$ctx['vendor']->name)
+        ->assertDontSee($ctx['store']->name.' · '.$ctx['vendor']->name);
+});
+
 test('the admin statement page is for platform staff only', function () {
     $ctx = p2AccessContext();
 
