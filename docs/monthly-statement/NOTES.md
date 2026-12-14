@@ -84,7 +84,8 @@ Each item says which phase owns it and why it was deferred.
 The bar for this build is "no new failures vs baseline". Baseline taken on clean `main`
 (`20d1b17f`) on 2026-12-13: **24 failed, 3 skipped, 3889 passed**
 (`storage/gate/statement-p1-baseline-20261213-1431.txt`). Phase 1 run: same 24, 3916 passed.
-Phase 1b: same 24, 3925 passed. Phase 2 (2026-12-14): same 24, 3946 passed.
+Phase 1b: same 24, 3925 passed. Phase 2 (2026-12-14): same 24, 3946 passed; rebased onto
+`750a52d3` with the archived-product tests: same 24, 3962 passed.
 
 1. `Assistant\AssistantTest` > send with all on saves 2 messages with correct role and store_id snapshot
 2. `Auth\AuthenticationTest` > users can authenticate using the login screen
