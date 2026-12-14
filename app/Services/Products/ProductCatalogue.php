@@ -16,13 +16,23 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
  *
  * Rows are compact arrays (see COLUMNS) to keep 8,000 products small: about
  * 1-2 MB of JSON, a fraction of that gzipped. Built once per version and
- * cached; version() is a few cheap aggregates the page asks for every minute
- * to learn whether anything changed.
+ * cached; version() is a few cheap aggregates the page asks for every few
+ * minutes to learn whether anything changed.
  *
  * Cost prices are in it only for someone allowed to see them.
  */
 class ProductCatalogue
 {
+    /**
+     * The whole list is rebuilt at most this often. A busy shop's version
+     * changes with every sale (stock moves), and on shared hosting a big
+     * shop's rebuild once a minute per open tab used up the account's CPU and
+     * took the sites down with 503s. In between, the last build stands: stock
+     * on this list may lag a sale by a few minutes. A change made on the page
+     * itself asks with ?fresh=1 and is never held back.
+     */
+    public const REBUILD_EVERY_SECONDS = 180;
+
     /** What each position in a row holds; the page reads rows by this list. */
     public const COLUMNS = [
         'id', 'name', 'sku', 'barcode', 'category', 'brand', 'status', 'price', 'cost',
@@ -65,12 +75,53 @@ class ProductCatalogue
      *
      * @return array{v: string, columns: array<int, string>, categories: array<int, string>, rows: array<int, array<int, mixed>>, built_at: string}
      */
-    public function build(Vendor $vendor, ?int $storeId, bool $withCost): array
+    public function build(Vendor $vendor, ?int $storeId, bool $withCost, ?string $version = null): array
+    {
+        $version ??= $this->version($vendor, $storeId);
+        $base = $this->cacheKey($vendor, $storeId, $withCost);
+        $built = false;
+
+        $data = Cache::remember("{$base}:{$version}", now()->addHours(6), function () use ($vendor, $storeId, $withCost, $version, &$built) {
+            $built = true;
+
+            return $this->fresh($vendor, $storeId, $withCost) + ['v' => $version];
+        });
+
+        if ($built) {
+            Cache::put("{$base}:latest", ['v' => $version, 'at' => now()->getTimestamp()], now()->addHours(6));
+        }
+
+        return $data;
+    }
+
+    /**
+     * The version the page should be given: the current one, unless the list
+     * changed but the last build is younger than REBUILD_EVERY_SECONDS, in
+     * which case that build stands for now. $fresh (a change made on the page)
+     * always gets the current one.
+     */
+    public function servedVersion(Vendor $vendor, ?int $storeId, bool $withCost, bool $fresh = false): string
     {
         $version = $this->version($vendor, $storeId);
-        $key = "product-catalogue:{$vendor->id}:" . ($storeId ?? 'all') . ':' . ($withCost ? 'cost' : 'nocost') . ":{$version}";
 
-        return Cache::remember($key, now()->addHours(6), fn () => $this->fresh($vendor, $storeId, $withCost) + ['v' => $version]);
+        if ($fresh) {
+            return $version;
+        }
+
+        $last = Cache::get($this->cacheKey($vendor, $storeId, $withCost) . ':latest');
+
+        if (is_array($last) && isset($last['v'], $last['at'])
+            && $last['v'] !== $version
+            && now()->getTimestamp() - (int) $last['at'] < self::REBUILD_EVERY_SECONDS) {
+            return $last['v'];
+        }
+
+        return $version;
+    }
+
+    private function cacheKey(Vendor $vendor, ?int $storeId, bool $withCost): string
+    {
+        return "product-catalogue:{$vendor->id}:" . ($storeId ?? 'all') . ':' . ($withCost ? 'cost' : 'nocost');
     }
 
     /**

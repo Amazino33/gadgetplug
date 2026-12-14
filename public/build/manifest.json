@@ -65,7 +65,7 @@
     "src": "resources/fonts/poppins/poppins-700.woff2"
   },
   "resources/js/admin-products-list.js": {
-    "file": "assets/admin-products-list-kWk9JKAg.js",
+    "file": "assets/admin-products-list-1cAKPFDE.js",
     "name": "admin-products-list",
     "src": "resources/js/admin-products-list.js",
     "isEntry": true
@@ -86,7 +86,7 @@
     ]
   },
   "resources/js/pos/main.jsx": {
-    "file": "assets/main-CqpSLgaF.js",
+    "file": "assets/main-DZPLI6hl.js",
     "name": "main",
     "src": "resources/js/pos/main.jsx",
     "isEntry": true,
@@ -111,7 +111,7 @@
     "isEntry": true
   },
   "resources/js/products-list.js": {
-    "file": "assets/products-list-CxO-ZgmL.js",
+    "file": "assets/products-list-C3XPvd8p.js",
     "name": "products-list",
     "src": "resources/js/products-list.js",
     "isEntry": true
