@@ -24,6 +24,16 @@
     RewriteRule ^ index.php [L]
 </IfModule>
 
+# When PHP can't run at all (hosting process limit hit, PHP-FPM down, upstream
+# timeout) the server shows its own bare "Service Unavailable" page. Serve the
+# branded static page instead; static files don't count against the process
+# limit, so it still loads under pressure. 508 is CloudLinux's "Resource Limit
+# Is Reached". Laravel's own 503s (artisan down) use errors/503.blade.php.
+ErrorDocument 502 /503.html
+ErrorDocument 503 /503.html
+ErrorDocument 504 /503.html
+ErrorDocument 508 /503.html
+
 # Smaller downloads: HTML, styles, scripts and data are compressed on the way
 # out (a 650 KB stylesheet goes out as about 70 KB). Only where the server has
 # the module; nothing changes where it does not.
