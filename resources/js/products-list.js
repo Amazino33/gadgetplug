@@ -5,9 +5,9 @@
  * branch's catalogue then arrives in the background
  * (ProductCatalogueController) and is kept in IndexedDB, so the next visit
  * shows everything at once. From then on searching, the summary tiles,
- * filters, sorting and paging touch no server. Once a minute, and after any
- * change made on the page, it asks whether anything changed and quietly takes
- * the new list if so.
+ * filters, sorting and paging touch no server. Every five minutes while the
+ * tab is in front, on coming back to it, and after any change made on the
+ * page, it asks whether anything changed and quietly takes the new list if so.
  *
  * Loaded from <head> on the Products list only (VendorPanelProvider), so the
  * alpine:init listener is in place before Livewire starts Alpine.
@@ -15,7 +15,10 @@
 
 const DB_NAME = 'GadgetPlugProducts';
 const STORE = 'catalogue';
-const REFRESH_MS = 60_000;
+// Each check boots the whole app on the server; on shared hosting a check a
+// minute from every open tab helped use up the account's CPU (503s).
+const REFRESH_MS = 5 * 60_000;
+const RECHECK_ON_RETURN_MS = 60_000;
 const DAY = 86_400;
 
 /** A tiny IndexedDB key-value store; any failure just means no cache. */
@@ -188,6 +191,7 @@ function registerProductsList() {
         matchCount: 0,
         loaded: false,        // the whole branch is here
         loading: false,       // a background fetch is running
+        checkedAt: 0,         // when the server was last asked (ms)
         failed: false,
         version: null,
         categories: cfg.initial.categories ?? {},
@@ -234,7 +238,11 @@ function registerProductsList() {
 
             this.loadCached().then(() => this.refresh());
             this.timer = setInterval(() => this.refresh(), REFRESH_MS);
-            document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') this.refresh(); });
+            // Back to the tab after a while: catch up then rather than wait.
+            this.onVisible = () => {
+                if (document.visibilityState === 'visible' && Date.now() - this.checkedAt > RECHECK_ON_RETURN_MS) this.refresh();
+            };
+            document.addEventListener('visibilitychange', this.onVisible);
 
             for (const key of ['search', 'status', 'category', 'tile', 'sort', 'perPage']) {
                 this.$watch(key, () => { this.page = 1; this.recompute(); this.saveView(); });
@@ -252,6 +260,7 @@ function registerProductsList() {
 
         destroy() {
             clearInterval(this.timer);
+            document.removeEventListener('visibilitychange', this.onVisible);
         },
 
         // ── Loading ──────────────────────────────────────────────────────
@@ -261,13 +270,20 @@ function registerProductsList() {
             if (hit?.rows && hit.columns) this.take(hit);
         },
 
-        /** Ask for the list; with what we have, ask only whether it changed. */
-        async refresh() {
+        /**
+         * Ask for the list; with what we have, ask only whether it changed.
+         * Skipped while the tab is in the background (a forgotten tab used to
+         * ask all day). fresh: a change made here, so the server rebuilds now.
+         */
+        async refresh(fresh = false) {
             if (this.loading) return;
+            if (!fresh && this.loaded && document.visibilityState === 'hidden') return;
             this.loading = true;
+            this.checkedAt = Date.now();
             try {
                 const url = new URL(cfg.catalogueUrl, window.location.origin);
                 if (this.loaded && this.version) url.searchParams.set('v', this.version);
+                if (fresh) url.searchParams.set('fresh', '1');
                 const res = await fetch(url, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
                 if (!res.ok) throw new Error(String(res.status));
                 const data = await res.json();
@@ -559,10 +575,10 @@ function registerProductsList() {
             this.openRemoval([row.id]);
         },
 
-        /** After a change made here: fetch now, not at the next minute. */
+        /** After a change made here: fetch now, not at the next check. */
         async refreshNow() {
             this.loading = false;
-            await this.refresh();
+            await this.refresh(true);
         },
 
         // ── Drawing the rows ─────────────────────────────────────────────
