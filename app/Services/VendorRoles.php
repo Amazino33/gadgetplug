@@ -34,6 +34,7 @@ class VendorRoles
             // What they can see. Profit is the owner's until a role is given it.
             'view_sales_totals', 'view_stock_value', 'view_other_branches',
             'export_sales', 'view_sync_rejections', 'view_monthly_statement',
+            'record_past_handovers',
         ],
         'product_manager' => [
             'view_products', 'view_any_products', 'create_products', 'edit_products', 'delete_products',
@@ -67,6 +68,7 @@ class VendorRoles
             // What they can see. Profit is the owner's until a role is given it.
             'view_sales_totals', 'view_stock_value', 'view_other_branches',
             'export_sales', 'view_sync_rejections', 'view_monthly_statement',
+            'record_past_handovers',
         ],
         'storekeeper' => [
             'view_products', 'view_any_products',
@@ -87,6 +89,9 @@ class VendorRoles
             // receive_cash is deliberately not here: the whole value of the
             // record is that the two names on it belong to different people.
             'submit_cash',
+            // Copying the paper cash book in. The owner confirms every entry,
+            // so recording one settles nothing.
+            'record_past_handovers',
             // Counting the shelf is the job too. approve_stock_count is
             // withheld for the same reason receive_cash is — a shortage on a
             // shelf you count is one you must not also sign off.

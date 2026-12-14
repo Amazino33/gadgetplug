@@ -53,8 +53,11 @@ class CashSubmissionResource extends Resource
         }
 
         $waiting = CashSubmission::where('vendor_id', $vendor->id)
-            ->where('received_by', auth()->id())
             ->where('status', CashSubmission::STATUS_PENDING)
+            ->where(fn (Builder $q) => $q
+                ->where(fn (Builder $live) => $live->live()->where('received_by', auth()->id()))
+                // Copied from the cash book: the owner answers for every one.
+                ->when($vendor->isOwner(auth()->user()), fn (Builder $q) => $q->orWhere('source', CashSubmission::SOURCE_BACKFILL)))
             ->count();
 
         return $waiting > 0 ? (string) $waiting : null;
@@ -81,7 +84,9 @@ class CashSubmissionResource extends Resource
 
         return $query->where(fn (Builder $q) => $q
             ->where('submitted_by', $user?->id)
-            ->orWhere('received_by', $user?->id));
+            ->orWhere('received_by', $user?->id)
+            // Whoever copied a line in from the cash book can see it again.
+            ->orWhere('recorded_by', $user?->id));
     }
 
     public static function canAccess(): bool
@@ -92,7 +97,7 @@ class CashSubmissionResource extends Resource
         return $vendor && (
             $user->isSuperAdmin()
             || $vendor->isOwner($user)
-            || $user->hasVendorPermission($vendor->id, ['submit_cash', 'receive_cash'])
+            || $user->hasVendorPermission($vendor->id, ['submit_cash', 'receive_cash', 'record_past_handovers'])
         );
     }
 

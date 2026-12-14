@@ -14,6 +14,7 @@ use App\Models\PosSalePayment;
 use App\Models\Procurement;
 use App\Models\Store;
 use App\Support\Quantity;
+use App\Support\Pos\BusinessDate;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -456,16 +457,19 @@ class StoreAccountCloseBalance
     {
         return CashSubmission::query()
             ->where('store_id', $store->id)
-            ->whereBetween('created_at', [$from, $to])
+            ->whereBetween('handed_at', [$from, $to])
             ->with(['submitter:id,name', 'receiver:id,name'])
-            ->orderBy('created_at')
+            ->orderBy('handed_at')
+            ->orderBy('id')
             ->get()
             ->map(fn (CashSubmission $s) => [
                 'id' => $s->id,
-                'date' => $s->created_at?->format('d M Y'),
+                // The Lagos day the cash changed hands.
+                'date' => $s->handed_at?->copy()->setTimezone(BusinessDate::timezone())->format('d M Y'),
                 'reference' => $s->reference,
                 'from' => $s->submitter?->name ?? 'Unknown',
-                'to' => $s->receiver?->name ?? 'Not yet received',
+                'to' => $s->receiverName() ?? 'Not yet received',
+                'from_book' => $s->isBackfill(),
                 'amount' => round((float) $s->amount, 2),
                 'status' => $s->status,
                 // Only a confirmed or settled handover counts on the right of

@@ -34,12 +34,47 @@ Each item says which phase owns it and why it was deferred.
 - Tools: `php artisan statement:draft {store} [--month=YYYY-MM] [--json]` (read-only);
   local-only demo data `php artisan db:seed --class="Database\Seeders\Demo\ItelHomeNovemberDemoSeeder"`.
 
+## Phase 3 (cash book backfill) — done
+
+- **Handovers are filed by when the cash changed hands**: new `cash_submissions.handed_at`
+  (every existing row got its `created_at`, so no live figure moved). Every period query
+  on handovers now reads `handed_at`: `StoreReconciliation`, `CashDrawer::cashiersAt`,
+  `StoreAccountCloseBalance`, the statement, the sales export, the unremitted-cash alert.
+  `created_at` stays "when it was typed in".
+- **`source`** is `live` or `backfill`. A backfill has no `expected_amount` (now nullable):
+  the book is copied blind. `recorded_by` = who typed it; `submitted_by` = who the book says
+  handed it over; `received_by` or `handed_to_name` = who the book says took it;
+  `reviewed_by` = the owner who answered.
+- **Only the owner confirms, disputes or settles a backfill** (`ResolveCashSubmissionAction`
+  → `review()`), never the receiver the book names, and not superadmin. No QR code.
+- **A pending backfill does not reduce what a cashier is told they hold**
+  (`scopeAgainstBalance`, `EFFECTIVE_AMOUNT_SQL`); confirmed, it does. In the settlement
+  and statement it sits in "recorded, waiting to be confirmed", not in the shortage.
+- **Which days** (`CashBackfillRules`): before the branch's first live handover (Lagos
+  day), or inside a window the owner opened (`cash_backfill_windows`, 1–30 days, can be
+  closed early). Never a future day. The same book line twice is refused.
+- **Permission** `record_past_handovers`: store_admin, inventory_manager, storekeeper.
+  Store-scoped in the action (`StorePermission::authorize`). Handed over by: anyone who may
+  submit cash at the branch or has rung a sale there; never the owner.
+- **Blank form**: `GET /cash/book-form/{store}/{YYYY-MM}` (A4, one line per Lagos day,
+  6 spare lines, sign-off). No system figures on it. Same permission, per branch.
+- **Statement**: each cash day has system expected / cash book / recorded live / confirmed
+  and `disagrees` (`expected_vs_recorded`, `recorded_vs_confirmed`); `summary.cash.book`
+  (entries, pending, disputed, `fully_confirmed`) and `days_disagreeing`. The health check
+  lists days whose only handovers are pending backfills as "awaiting confirmation", not missing.
+- Local demo: `php artisan db:seed --class="Database\Seeders\Demo\ItelHomeCashBookDemoSeeder"`
+  (after the November demo): book lines for 2–6 Nov, three confirmed.
+- **Flag — frozen closes.** Account Close works out cash by date window with no carry-over
+  between closes. A backfill for a month that already has a frozen close or settlement
+  statement does not change it (frozen) and will not appear in a later close either. The
+  live monthly statement and Store Settlement page do show it.
+
 ## For Phase 4 (finalise, PDF, send)
 
 - The statement view `resources/views/filament/vendor/statements/monthly-draft.blade.php` reads
   only the payload, so it can render a frozen snapshot unchanged.
 - "PROVISIONAL" rules can read `meta.period_complete`, `summary.health.problems`,
-  `summary.counts.*`, and (Phase 3) unconfirmed backfilled handovers.
+  `summary.counts.*`, and `summary.cash.book.fully_confirmed` (Phase 3).
 
 ## For Phase 6 (Pickings / item-out)
 

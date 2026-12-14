@@ -93,7 +93,9 @@ class AlertUnremittedCashCommand extends Command
         $last = CashSubmission::query()
             ->where('store_id', $storeId)
             ->againstBalance()
-            ->max('created_at');
+            // When the cash last changed hands. A handover copied in today
+            // from last month's book is not a handover today.
+            ->max('handed_at');
 
         return $last
             ? (int) Carbon::parse($last)->diffInDays(now())

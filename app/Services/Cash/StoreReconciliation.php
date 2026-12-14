@@ -232,9 +232,11 @@ class StoreReconciliation
         // the entire reason the expense log exists.
         $expected = round($takings - $expenses, 2);
 
+        // By when the cash changed hands, not when it was typed in: a handover
+        // copied from the cash book belongs to the day the book says.
         $submissions = CashSubmission::query()
             ->where('store_id', $store->id)
-            ->whereBetween('created_at', [$from, $to])
+            ->whereBetween('handed_at', [$from, $to])
             ->get();
 
         $pending = $this->sum($submissions, CashSubmission::STATUS_PENDING);

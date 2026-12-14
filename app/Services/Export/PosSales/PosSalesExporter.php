@@ -572,27 +572,29 @@ class PosSalesExporter
 
         $submissions = CashSubmission::query()
             ->where('vendor_id', $vendorId)
-            ->whereBetween('created_at', [$from, $to])
+            ->whereBetween('handed_at', [$from, $to])
             ->tap(fn (Builder $q) => $this->onlyStores($q, 'store_id'))
             ->when($this->filters->cashierId, fn (Builder $q, int $id) => $q->where('submitted_by', $id))
             ->with(['submitter:id,name', 'receiver:id,name'])
-            ->orderBy('created_at')
+            ->orderBy('handed_at')
             ->orderBy('id')
             ->lazy(self::CHUNK);
 
         foreach ($submissions as $submission) {
-            $at       = $this->local($submission->created_at);
+            // When the cash changed hands; a handover from the cash book is
+            // filed on the book's day and says where it came from.
+            $at       = $this->local($submission->handed_at ?? $submission->created_at);
             $accepted = $this->acceptedAmount($submission);
             $status   = (string) $submission->status;
 
             $this->sink->row('cash_out', [
                 $at->toDateString(),
                 $at->format('H:i:s'),
-                'Cash handed over',
+                $submission->isBackfill() ? 'Cash handed over (from the cash book)' : 'Cash handed over',
                 $submission->amount,
                 trim(implode(' — ', array_filter([$submission->reason, $submission->dispute_note, $submission->resolution_note]))),
                 $submission->submitter?->name,
-                $submission->receiver?->name,
+                $submission->receiverName(),
                 $this->storeName($submission->store_id),
                 ucfirst($status).($submission->resolution_outcome ? ' ('.str_replace('_', ' ', $submission->resolution_outcome).')' : ''),
                 'No — a handover, not spending',
@@ -608,6 +610,8 @@ class PosSalesExporter
     private function acceptedAmount(CashSubmission $submission): float
     {
         return match (true) {
+            // Copied from the cash book and not yet confirmed by the owner.
+            $submission->status === CashSubmission::STATUS_PENDING && $submission->isBackfill() => 0.0,
             in_array($submission->status, [CashSubmission::STATUS_PENDING, CashSubmission::STATUS_CONFIRMED], true) => (float) $submission->amount,
             $submission->status === CashSubmission::STATUS_RESOLVED && $submission->resolution_outcome === CashSubmission::OUTCOME_ACCEPTED => (float) $submission->amount,
             $submission->status === CashSubmission::STATUS_RESOLVED => (float) ($submission->disputed_amount ?? 0),

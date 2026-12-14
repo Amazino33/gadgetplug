@@ -216,6 +216,12 @@ Route::middleware('auth')->group(function () {
     Route::get('/account-close/{close}/pdf', [StoreAccountCloseController::class, 'pdf'])
         ->name('account-close.pdf');
 
+    // A blank A4 form for copying a month of the paper cash book. No system
+    // figures on it. Gated per branch in the controller.
+    Route::get('/cash/book-form/{store}/{month}', App\Http\Controllers\CashBookFormController::class)
+        ->where('month', '\d{4}-\d{2}')
+        ->name('cash.book-form');
+
     // A shop sales export built in the background. Signed and addressed to
     // the person who asked for it; the link expires with the file.
     Route::get('/exports/pos-sales/{token}', App\Http\Controllers\PosSalesExportDownloadController::class)

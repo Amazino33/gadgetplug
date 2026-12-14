@@ -165,6 +165,10 @@ class VendorPermissionsSeeder extends Seeder
             // The monthly store statement: sales, profit, cost of goods, cash
             // owed by named people, debtors and stock for one branch and month.
             'view_monthly_statement',
+
+            // Copying handovers in from the paper cash book. Each one waits
+            // for the owner to confirm it.
+            'record_past_handovers',
         ];
 
         foreach ($permissions as $permission) {

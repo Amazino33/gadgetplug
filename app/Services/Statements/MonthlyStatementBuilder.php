@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Statements;
 
 use App\Models\AuditSession;
+use App\Models\CashSubmission;
 use App\Models\StockTakeResult;
 use App\Models\Store;
 use App\Services\Cash\StoreReconciliation;
@@ -119,6 +120,12 @@ final class MonthlyStatementBuilder
                     'brought_forward' => $cashDays['brought_forward'],
                     'carried_forward' => $cashDays['carried_forward'],
                     'by_person' => array_values($settlement['cashiers']),
+                    // Days where expected, recorded and confirmed part.
+                    'days_disagreeing' => $cashDays['totals']['days_disagreeing'],
+                    // Handovers copied in from the paper cash book. Until the
+                    // owner has answered every one, the cash figures are
+                    // provisional (Phase 4 watermark).
+                    'book' => $this->bookEntries($store, $period),
                 ],
                 'debt' => [
                     'new_credit' => $debtors['movement']['new_credit'],
@@ -152,6 +159,33 @@ final class MonthlyStatementBuilder
             'expenses' => $expenses,           // F
             'red_flags' => $redFlags,          // G
             'health' => $health,               // H
+        ];
+    }
+
+    /**
+     * Handovers in the period copied from the paper cash book, by where they
+     * stand with the owner.
+     *
+     * @return array{entries: int, total: float, pending: int, pending_amount: float, confirmed: int, disputed: int, fully_confirmed: bool}
+     */
+    private function bookEntries(Store $store, StatementPeriod $period): array
+    {
+        $rows = CashSubmission::query()
+            ->where('store_id', $store->id)
+            ->backfilled()
+            ->handedBetween($period->from, $period->to)
+            ->get(['status', 'amount']);
+
+        $pending = $rows->where('status', CashSubmission::STATUS_PENDING);
+
+        return [
+            'entries' => $rows->count(),
+            'total' => round((float) $rows->sum('amount'), 2),
+            'pending' => $pending->count(),
+            'pending_amount' => round((float) $pending->sum('amount'), 2),
+            'confirmed' => $rows->whereIn('status', [CashSubmission::STATUS_CONFIRMED, CashSubmission::STATUS_RESOLVED])->count(),
+            'disputed' => $rows->where('status', CashSubmission::STATUS_DISPUTED)->count(),
+            'fully_confirmed' => $pending->isEmpty() && $rows->where('status', CashSubmission::STATUS_DISPUTED)->isEmpty(),
         ];
     }
 

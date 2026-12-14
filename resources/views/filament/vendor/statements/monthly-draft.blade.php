@@ -67,10 +67,18 @@
                 <div class="flex justify-between border-t border-gray-200 pt-2 font-semibold dark:border-gray-700"><dt>Should be handed over</dt><dd class="font-mono">{{ $money($sum['cash']['expected']) }}</dd></div>
                 <div class="flex justify-between"><dt class="text-gray-500 dark:text-gray-400">Handed over &amp; confirmed</dt><dd class="font-mono">{{ $money($sum['cash']['confirmed']) }}</dd></div>
                 <div class="flex justify-between"><dt class="text-gray-500 dark:text-gray-400">Not handed over</dt><dd class="font-mono">{{ $money($sum['cash']['not_submitted']) }}</dd></div>
-                <div class="flex justify-between"><dt class="text-gray-500 dark:text-gray-400">Waiting for the receiver to confirm</dt><dd class="font-mono">{{ $money($sum['cash']['pending_confirmation']) }}</dd></div>
+                <div class="flex justify-between"><dt class="text-gray-500 dark:text-gray-400">Recorded, waiting to be confirmed</dt><dd class="font-mono">{{ $money($sum['cash']['pending_confirmation']) }}</dd></div>
                 <div class="flex justify-between"><dt class="text-gray-500 dark:text-gray-400">In dispute</dt><dd class="font-mono">{{ $money($sum['cash']['disputed']) }}</dd></div>
                 <div class="flex justify-between border-t border-gray-200 pt-2 font-semibold dark:border-gray-700"><dt>Unexplained shortage</dt><dd class="font-mono {{ $sum['cash']['true_shortage'] > 0.009 ? 'text-danger-600 dark:text-danger-400' : '' }}">{{ $money($sum['cash']['true_shortage']) }}</dd></div>
             </dl>
+            @if (($sum['cash']['book']['entries'] ?? 0) > 0)
+                @php $bk = $sum['cash']['book']; @endphp
+                <p class="mt-3 text-xs {{ $bk['fully_confirmed'] ? 'text-gray-500 dark:text-gray-400' : 'text-warning-600 dark:text-warning-400' }}">
+                    {{ $bk['entries'] }} handover(s), {{ $money($bk['total']) }}, copied in from the paper cash book:
+                    {{ $bk['confirmed'] }} confirmed by the owner, {{ $bk['pending'] }} waiting ({{ $money($bk['pending_amount']) }}), {{ $bk['disputed'] }} disputed.
+                    @unless ($bk['fully_confirmed']) Until the owner has answered every one, these cash figures are provisional. @endunless
+                </p>
+            @endif
             @if ($sum['cash']['repaid_outside_till_total'] > 0)
                 <div class="mt-3 rounded-lg bg-warning-50 p-3 text-xs text-warning-800 dark:bg-warning-400/10 dark:text-warning-300">
                     <p class="font-semibold">{{ $money($sum['cash']['repaid_outside_till_total']) }} of debt was repaid in cash outside the till — not in "should be handed over", but somebody is holding it:</p>
@@ -197,13 +205,50 @@
     {{-- D. Cash per day --}}
     <div class="{{ $card }} overflow-x-auto">
         <h3 class="text-sm font-semibold text-gray-700 dark:text-gray-200">Cash per day</h3>
-        <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">Still owed when the period began: {{ $money($s['cash_days']['brought_forward']) }}</p>
+        <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+            Still owed when the period began: {{ $money($s['cash_days']['brought_forward']) }}.
+            "Cash book" is what staff copied in from the paper book, without seeing the system's figure.
+            A day is flagged when the system, the handovers and the confirmations disagree
+            ({{ $s['cash_days']['totals']['days_disagreeing'] ?? 0 }} day(s)) — normal when cash is handed over the next day; "still owed" shows whether it caught up.
+        </p>
         <table class="mt-3 w-full">
-            <thead><tr><th class="{{ $th }}">Day</th><th class="{{ $th }} text-right">Should be handed over</th><th class="{{ $th }} text-right">Recorded handed over</th><th class="{{ $th }} text-right">Confirmed</th><th class="{{ $th }} text-right">Difference</th><th class="{{ $th }} text-right">Still owed</th></tr></thead>
+            <thead><tr>
+                <th class="{{ $th }}">Day</th>
+                <th class="{{ $th }} text-right">System expected</th>
+                <th class="{{ $th }} text-right">Cash book</th>
+                <th class="{{ $th }} text-right">Recorded live</th>
+                <th class="{{ $th }} text-right">Confirmed</th>
+                <th class="{{ $th }} text-right">Still owed</th>
+                <th class="{{ $th }}">Agree?</th>
+            </tr></thead>
             <tbody>
                 @foreach ($s['cash_days']['days'] as $d)
-                    <tr class="border-t border-gray-100 dark:border-gray-800">
-                        <td class="{{ $td }}">{{ $day($d['date']) }}</td><td class="{{ $num }}">{{ $money($d['expected']) }}</td><td class="{{ $num }}">{{ $money($d['recorded']) }}</td><td class="{{ $num }}">{{ $money($d['confirmed']) }}</td><td class="{{ $num }}">{{ $money($d['difference']) }}</td><td class="{{ $num }}">{{ $money($d['owed_running']) }}</td>
+                    @php
+                        $book = (float) ($d['book'] ?? 0);
+                        $live = round((float) $d['recorded'] - $book, 2);
+                        $disagrees = $d['disagrees'] ?? [];
+                    @endphp
+                    <tr class="border-t border-gray-100 dark:border-gray-800 {{ $disagrees !== [] ? 'bg-warning-50/50 dark:bg-warning-400/5' : '' }}">
+                        <td class="{{ $td }}">{{ $day($d['date']) }}</td>
+                        <td class="{{ $num }}">{{ $money($d['expected']) }}</td>
+                        <td class="{{ $num }}">
+                            {{ ($d['book_handovers'] ?? 0) > 0 ? $money($book) : '—' }}
+                            @if (($d['book_pending_handovers'] ?? 0) > 0)
+                                <span class="block text-xs text-warning-600 dark:text-warning-400">{{ $money($d['book_pending']) }} awaiting owner</span>
+                            @endif
+                        </td>
+                        <td class="{{ $num }}">{{ ($d['live_handovers'] ?? $d['handovers']) > 0 ? $money($live) : '—' }}</td>
+                        <td class="{{ $num }}">{{ $money($d['confirmed']) }}</td>
+                        <td class="{{ $num }}">{{ $money($d['owed_running']) }}</td>
+                        <td class="{{ $td }} text-xs">
+                            @if ($disagrees === [])
+                                <span class="text-success-600 dark:text-success-400">✓</span>
+                            @else
+                                <span class="text-warning-600 dark:text-warning-400">
+                                    {{ collect($disagrees)->map(fn ($k) => $k === 'expected_vs_recorded' ? 'handed over ≠ expected' : 'not all confirmed')->implode('; ') }}
+                                </span>
+                            @endif
+                        </td>
                     </tr>
                 @endforeach
             </tbody>

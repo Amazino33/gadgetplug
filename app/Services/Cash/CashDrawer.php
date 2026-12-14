@@ -310,7 +310,9 @@ class CashDrawer
                 $handedOver = round((float) CashSubmission::query()
                     ->where('store_id', $storeId)
                     ->where('submitted_by', $userId)
-                    ->when($from, fn ($q) => $q->whereBetween('created_at', [$from, $to]))
+                    // When the cash changed hands, so a handover copied in
+                    // from the book lands on the day the book says.
+                    ->when($from, fn ($q) => $q->whereBetween('handed_at', [$from, $to]))
                     ->againstBalance()
                     ->selectRaw('COALESCE(SUM('.CashSubmission::EFFECTIVE_AMOUNT_SQL.'), 0) as handed')
                     ->value('handed'), 2);

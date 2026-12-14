@@ -362,23 +362,50 @@ final class StatementHealthChecks
         );
     }
 
-    /** Days the tills took cash but nobody recorded handing any over. */
+    /**
+     * Days the tills took cash but nobody recorded handing any over. A day whose
+     * only handovers were copied from the cash book and still wait for the
+     * owner counts as recorded, awaiting confirmation — not missing.
+     */
     public function cashDaysWithoutHandover(array $cashDays): array
     {
-        $rows = array_values(array_filter(
-            $cashDays['days'],
-            fn (array $day) => $day['takings'] > 0.009 && $day['handovers'] === 0,
+        $tookCash = array_filter($cashDays['days'], fn (array $day) => $day['takings'] > 0.009);
+
+        $missing = array_values(array_filter($tookCash, fn (array $day) => $day['handovers'] === 0));
+
+        // Copied from the cash book and waiting for the owner: recorded, not
+        // missing. Listed apart so the owner sees what is left to confirm.
+        $awaiting = array_values(array_filter(
+            $tookCash,
+            fn (array $day) => $day['handovers'] > 0 && ($day['book_pending_handovers'] ?? 0) === $day['handovers'],
         ));
 
-        return $this->result(
+        $label = $missing === []
+            ? 'Every day with cash takings has a handover recorded.'
+            : count($missing).' day(s) took cash with no handover recorded that day.';
+
+        if ($awaiting !== []) {
+            $label .= ' '.count($awaiting).' day(s) recorded from the cash book, awaiting the owner\'s confirmation.';
+        }
+
+        $result = $this->result(
             'cash_days_without_handover',
-            $rows === []
-                ? 'Every day with cash takings has a handover recorded.'
-                : count($rows).' day(s) took cash with no handover recorded that day.',
-            count($rows),
+            $label,
+            count($missing),
             'info',
-            array_map(fn (array $day) => ['date' => $day['date'], 'takings' => $day['takings']], $rows),
+            [
+                ...array_map(fn (array $day) => ['date' => $day['date'], 'takings' => $day['takings'], 'status' => 'missing'], $missing),
+                ...array_map(fn (array $day) => ['date' => $day['date'], 'takings' => $day['takings'], 'status' => 'awaiting_confirmation', 'book' => $day['book']], $awaiting),
+            ],
         );
+
+        $result['awaiting_confirmation'] = count($awaiting);
+
+        if ($result['severity'] === 'ok' && $awaiting !== []) {
+            $result['severity'] = 'info';
+        }
+
+        return $result;
     }
 
     private function result(string $key, string $label, int $count, string $severity, array $items): array

@@ -6,6 +6,7 @@ namespace App\Actions\Cash;
 
 use App\Models\CashSubmission;
 use App\Models\User;
+use App\Models\Vendor;
 use App\Services\AccountabilityLedger;
 use App\Services\Auth\StorePermission;
 use Illuminate\Support\Facades\DB;
@@ -132,6 +133,16 @@ class ResolveCashSubmissionAction
      */
     private function guardSettler(CashSubmission $row, User $settler): void
     {
+        // A handover copied from the cash book was disputed by the owner, and
+        // only the owner settles it.
+        if ($row->isBackfill()) {
+            if (! $this->isOwner($row, $settler)) {
+                throw new RuntimeException('Only the owner can settle a handover copied from the cash book.');
+            }
+
+            return;
+        }
+
         if ($settler->isSuperAdmin() || $settler->ownedVendors()->where('id', $row->vendor_id)->exists()) {
             return;
         }
@@ -153,6 +164,10 @@ class ResolveCashSubmissionAction
     {
         return DB::transaction(function () use ($submission, $receiver, $apply) {
             $row = CashSubmission::where('id', $submission->id)->lockForUpdate()->firstOrFail();
+
+            if ($row->isBackfill()) {
+                return $this->review($row, $receiver, $apply);
+            }
 
             if ($row->received_by !== null) {
                 // Nominated in advance: only that person may answer. This also
@@ -191,5 +206,38 @@ class ResolveCashSubmissionAction
 
             return $row->fresh();
         });
+    }
+
+    /**
+     * A handover copied from the paper cash book. Nobody answered for it when it
+     * happened, so the owner does now: confirm it happened as the book says, or
+     * dispute it. Not the receiver the book names, and not a manager — the
+     * owner, whose money it is. The receiver on the record stays as the book
+     * named them; reviewed_by says who answered.
+     */
+    private function review(CashSubmission $row, User $owner, callable $apply): CashSubmission
+    {
+        if (! $this->isOwner($row, $owner)) {
+            throw new RuntimeException('Only the owner can confirm or dispute a handover copied from the cash book.');
+        }
+
+        if ((int) $row->submitted_by === (int) $owner->id) {
+            throw new RuntimeException('You cannot confirm cash you handed over yourself.');
+        }
+
+        if (! $row->isPending()) {
+            throw new RuntimeException('That handover has already been answered.');
+        }
+
+        $row->reviewed_by = $owner->id;
+
+        $apply($row);
+
+        return $row->fresh();
+    }
+
+    private function isOwner(CashSubmission $row, User $user): bool
+    {
+        return (int) Vendor::whereKey($row->vendor_id)->value('user_id') === (int) $user->id;
     }
 }

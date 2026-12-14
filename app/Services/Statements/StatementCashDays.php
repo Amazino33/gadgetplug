@@ -29,6 +29,12 @@ use Carbon\CarbonInterface;
  * was agreed to have arrived — CashSubmission::EFFECTIVE_AMOUNT_SQL without the
  * pending ones. A handover still waiting for its receiver is recorded but not
  * yet confirmed; one in dispute is recorded and counts for nothing until settled.
+ *
+ * Handovers are filed by when the cash changed hands (handed_at), so one copied
+ * in from the paper cash book lands on the book's day. Each day shows three
+ * figures side by side — what the system expected, what the book says (handovers
+ * copied from it), and what was confirmed — and is flagged when they disagree.
+ * The book was copied blind: nobody saw the expected figure while typing it.
  */
 final class StatementCashDays
 {
@@ -50,13 +56,28 @@ final class StatementCashDays
 
             $submissions = CashSubmission::query()
                 ->where('store_id', $store->id)
-                ->whereBetween('created_at', [$start, $end])
+                ->handedBetween($start, $end)
                 ->get();
 
             $recorded = round((float) $submissions->sum('amount'), 2);
             $confirmed = $this->confirmed($submissions);
+            $book = $submissions->filter(fn (CashSubmission $s) => $s->isBackfill());
+            $bookPending = $book->where('status', CashSubmission::STATUS_PENDING);
 
             $running = round($running + $expected - $confirmed, 2);
+
+            // Where the three figures part. Normal on a day the cash was kept
+            // overnight and handed over the next morning; the running balance
+            // says whether it caught up.
+            $disagree = [];
+
+            if (abs($expected - $recorded) >= 0.01) {
+                $disagree[] = 'expected_vs_recorded';
+            }
+
+            if (abs($recorded - $confirmed) >= 0.01) {
+                $disagree[] = 'recorded_vs_confirmed';
+            }
 
             $days[] = [
                 'date' => $date,
@@ -69,16 +90,28 @@ final class StatementCashDays
                 'pending' => round((float) $submissions->where('status', CashSubmission::STATUS_PENDING)->sum('amount'), 2),
                 'disputed' => round((float) $submissions->where('status', CashSubmission::STATUS_DISPUTED)->sum('amount'), 2),
                 'handovers' => $submissions->count(),
+                // From the paper cash book: all of it, and what still waits
+                // for the owner to confirm.
+                'book' => round((float) $book->sum('amount'), 2),
+                'book_handovers' => $book->count(),
+                'book_pending' => round((float) $bookPending->sum('amount'), 2),
+                'book_pending_handovers' => $bookPending->count(),
+                'live_handovers' => $submissions->count() - $book->count(),
                 'difference' => round($expected - $recorded, 2),
+                'disagrees' => $disagree,
                 'owed_running' => $running,
             ];
         }
 
         $totals = [];
 
-        foreach (['takings', 'till_expenses', 'expected', 'recorded', 'confirmed', 'pending', 'disputed'] as $key) {
+        foreach (['takings', 'till_expenses', 'expected', 'recorded', 'confirmed', 'pending', 'disputed', 'book', 'book_pending'] as $key) {
             $totals[$key] = round((float) array_sum(array_column($days, $key)), 2);
         }
+
+        $totals['book_handovers'] = array_sum(array_column($days, 'book_handovers'));
+        $totals['book_pending_handovers'] = array_sum(array_column($days, 'book_pending_handovers'));
+        $totals['days_disagreeing'] = count(array_filter($days, fn (array $day) => $day['disagrees'] !== []));
 
         return [
             'brought_forward' => $broughtForward,
@@ -98,7 +131,7 @@ final class StatementCashDays
 
         $confirmed = $this->confirmed(CashSubmission::query()
             ->where('store_id', $store->id)
-            ->where('created_at', '<', $from)
+            ->where('handed_at', '<', $from)
             ->get());
 
         return round($takings - $spent - $confirmed, 2);
