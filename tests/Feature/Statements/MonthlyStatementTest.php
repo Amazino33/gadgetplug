@@ -302,6 +302,94 @@ test('each health check fires on its own bad case', function () {
         ->and($stock['totals']['closing_on_shelf'])->toBeGreaterThanOrEqual(0);
 });
 
+// ── Archived products ───────────────────────────────────────────────────────
+
+/** A shop sale of $qty units of $product, its line and its stock movement. */
+function p2SellLine(array $ctx, Product $product, int $qty, float $unitPrice, string $atUtc): PosSale
+{
+    $total = $qty * $unitPrice;
+    $cost = $qty * (float) $product->cost_price;
+
+    $sale = cashSale($ctx['vendor'], $ctx['store'], $ctx['cashier']->id, ['total' => $total, 'completed_at' => Carbon::parse($atUtc, 'UTC')]);
+    PosSaleItem::create([
+        'pos_sale_id' => $sale->id, 'product_id' => $product->id, 'product_name' => $product->name,
+        'unit_price' => $unitPrice, 'quantity' => $qty, 'total' => $total, 'net_total' => $total,
+        'line_cost' => $cost, 'line_profit' => $total - $cost, 'cost_source' => 'snapshot',
+    ]);
+    p2Move($ctx, $product, -$qty, 'pos_sale', $atUtc);
+
+    return $sale;
+}
+
+test('a product archived mid-month stays in that month and the next, with its sales and cost', function () {
+    $ctx = p2Shop();
+    $phone = p2Product($ctx, 'Itel S25');
+
+    p2Move($ctx, $phone, 10, 'restock', '2026-10-20 10:00');
+    p2SellLine($ctx, $phone, 2, 90000, '2026-11-05 10:00');
+
+    // Archived on 15 November, stock left on the shelf.
+    Carbon::setTestNow('2026-11-15 10:00:00');
+    $result = app(\App\Services\Products\ProductRemoval::class)->remove(collect([$phone->fresh()]));
+    Carbon::setTestNow();
+    expect($result['archived'])->toBe(1)->and($phone->fresh()->status)->toBe('archived');
+
+    // A till that was offline still had it, and sells one below cost after the archive.
+    p2SellLine($ctx, $phone->fresh(), 1, 60000, '2026-11-20 10:00');
+
+    $november = p2Build($ctx);
+    $row = p2Row($november, $phone);
+
+    expect($row)->not->toBeNull()
+        ->and($row['opening'])->toBe(10)
+        ->and($row['sold'])->toBe(-3)
+        ->and($row['closing'])->toBe(7)
+        ->and($row['closing_value'])->toBe(7 * 70000.0)
+        ->and($november['summary']['stock']['closing_units'])->toBe(7)
+        // Both sales count towards revenue and cost of goods, before and after the archive.
+        ->and($november['summary']['profit']['revenue'])->toBe(240000.0)
+        ->and($november['summary']['profit']['cogs'])->toBe(210000.0)
+        ->and($november['summary']['profit']['gross_profit'])->toBe(30000.0)
+        ->and($november['summary']['sales']['shop_sales'])->toBe(2)
+        ->and($november['red_flags']['below_cost']['count'])->toBe(1)
+        ->and($november['red_flags']['below_cost']['items'][0]['product'])->toBe('Itel S25');
+
+    // December: no movement, but the seven units are still there.
+    $december = p2Row(p2Build($ctx, '2026-12'), $phone);
+
+    expect($december['opening'])->toBe(7)->and($december['closing'])->toBe(7);
+});
+
+test('archiving with the stock written off shows the write-off and closes at zero', function () {
+    $ctx = p2Shop();
+    $phone = p2Product($ctx, 'Itel P55');
+
+    p2Move($ctx, $phone, 6, 'restock', '2026-10-20 10:00');
+    p2SellLine($ctx, $phone, 1, 90000, '2026-11-05 10:00');
+
+    Carbon::setTestNow('2026-11-15 10:00:00');
+    app(\App\Services\Products\ProductRemoval::class)->remove(collect([$phone->fresh()]), writeOffStock: true, userId: $ctx['owner']->id);
+    Carbon::setTestNow();
+
+    $statement = p2Build($ctx);
+    $row = p2Row($statement, $phone);
+    $flag = $statement['red_flags']['manual_adjustments'];
+
+    expect($row['opening'])->toBe(6)
+        ->and($row['sold'])->toBe(-1)
+        ->and($row['adjusted_manual'])->toBe(-5)
+        ->and($row['closing'])->toBe(0)
+        ->and($statement['summary']['profit']['cogs'])->toBe(70000.0)
+        // The write-off is the owner's decision, listed with its reason.
+        ->and($flag['count'])->toBe(1)
+        ->and($flag['items'][0]['reason'])->toBe('archived_write_off')
+        ->and($flag['items'][0]['reference'])->toBe('Product archived')
+        ->and($flag['items'][0]['product'])->toBe('Itel P55');
+
+    // Nothing left and nothing moved in December: not listed.
+    expect(p2Row(p2Build($ctx, '2026-12'), $phone))->toBeNull();
+});
+
 // ── G. Red flags ────────────────────────────────────────────────────────────
 
 test('hand adjustments and the old count corrections are flagged, the automatic ones as approved by nobody', function () {

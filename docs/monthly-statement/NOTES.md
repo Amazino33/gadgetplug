@@ -23,6 +23,14 @@ Each item says which phase owns it and why it was deferred.
 - Code: `app/Services/Statements/` (builder, one class per section, `StatementHealthChecks`
   with one public method per check). Payload is plain arrays (`MonthlyStatementBuilder::VERSION`
   = 1) so Phase 4 can freeze it whole.
+- **Archived products stay in the statement** (checked after `750a52d3`, which archives a
+  product with history instead of deleting it). Archiving only sets `status = 'archived'`;
+  products have no soft delete, and only a product with no history is truly deleted. Nothing
+  the statement reads filters on product status, so an archived product with stock or
+  movements in the period keeps its stock row, its sales in revenue and cost of goods, and its
+  red-flag lines. A stock write-off made while archiving is a hand adjustment
+  (reason `archived_write_off`, reference "Product archived"). Tested in
+  `MonthlyStatementTest` ("archived mid-month"). Do not add a status filter to statement queries.
 - Tools: `php artisan statement:draft {store} [--month=YYYY-MM] [--json]` (read-only);
   local-only demo data `php artisan db:seed --class="Database\Seeders\Demo\ItelHomeNovemberDemoSeeder"`.
 
