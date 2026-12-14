@@ -83,6 +83,22 @@
                 <template x-if="mode !== 'limit' && !loadError">
                 <div class="space-y-5">
 
+                    {{-- A barcode typed here belongs to an archived product: offer that one back --}}
+                    <div x-show="archivedMatch" x-cloak class="flex flex-col gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm sm:flex-row sm:items-center dark:border-amber-500/40 dark:bg-amber-950/30">
+                        <div class="min-w-0 flex-1 text-amber-900 dark:text-amber-200">
+                            <p class="font-semibold">
+                                <span x-text="archivedMatch?.name"></span> already has barcode <span class="font-mono" x-text="archivedMatch?.code"></span>. It is archived.
+                            </p>
+                            <p class="text-amber-800 dark:text-amber-300">Restore it to keep its sales and stock history, instead of adding the product twice. What you typed here is not saved.</p>
+                        </div>
+                        <button type="button" x-on:click="restoreArchived()" :disabled="restoring"
+                            class="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-600 px-3 py-2 font-semibold text-white hover:bg-amber-500 disabled:opacity-60">
+                            <x-filament::loading-indicator x-show="restoring" class="h-4 w-4"/>
+                            <x-heroicon-o-arrow-uturn-left x-show="!restoring" class="h-4 w-4"/>
+                            Restore and open it
+                        </button>
+                    </div>
+
                     {{-- What went wrong, all in one place --}}
                     <div x-ref="errorSummary" x-show="errorCount > 0" class="rounded-xl border border-danger-200 bg-danger-50 px-4 py-3 text-sm text-danger-700 dark:border-danger-900 dark:bg-danger-950/40 dark:text-danger-300">
                         <p class="font-semibold" x-text="errorCount === 1 ? 'Fix this, then save again:' : 'Fix these ' + errorCount + ' things, then save again:'"></p>

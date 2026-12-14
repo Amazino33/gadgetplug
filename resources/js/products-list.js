@@ -68,6 +68,7 @@ const ICON = {
     photo: 'm2.25 15.75 5.159-5.159a2.25 2.25 0 0 1 3.182 0l5.159 5.159m-1.5-1.5 1.409-1.409a2.25 2.25 0 0 1 3.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 0 0 1.5-1.5V6a1.5 1.5 0 0 0-1.5-1.5H3.75A1.5 1.5 0 0 0 2.25 6v12a1.5 1.5 0 0 0 1.5 1.5Zm10.5-11.25h.008v.008h-.008V8.25Zm.375 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Z',
     pencil: 'm16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0 1 15.75 21H5.25A2.25 2.25 0 0 1 3 18.75V8.25A2.25 2.25 0 0 1 5.25 6H10',
     trash: 'm14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0',
+    restore: 'M9 15 3 9m0 0 6-6M3 9h12a6 6 0 0 1 0 12h-3',
 };
 const icon = (name, cls) => `<svg class="${cls}" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="${ICON[name]}"/></svg>`;
 const SPIN = '<svg class="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3" class="opacity-25"/><path d="M22 12a10 10 0 0 1-10 10" stroke="currentColor" stroke-width="3"/></svg>';
@@ -179,6 +180,7 @@ function registerProductsList() {
     // slow every filter. Only the page on screen and the counts are reactive.
     let all = [];        // the whole branch (or the first page until it arrives)
     let matching = [];   // what the current view matches, sorted
+    let removalAsk = 0;  // counts Delete pop-up openings; see openRemoval
 
     return {
         cfg,
@@ -214,6 +216,10 @@ function registerProductsList() {
         busy: null,           // which bulk action is running
         bulkCategory: '',
         bulkLowAt: '',
+
+        // The Delete pop-up: what will be deleted, what archived, what stock
+        // is left (from the server's removalPlan), and the owner's choice.
+        removal: { open: false, ids: [], plan: null, error: '', writeOff: false, working: false, fromSelection: false },
 
         sorts: SORTS,
         pageSizes: PAGE_SIZES,
@@ -461,17 +467,81 @@ function registerProductsList() {
             }
         },
 
-        async bulkDelete() {
+        bulkDelete() {
             if (this.busy || this.selectedCount === 0) return;
-            if (!window.confirm(`Delete ${count(this.selectedCount)} product(s)? This cannot be undone.`)) return;
+            this.openRemoval(this.selectedIds, true);
+        },
+
+        /** Ask the server what Delete would do, and show it before anything happens. */
+        async openRemoval(ids, fromSelection = false) {
+            // A number, not the ids array, marks which opening an answer is
+            // for: Alpine hands back the stored array wrapped, so comparing
+            // arrays by identity would throw every answer away.
+            const ask = ++removalAsk;
+            this.removal = { open: true, ids, plan: null, error: '', writeOff: false, working: false, fromSelection };
+            try {
+                const plan = await this.$wire.removalPlan(ids);
+                if (ask !== removalAsk || !this.removal.open) return;
+                if (plan?.ok) this.removal.plan = plan;
+                else this.removal.error = plan?.message ?? 'Could not check these products.';
+            } catch {
+                if (ask === removalAsk) this.removal.error = 'Could not reach the server. Check the connection and try again.';
+            }
+        },
+
+        closeRemoval() {
+            if (this.removal.working) return;
+            this.removal.open = false;
+        },
+
+        async confirmRemoval() {
+            const r = this.removal;
+            if (!r.plan || r.working) return;
+            r.working = true;
             this.busy = 'delete';
             try {
-                await this.$wire.bulkDelete(this.selectedIds);
-                this.clearSelection();
-                await this.refreshNow();
+                const result = await this.$wire.removeProducts(r.ids, r.writeOff && r.plan.canWriteOff);
+                if (result?.ok) {
+                    r.open = false;
+                    if (r.fromSelection) this.clearSelection();
+                    await this.refreshNow();
+                }
             } finally {
+                r.working = false;
                 this.busy = null;
             }
+        },
+
+        /** The pop-up's main button says exactly what it is about to do. */
+        removalButton() {
+            const p = this.removal.plan;
+            if (!p) return 'Delete';
+            if (p.archive === 0 && p.keep === 0) return p.delete === 1 ? 'Delete permanently' : `Delete ${count(p.delete)} permanently`;
+            if (p.delete === 0) return p.archive === 0 ? 'OK' : (p.archive === 1 ? 'Archive' : `Archive ${count(p.archive)}`);
+            return `Delete ${count(p.delete)}, archive ${count(p.archive)}`;
+        },
+
+        async restore(ids, fromSelection = false) {
+            if (this.busy || ids.length === 0) return;
+            this.busy = fromSelection ? 'restore' : 'row-' + ids[0];
+            this.drawRows();
+            try {
+                const result = await this.$wire.restoreProducts(ids);
+                if (result?.ok) {
+                    if (fromSelection) this.clearSelection();
+                    await this.refreshNow();
+                }
+            } finally {
+                this.busy = null;
+                this.drawRows();
+            }
+        },
+
+        /** Some of the selection is archived: offer Restore beside Archive. */
+        get selectionHasArchived() {
+            if (this.selectAll) return matching.some((r) => r.status === 'archived');
+            const selected = this.selected;
+            return selected.size > 0 && all.some((r) => selected.has(r.id) && r.status === 'archived');
         },
 
         async bulkExport() {
@@ -484,15 +554,9 @@ function registerProductsList() {
             }
         },
 
-        async deleteOne(row) {
-            if (!window.confirm(`Delete ${row.name}? This cannot be undone.`)) return;
-            this.busy = 'row-' + row.id;
-            try {
-                await this.$wire.deleteProduct(row.id);
-                await this.refreshNow();
-            } finally {
-                this.busy = null;
-            }
+        deleteOne(row) {
+            if (this.busy) return;
+            this.openRemoval([row.id]);
         },
 
         /** After a change made here: fetch now, not at the next minute. */
@@ -544,9 +608,15 @@ function registerProductsList() {
         },
 
         deleteHtml(r) {
-            if (!cfg.can.delete) return '';
             const busy = this.busy === 'row-' + r.id;
-            return `<button type="button" data-delete="${r.id}" ${this.busy ? 'disabled' : ''} title="Delete" aria-label="Delete ${esc(r.name)}" class="flex h-8 w-8 items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20">${busy ? SPIN : icon('trash', 'h-4 w-4')}</button>`;
+            // An archived product gets Restore: one click back, as a draft.
+            const restore = r.status === 'archived' && cfg.can.edit
+                ? `<button type="button" data-restore="${r.id}" ${this.busy ? 'disabled' : ''} title="Restore as a draft" aria-label="Restore ${esc(r.name)}" class="flex h-8 w-8 items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-emerald-50 hover:text-emerald-600 dark:hover:bg-emerald-900/20">${busy ? SPIN : icon('restore', 'h-4 w-4')}</button>`
+                : '';
+            const del = cfg.can.delete
+                ? `<button type="button" data-delete="${r.id}" ${this.busy ? 'disabled' : ''} title="Delete" aria-label="Delete ${esc(r.name)}" class="flex h-8 w-8 items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20">${busy && !restore ? SPIN : icon('trash', 'h-4 w-4')}</button>`
+                : '';
+            return restore + del;
         },
 
         checkHtml(r, extra = '') {
@@ -596,7 +666,7 @@ function registerProductsList() {
             // Fixed widths: the browser lays the table out in one pass instead of
             // measuring every cell first (that was most of the time on a 200-row page).
             const widths = [44, null, c.barcode && 128, c.category && 128, 120, c.margin && 80, 136,
-                c.low_at && 88, c.sold_7d && 104, c.last_sold && 104, 96, 80].filter((w) => w !== false && w !== 0 && w !== undefined);
+                c.low_at && 88, c.sold_7d && 104, c.last_sold && 104, 96, 112].filter((w) => w !== false && w !== 0 && w !== undefined);
             const cols = widths.map((w) => `<col style="width:${w === null ? 'auto' : w + 'px'}">`).join('');
             // The product name gets what is left, at least 240 px; below that the table scrolls sideways.
             const min = widths.reduce((sum, w) => sum + (w ?? 240), 0);
@@ -636,7 +706,10 @@ function registerProductsList() {
             if (del) {
                 const row = this.pageRows.find((r) => r.id === Number(del.dataset.delete));
                 if (row) this.deleteOne(row);
+                return;
             }
+            const back = e.target.closest('[data-restore]');
+            if (back) this.restore([Number(back.dataset.restore)]);
         },
 
         onRowsChange(e) {

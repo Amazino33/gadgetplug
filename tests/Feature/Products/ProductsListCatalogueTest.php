@@ -201,17 +201,19 @@ test('bulk changes need permission to edit products', function () {
 
 test('bulk delete removes only this shop\'s products', function () {
     $shop = plShop();
-    $a = plProduct($shop, 'A');
+    // No stock: a product with stock on hand is archived, not deleted (ProductRemovalTest).
+    $a = plProduct($shop, 'A', onShelf: 0);
     $b = plProduct($shop, 'B');
     $other = plShop('Other');
-    $theirs = plProduct($other, 'Theirs');
+    $theirs = plProduct($other, 'Theirs', onShelf: 0);
 
     plPanelAs($shop, $shop['owner']);
     Livewire::test(ListProducts::class)->instance()->bulkDelete([$a->id, $theirs->id]);
 
     expect(Product::find($a->id))->toBeNull()
         ->and(Product::find($b->id))->not->toBeNull()
-        ->and(Product::find($theirs->id))->not->toBeNull();
+        ->and(Product::find($theirs->id))->not->toBeNull()
+        ->and(Product::find($theirs->id)->status)->toBe('published');
 });
 
 test('the page opens with the first 50 rows and where to fetch the rest', function () {

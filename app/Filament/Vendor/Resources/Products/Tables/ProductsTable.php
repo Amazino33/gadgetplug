@@ -9,8 +9,9 @@ use App\Models\Product;
 use App\Support\Quantity;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
-use Filament\Actions\DeleteAction;
-use Filament\Actions\DeleteBulkAction;
+use Filament\Actions\BulkAction;
+use App\Services\Products\ProductRemoval;
+use Illuminate\Database\Eloquent\Collection;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\TextInput;
 use Filament\Support\Enums\FontWeight;
@@ -27,6 +28,8 @@ class ProductsTable
 {
     // Neutral gray box + photo glyph — used wherever a product has no image.
     private const PLACEHOLDER_IMAGE = 'data:image/svg+xml,'.'<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="%23e5e7eb"/><path d="M28 68l16-22 11 13 9-11 18 24" stroke="%239ca3af" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="37" cy="36" r="7" fill="%239ca3af"/></svg>';
+
+    private const REMOVAL_NOTE = 'A product that has never been used is deleted. One with sales, purchases, counts or stock is archived instead, kept for your records, and can be restored.';
 
     public static function configure(Table $table): Table
     {
@@ -173,9 +176,16 @@ class ProductsTable
                     ->iconButton()
                     ->tooltip('Edit'),
 
-                DeleteAction::make()
+                // Through ProductRemoval: a product with history is archived, not deleted.
+                Action::make('delete')
+                    ->icon('heroicon-o-trash')
+                    ->color('danger')
                     ->iconButton()
-                    ->tooltip('Delete'),
+                    ->tooltip('Delete')
+                    ->requiresConfirmation()
+                    ->modalDescription(self::REMOVAL_NOTE)
+                    ->visible(fn (Product $record): bool => \App\Filament\Vendor\Resources\Products\ProductResource::canDelete($record))
+                    ->action(fn (Product $record) => app(ProductRemoval::class)->remove(collect([$record]), false, auth()->id())),
 
                 Action::make('start_audit')
                     ->label('Start Inventory Count')
@@ -211,7 +221,17 @@ class ProductsTable
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
-                    DeleteBulkAction::make(),
+                    BulkAction::make('delete')
+                        ->label('Delete selected')
+                        ->icon('heroicon-o-trash')
+                        ->color('danger')
+                        ->requiresConfirmation()
+                        ->modalDescription(self::REMOVAL_NOTE)
+                        ->action(fn (Collection $records) => app(ProductRemoval::class)->remove(
+                            $records->filter(fn (Product $p) => \App\Filament\Vendor\Resources\Products\ProductResource::canDelete($p))->values(),
+                            false,
+                            auth()->id(),
+                        )),
                 ]),
             ]);
     }

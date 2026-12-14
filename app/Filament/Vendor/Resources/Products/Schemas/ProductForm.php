@@ -86,20 +86,18 @@ class ProductForm
                 return;
             }
 
-            $vendorId = filament()->getTenant()?->id;
+            $vendor = filament()->getTenant();
+            $owner = $vendor ? app(\App\Services\Products\QuickProductForm::class)->barcodeOwner($vendor, $code, $productId) : null;
 
-            $taken = ProductBarcode::where('vendor_id', $vendorId)
-                ->where('barcode', $code)
-                ->when($productId, fn ($q) => $q->where('product_id', '!=', $productId))
-                ->exists()
-                || Product::where('vendor_id', $vendorId)
-                    ->where('barcode', $code)
-                    ->when($productId, fn ($q) => $q->whereKeyNot($productId))
-                    ->exists();
-
-            if ($taken) {
-                $fail("Barcode {$code} is already used by another product in this shop.");
+            if (! $owner) {
+                return;
             }
+
+            // An archived product still holds its barcodes: say so, since the
+            // usual fix is to restore it rather than add the product twice.
+            $fail($owner->status === 'archived'
+                ? "Barcode {$code} belongs to {$owner->name}, which is archived. Restore that product (Products, filter by Archived) instead of adding it again."
+                : "Barcode {$code} is already used by another product in this shop.");
         };
     }
 

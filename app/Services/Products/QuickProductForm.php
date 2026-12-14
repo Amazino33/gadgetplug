@@ -352,6 +352,22 @@ class QuickProductForm
     /** Why a barcode cannot be used, or null when it is free. */
     public function barcodeProblem(Vendor $vendor, string $code, ?int $productId = null): ?string
     {
+        $owner = $this->barcodeOwner($vendor, $code, $productId);
+
+        if (! $owner) {
+            return null;
+        }
+
+        // An archived product still holds its barcodes. Someone adding the
+        // product again usually wants the old one back, history and all.
+        return $owner->status === 'archived'
+            ? "Already used by {$owner->name}, which is archived. Restore that product instead of adding it again."
+            : "Already used by {$owner->name}.";
+    }
+
+    /** The other product of this shop that already has this barcode, if any. */
+    public function barcodeOwner(Vendor $vendor, string $code, ?int $productId = null): ?Product
+    {
         $code = trim($code);
 
         if ($code === '') {
@@ -365,13 +381,7 @@ class QuickProductForm
                 ->when($productId, fn ($q) => $q->whereKeyNot($productId))
                 ->value('id');
 
-        if (! $owner) {
-            return null;
-        }
-
-        $name = Product::whereKey($owner)->value('name');
-
-        return "Already used by {$name}.";
+        return $owner ? Product::find($owner, ['id', 'name', 'status']) : null;
     }
 
     /**

@@ -222,6 +222,11 @@
                 <svg x-show="busy === 'export'" class="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3" class="opacity-25"/><path d="M22 12a10 10 0 0 1-10 10" stroke="currentColor" stroke-width="3"/></svg>
                 <x-heroicon-o-arrow-down-tray x-show="busy !== 'export'" class="h-4 w-4"/> Export
             </button>
+            <button type="button" x-show="cfg.can.edit && selectionHasArchived" x-on:click="restore(selectedIds, true)" :disabled="busy"
+                class="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 font-semibold text-emerald-700 ring-1 ring-emerald-300 hover:bg-emerald-50 disabled:opacity-60 dark:bg-gray-800 dark:text-emerald-400 dark:ring-emerald-700">
+                <svg x-show="busy === 'restore'" class="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3" class="opacity-25"/><path d="M22 12a10 10 0 0 1-10 10" stroke="currentColor" stroke-width="3"/></svg>
+                <x-heroicon-o-arrow-uturn-left x-show="busy !== 'restore'" class="h-4 w-4"/> Restore
+            </button>
             <button type="button" x-show="cfg.can.delete" x-on:click="bulkDelete()" :disabled="busy"
                 class="inline-flex items-center gap-1.5 rounded-lg bg-red-50 px-3 py-1.5 font-semibold text-red-700 hover:bg-red-100 disabled:opacity-60 dark:bg-red-900/20 dark:text-red-400">
                 <svg x-show="busy === 'delete'" class="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3" class="opacity-25"/><path d="M22 12a10 10 0 0 1-10 10" stroke="currentColor" stroke-width="3"/></svg>
@@ -331,6 +336,113 @@
                         class="rounded-lg px-3 py-1.5 text-sm font-medium text-gray-700 ring-1 ring-gray-300 hover:bg-gray-50 disabled:opacity-40 dark:text-gray-200 dark:ring-gray-700">Next ›</button>
                 </div>
             </nav>
+        </div>
+
+        {{-- ── Delete: what will happen, before it happens ─────────────────
+             A product with any history (sold, bought, counted, stocked) is
+             archived, not deleted: see App\Services\Products\ProductRemoval.
+             The pop-up says which, lists the stock still on hand, and lets
+             the owner write that stock off in the same step. --}}
+        <div x-show="removal.open" x-cloak x-transition.opacity
+            x-on:keydown.escape.window="removal.open && closeRemoval()"
+            class="fixed inset-0 z-50 flex items-end justify-center bg-gray-950/50 p-0 sm:items-center sm:p-4"
+            x-on:click.self="closeRemoval()"
+            role="dialog" aria-modal="true" aria-labelledby="removal-title">
+            <div class="flex max-h-[92vh] w-full max-w-xl flex-col overflow-hidden bg-white shadow-2xl ring-1 ring-gray-950/5 sm:rounded-2xl dark:bg-gray-900 dark:ring-white/10">
+
+                <div class="border-b border-gray-200 px-5 py-4 dark:border-white/10">
+                    <h2 id="removal-title" class="text-lg font-bold text-gray-950 dark:text-white"
+                        x-text="!removal.plan
+                            ? 'Delete'
+                            : (removal.plan.archive + removal.plan.keep === 0
+                                ? (removal.plan.total === 1 ? 'Delete this product?' : 'Delete ' + count(removal.plan.total) + ' products?')
+                                : (removal.plan.total === 1 ? 'This product will be archived, not deleted' : 'Some of these will be archived, not deleted'))"></h2>
+                </div>
+
+                <div class="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 text-sm">
+                    {{-- Checking --}}
+                    <div x-show="!removal.plan && !removal.error" class="flex items-center gap-2 text-gray-500">
+                        <x-filament::loading-indicator class="h-5 w-5"/> Checking each product's sales and stock…
+                    </div>
+                    <p x-show="removal.error" class="rounded-lg bg-danger-50 p-3 font-medium text-danger-700 dark:bg-danger-950/40 dark:text-danger-300" x-text="removal.error"></p>
+
+                    <template x-if="removal.plan">
+                        <div class="space-y-4">
+                            {{-- The counts --}}
+                            <ul class="space-y-1.5">
+                                <li x-show="removal.plan.delete > 0" class="flex items-start gap-2">
+                                    <span class="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-red-500"></span>
+                                    <span><strong x-text="removal.plan.total === 1 ? 'This product' : count(removal.plan.delete)"></strong>
+                                        <span x-text="removal.plan.delete === 1 ? 'has never been used, so it is deleted permanently.' : 'have never been used, so they are deleted permanently.'"></span></span>
+                                </li>
+                                <li x-show="removal.plan.archive > 0" class="flex items-start gap-2">
+                                    <span class="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-amber-500"></span>
+                                    <span><strong x-text="removal.plan.total === 1 ? 'This product' : count(removal.plan.archive)"></strong>
+                                        <span x-text="removal.plan.archive === 1 ? 'has sales or stock history, so it is archived and kept for your records.' : 'have sales or stock history, so they are archived and kept for your records.'"></span></span>
+                                </li>
+                                <li x-show="removal.plan.keep > 0" class="flex items-start gap-2">
+                                    <span class="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-gray-400"></span>
+                                    <span><strong x-text="removal.plan.total === 1 ? 'This product' : count(removal.plan.keep)"></strong>
+                                        <span x-text="removal.plan.keep === 1 ? 'is already archived and has history, so it stays archived.' : 'are already archived and have history, so they stay archived.'"></span></span>
+                                </li>
+                            </ul>
+
+                            <p x-show="removal.plan.archive > 0" class="text-gray-600 dark:text-gray-300">
+                                Archived products disappear from the till, the shop and the reports. Their sales and stock records stay, and you can restore them at any time: filter by <span class="font-semibold">Archived</span>, then press Restore.
+                            </p>
+                            <p x-show="removal.plan.delete > 0 && removal.plan.archive + removal.plan.keep === 0" class="text-gray-600 dark:text-gray-300">
+                                This cannot be undone.
+                            </p>
+
+                            {{-- Stock still on the shelf: the part that needs a decision --}}
+                            <div x-show="removal.plan.stocked > 0" class="rounded-xl border border-amber-300 bg-amber-50 p-3 dark:border-amber-500/40 dark:bg-amber-950/30">
+                                <p class="font-semibold text-amber-900 dark:text-amber-200">
+                                    <span x-text="removal.plan.stocked === 1 ? (removal.plan.total === 1 ? 'There is still stock on hand' : '1 of these still has stock') : count(removal.plan.stocked) + ' of these still have stock'"></span>:
+                                    <span x-text="qty(removal.plan.units) + ' units'"></span><span x-show="removal.plan.value !== null && removal.plan.value > 0" x-text="' (' + money(removal.plan.value) + ' at cost)'"></span>.
+                                </p>
+                                <p class="mt-1 text-amber-800 dark:text-amber-300">Archiving leaves that stock on your books. If it is gone, damaged or cannot be sold, write it off now.</p>
+                                <label x-show="removal.plan.canWriteOff" class="mt-2 flex cursor-pointer items-start gap-2 text-amber-900 dark:text-amber-200">
+                                    <input type="checkbox" x-model="removal.writeOff" class="mt-0.5 rounded border-amber-400 text-amber-600 focus:ring-amber-500">
+                                    <span>Write the stock off as well <span class="text-amber-700 dark:text-amber-400">(recorded as a stock adjustment, dated today)</span></span>
+                                </label>
+                                <p x-show="!removal.plan.canWriteOff" class="mt-2 text-xs text-amber-800 dark:text-amber-300">Writing stock off needs the Adjust stock permission. Ask the owner if it should be written off.</p>
+                            </div>
+
+                            {{-- Product by product --}}
+                            <ul x-show="removal.plan.total > 1 || removal.plan.lines[0]?.reasons.length" class="divide-y divide-gray-100 rounded-xl border border-gray-200 dark:divide-white/5 dark:border-white/10">
+                                <template x-for="line in removal.plan.lines" :key="line.id">
+                                    <li class="flex items-start justify-between gap-3 px-3 py-2">
+                                        <div class="min-w-0">
+                                            <p class="truncate font-medium text-gray-900 dark:text-white" x-text="line.name"></p>
+                                            <p x-show="line.reasons.length" class="text-xs text-gray-500" x-text="line.reasons.join(' · ') + (line.stock_value ? ' · ' + money(line.stock_value) + ' at cost' : '')"></p>
+                                        </div>
+                                        <span class="shrink-0 rounded px-2 py-0.5 text-[11px] font-semibold"
+                                            :class="{
+                                                'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400': line.action === 'delete',
+                                                'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-400': line.action === 'archive',
+                                                'bg-gray-100 text-gray-600 dark:bg-white/10 dark:text-gray-300': line.action === 'keep',
+                                            }"
+                                            x-text="{ delete: 'Delete', archive: 'Archive', keep: 'Stays archived' }[line.action]"></span>
+                                    </li>
+                                </template>
+                                <li x-show="removal.plan.total > removal.plan.lines.length" class="px-3 py-2 text-xs text-gray-500"
+                                    x-text="'and ' + count(removal.plan.total - removal.plan.lines.length) + ' more'"></li>
+                            </ul>
+                        </div>
+                    </template>
+                </div>
+
+                <div class="flex flex-col-reverse gap-2 border-t border-gray-200 px-5 py-3 sm:flex-row sm:justify-end dark:border-white/10">
+                    <button type="button" x-on:click="closeRemoval()" :disabled="removal.working"
+                        class="rounded-lg px-4 py-2 text-sm font-semibold text-gray-700 ring-1 ring-gray-300 hover:bg-gray-50 disabled:opacity-60 dark:text-gray-200 dark:ring-gray-700 dark:hover:bg-white/5">Cancel</button>
+                    <button type="button" x-on:click="confirmRemoval()" :disabled="!removal.plan || removal.working || removal.plan.total === 0"
+                        :class="removal.plan && removal.plan.archive + removal.plan.keep === 0 ? 'bg-red-600 hover:bg-red-500' : 'bg-amber-600 hover:bg-amber-500'"
+                        class="inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">
+                        <svg x-show="removal.working" class="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3" class="opacity-25"/><path d="M22 12a10 10 0 0 1-10 10" stroke="currentColor" stroke-width="3"/></svg>
+                        <span x-text="removalButton() + (removal.writeOff && removal.plan?.stocked ? ' and write off stock' : '')"></span>
+                    </button>
+                </div>
+            </div>
         </div>
     </div>
 

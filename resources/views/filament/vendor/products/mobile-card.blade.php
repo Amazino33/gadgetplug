@@ -43,7 +43,7 @@
             <x-heroicon-o-pencil class="h-4 w-4"/>
         </a>
         <button wire:click="deleteProduct({{ $product->id }})"
-            wire:confirm="Delete this product? This cannot be undone."
+            wire:confirm="Delete this product? If it has sales or stock history it is archived instead, and can be restored."
             title="Delete" aria-label="Delete {{ $product->name }}"
             class="flex h-8 w-8 items-center justify-center rounded-full text-gray-400 hover:bg-red-50 dark:hover:bg-red-900/20 hover:text-red-600">
             <x-heroicon-o-trash class="h-4 w-4"/>

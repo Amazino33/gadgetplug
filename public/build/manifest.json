@@ -31,7 +31,7 @@
     "name": "index"
   },
   "resources/css/app.css": {
-    "file": "assets/app-DBdBy-WO.css",
+    "file": "assets/app-98efuqkz.css",
     "src": "resources/css/app.css",
     "isEntry": true,
     "name": "app",
@@ -40,7 +40,7 @@
     ]
   },
   "resources/css/filament/admin/theme.css": {
-    "file": "assets/theme-Cu9w1pue.css",
+    "file": "assets/theme-15CcMs9g.css",
     "src": "resources/css/filament/admin/theme.css",
     "isEntry": true,
     "name": "theme",
@@ -49,7 +49,7 @@
     ]
   },
   "resources/css/filament/vendor/theme.css": {
-    "file": "assets/theme-B9TMlCjv.css",
+    "file": "assets/theme-BiiUxxjN.css",
     "src": "resources/css/filament/vendor/theme.css"
   },
   "resources/fonts/poppins/poppins-500.woff2": {
@@ -86,7 +86,7 @@
     ]
   },
   "resources/js/pos/main.jsx": {
-    "file": "assets/main-BhqBi8zX.js",
+    "file": "assets/main-BZJk6Hw3.js",
     "name": "main",
     "src": "resources/js/pos/main.jsx",
     "isEntry": true,
@@ -96,7 +96,7 @@
       "_ModalShell-DOVgKkoF.js"
     ],
     "css": [
-      "assets/main-URSBDtql.css"
+      "assets/main-CZR3HPHg.css"
     ],
     "assets": [
       "assets/poppins-500-C8OXljZJ.woff2",
@@ -105,19 +105,19 @@
     ]
   },
   "resources/js/product-quick-form.js": {
-    "file": "assets/product-quick-form-BCusKFvk.js",
+    "file": "assets/product-quick-form-B8R9IBLP.js",
     "name": "product-quick-form",
     "src": "resources/js/product-quick-form.js",
     "isEntry": true
   },
   "resources/js/products-list.js": {
-    "file": "assets/products-list-DsppIKoQ.js",
+    "file": "assets/products-list-CxO-ZgmL.js",
     "name": "products-list",
     "src": "resources/js/products-list.js",
     "isEntry": true
   },
   "resources/js/purchases/main.jsx": {
-    "file": "assets/main-Ck0eniJV.js",
+    "file": "assets/main-BUJT7wgw.js",
     "name": "main",
     "src": "resources/js/purchases/main.jsx",
     "isEntry": true,
@@ -127,7 +127,7 @@
       "_CameraScanner-DRGGuZgB.js"
     ],
     "css": [
-      "assets/main-ju1CC2nx.css"
+      "assets/main-CitaNs4_.css"
     ]
   },
   "resources/js/pwa.js": {

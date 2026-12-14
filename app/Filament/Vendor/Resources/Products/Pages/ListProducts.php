@@ -26,6 +26,9 @@ use Livewire\Attributes\Renderless;
 use Livewire\Attributes\Url;
 use App\Support\ProductSearch;
 use App\Services\Products\SearchShortcuts;
+use App\Services\Products\ProductRemoval;
+use App\Filament\Vendor\Pages\StockAdjustment;
+use App\Support\Visibility;
 
 class ListProducts extends ListRecords
 {
@@ -154,38 +157,17 @@ class ListProducts extends ListRecords
             : array_values(array_unique([...$this->selected, ...$idsOnPage]));
     }
 
+    /** Delete one product, or archive it if it has history (ProductRemoval). */
     public function deleteProduct(int $id): void
     {
-        $product = Product::findOrFail($id);
-
-        if (! ProductResource::canDelete($product)) {
-            Notification::make()->title('You are not authorized to delete this product.')->danger()->send();
-
-            return;
-        }
-
-        $product->delete();
+        $this->removeProducts([$id]);
         $this->selected = array_values(array_diff($this->selected, [$id]));
-
-        Notification::make()->title('Product deleted.')->success()->send();
-        $this->dispatch('products-changed');
     }
 
     public function deleteSelected(): void
     {
-        $products = Product::whereIn('id', $this->selected)->get();
-
-        $deleted = 0;
-        foreach ($products as $product) {
-            if (ProductResource::canDelete($product)) {
-                $product->delete();
-                $deleted++;
-            }
-        }
-
+        $this->removeProducts($this->selected);
         $this->selected = [];
-
-        Notification::make()->title("{$deleted} product(s) deleted.")->success()->send();
     }
 
     // ── The list in the browser ─────────────────────────────────────────
@@ -208,7 +190,7 @@ class ListProducts extends ListRecords
             'can'          => [
                 'cost'   => $withCost,
                 'edit'   => $user->isSuperAdmin() || $vendor->isOwner($user) || $user->hasVendorPermission($vendor->id, 'edit_products'),
-                'delete' => $user->isSuperAdmin() || $vendor->isOwner($user) || $user->hasVendorPermission($vendor->id, 'delete_products'),
+                'delete' => $this->mayDelete(),
                 'export' => static::canBulkMove('export_products'),
                 'create' => ProductResource::canCreate(),
             ],
@@ -271,26 +253,174 @@ class ListProducts extends ListRecords
         return ['ok' => true, 'changed' => $changed];
     }
 
+    /** How many products the pop-up lists by name; the rest are counted. */
+    public const REMOVAL_LIST_LIMIT = 50;
+
     /**
-     * Delete many products at once (each one checked).
+     * What Delete would do to these products, shown in the pop-up before
+     * anything happens: which are deleted, which archived and why, and what
+     * stock they still hold.
+     *
+     * @param  array<int, int>  $ids
+     */
+    #[Renderless]
+    public function removalPlan(array $ids): array
+    {
+        if (! $this->mayDelete()) {
+            return ['ok' => false, 'message' => 'You are not allowed to delete products.'];
+        }
+
+        $plan = app(ProductRemoval::class)->plan($this->ownProducts($ids));
+        $withValue = Visibility::stockValue();
+        $lines = collect($plan);
+        $stocked = $lines->where('stock', '>', 0);
+
+        // The ones with stock first: that is the part that needs a decision.
+        $shown = $lines->sortByDesc(fn ($l) => [$l['stock'] > 0, $l['action'] !== ProductRemoval::DELETE])
+            ->take(self::REMOVAL_LIST_LIMIT)
+            ->map(fn ($l) => [
+                'id'          => $l['id'],
+                'name'        => $l['name'],
+                'action'      => $l['action'],
+                'reasons'     => $l['reasons'],
+                'stock'       => $l['stock'],
+                'stock_value' => $withValue ? $l['stock_value'] : null,
+            ])
+            ->values()
+            ->all();
+
+        return [
+            'ok'      => true,
+            'total'   => $lines->count(),
+            'delete'  => $lines->where('action', ProductRemoval::DELETE)->count(),
+            'archive' => $lines->where('action', ProductRemoval::ARCHIVE)->count(),
+            'keep'    => $lines->where('action', ProductRemoval::KEEP)->count(),
+            'stocked' => $stocked->count(),
+            'units'   => Quantity::add(0, ...$stocked->pluck('stock')->all()),
+            'value'   => $withValue ? round((float) $stocked->sum('stock_value'), 2) : null,
+            'lines'   => $shown,
+            'canWriteOff' => $this->mayWriteOff(),
+        ];
+    }
+
+    /**
+     * Delete the unused products among these and archive the rest, writing
+     * their stock off first if asked to (and allowed to).
+     *
+     * @param  array<int, int>  $ids
+     */
+    #[Renderless]
+    public function removeProducts(array $ids, bool $writeOffStock = false): array
+    {
+        if (! $this->mayDelete()) {
+            Notification::make()->title('You are not allowed to delete products.')->danger()->send();
+
+            return ['ok' => false];
+        }
+
+        $result = app(ProductRemoval::class)->remove(
+            $this->ownProducts($ids),
+            $writeOffStock && $this->mayWriteOff(),
+            auth()->id(),
+        );
+
+        $this->notifyRemoval($result);
+        $this->dispatch('products-changed');
+
+        return ['ok' => true] + $result;
+    }
+
+    /**
+     * The list's old name for removeProducts(), kept for a page loaded
+     * before this release: it deletes or archives the same way.
      *
      * @param  array<int, int>  $ids
      */
     #[Renderless]
     public function bulkDelete(array $ids): array
     {
-        $deleted = 0;
-        foreach ($this->ownProducts($ids) as $product) {
-            if (ProductResource::canDelete($product)) {
-                $product->delete();
-                $deleted++;
-            }
+        return $this->removeProducts($ids);
+    }
+
+    /**
+     * Bring archived products back, as drafts.
+     *
+     * @param  array<int, int>  $ids
+     */
+    #[Renderless]
+    public function restoreProducts(array $ids): array
+    {
+        $vendor = filament()->getTenant();
+        $user   = auth()->user();
+
+        if (! ($user->isSuperAdmin() || $vendor->isOwner($user) || $user->hasVendorPermission($vendor->id, 'edit_products'))) {
+            Notification::make()->title('You are not allowed to change products.')->danger()->send();
+
+            return ['ok' => false];
         }
 
-        Notification::make()->title("{$deleted} product(s) deleted.")->success()->send();
+        $restored = app(ProductRemoval::class)->restore($this->ownProducts($ids));
+
+        Notification::make()
+            ->title($restored === 1 ? 'Product restored as a draft.' : "{$restored} products restored as drafts.")
+            ->body('Publish when you are ready for customers and the till to see '.($restored === 1 ? 'it.' : 'them.'))
+            ->success()
+            ->send();
         $this->dispatch('products-changed');
 
-        return ['ok' => true, 'deleted' => $deleted];
+        return ['ok' => true, 'restored' => $restored];
+    }
+
+    /** One message for the whole run: what was deleted, archived, written off, or could not be done. */
+    private function notifyRemoval(array $r): void
+    {
+        $names = fn (array $list) => count($list) === 1 ? $list[0] : null;
+        $parts = [];
+
+        if ($r['deleted'] > 0) {
+            $parts[] = ($names($r['deleted_names']) ?? "{$r['deleted']} products") . ' deleted.';
+        }
+        if ($r['archived'] > 0) {
+            $parts[] = ($names($r['archived_names']) ?? "{$r['archived']} products") . ' archived and kept for your records.';
+        }
+        if ($r['kept'] > 0) {
+            $parts[] = "{$r['kept']} already archived " . ($r['kept'] === 1 ? 'product was' : 'products were') . ' kept for their history.';
+        }
+        if ($r['written_off'] > 0) {
+            $parts[] = Quantity::format($r['written_off'], true) . ' units of stock written off.';
+        }
+
+        $title = array_shift($parts) ?? 'Nothing was changed.';
+        $body = $parts;
+
+        if ($r['failed'] !== []) {
+            $body[] = 'Could not change: ' . implode(', ', array_slice($r['failed'], 0, 5)) . (count($r['failed']) > 5 ? ' and ' . (count($r['failed']) - 5) . ' more' : '') . '. Try again.';
+        }
+        if ($r['archived'] > 0) {
+            $body[] = 'Archived products are hidden from the till and the shop. Filter by Archived to restore one.';
+        }
+
+        Notification::make()
+            ->title($title)
+            ->body(implode(' ', $body) ?: null)
+            ->color($r['failed'] === [] ? 'success' : 'warning')
+            ->icon($r['failed'] === [] ? 'heroicon-o-check-circle' : 'heroicon-o-exclamation-triangle')
+            ->send();
+    }
+
+    private function mayDelete(): bool
+    {
+        $vendor = filament()->getTenant();
+        $user   = auth()->user();
+
+        return $vendor && $user
+            && ($user->isSuperAdmin() || $vendor->isOwner($user) || $user->hasVendorPermission($vendor->id, 'delete_products'));
+    }
+
+    /** Writing stock off is a stock adjustment, so it needs that permission too. */
+    private function mayWriteOff(): bool
+    {
+        return StockAdjustment::canAccess();
     }
 
     /**
@@ -398,11 +528,31 @@ class ListProducts extends ListRecords
         return app(QuickProductForm::class)->previewSku(filament()->getTenant(), $name, $categoryId, $id);
     }
 
-    /** Why a barcode is already taken, checked as someone leaves the field. */
+    /**
+     * Why a barcode is already taken, checked as someone leaves the field.
+     * When an archived product holds it, says which, so the pop-up can offer
+     * to restore that one instead of making a second.
+     *
+     * @return array{message: string, archived: array{id: int, name: string}|null}|null
+     */
     #[Renderless]
-    public function checkQuickBarcode(string $code, ?int $id = null): ?string
+    public function checkQuickBarcode(string $code, ?int $id = null): ?array
     {
-        return app(QuickProductForm::class)->barcodeProblem(filament()->getTenant(), $code, $id);
+        $form = app(QuickProductForm::class);
+        $vendor = filament()->getTenant();
+        $message = $form->barcodeProblem($vendor, $code, $id);
+
+        if ($message === null) {
+            return null;
+        }
+
+        $owner = $form->barcodeOwner($vendor, $code, $id);
+        $visible = $owner && ProductResource::getEloquentQuery()->where('products.id', $owner->id)->exists();
+
+        return [
+            'message'  => $message,
+            'archived' => $owner?->status === 'archived' && $visible ? ['id' => $owner->id, 'name' => $owner->name] : null,
+        ];
     }
 
     /** This shop's product in this branch, if the user may edit it. */

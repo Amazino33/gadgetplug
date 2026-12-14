@@ -82,6 +82,8 @@ document.addEventListener('alpine:init', () => {
         snapshot: '',
         errors: {},
         warnings: {}, // barcode field key -> "Already used by …", from the background check
+        archivedMatch: null, // { id, name, code }: an archived product already has a barcode typed here
+        restoring: false,
         newCount: 0, // photos picked since opening (the Files are in `files`)
         uploadedSig: '',
         editUrl: '',
@@ -160,6 +162,7 @@ document.addEventListener('alpine:init', () => {
             this.f = f;
             this.errors = {};
             this.warnings = {};
+            this.archivedMatch = null;
             files.forEach((file) => URL.revokeObjectURL(file.previewUrl));
             files.length = 0;
             this.newCount = 0;
@@ -422,8 +425,30 @@ document.addEventListener('alpine:init', () => {
 
             try {
                 const problem = await this.$wire.checkQuickBarcode(code, this.mode === 'edit' ? this.id : null);
-                if (problem) this.warnings[fieldKey] = problem;
+                if (!problem) return;
+                this.warnings[fieldKey] = problem.message ?? problem;
+                // An archived product has this barcode: adding it again is
+                // usually a mistake, and the old one comes back with its history.
+                if (problem.archived && this.mode === 'create') this.archivedMatch = { ...problem.archived, code };
             } catch { /* checked again on save */ }
+        },
+
+        /** Bring the archived product back and open it here, instead of making a second one. */
+        async restoreArchived() {
+            const match = this.archivedMatch;
+            if (!match || this.restoring) return;
+            this.restoring = true;
+            try {
+                const result = await this.$wire.restoreProducts([match.id]);
+                if (result?.ok) {
+                    this.cache.delete(match.id);
+                    this.archivedMatch = null;
+                    this.snapshot = JSON.stringify(this.f); // nothing to warn about: they chose the old product
+                    await this.openEdit(match.id, match.name);
+                }
+            } finally {
+                this.restoring = false;
+            }
         },
 
         // ── Details ────────────────────────────────────────────────────
