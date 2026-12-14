@@ -6,6 +6,8 @@ namespace App\Http\Controllers;
 
 use App\Models\PosCustomer;
 use App\Models\StoreSettlementStatement;
+use App\Models\Vendor;
+use App\Services\ActiveStore;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
@@ -76,6 +78,14 @@ class SettlementStatementController extends Controller
 
         if (! $user->hasVendorPermission($vendorId, 'view_store_settlement')) {
             throw new AccessDeniedHttpException('You are not permitted to read settlement statements.');
+        }
+
+        // A branch-level document: the permission is vendor-wide, but reading
+        // it also needs the branch. Somebody at one branch has no business
+        // reading another branch's cash and shortages by changing the id in
+        // the address.
+        if (! ActiveStore::canAccess(Vendor::findOrFail($vendorId), $user, (int) $statement->store_id)) {
+            throw new AccessDeniedHttpException('That statement belongs to a branch you do not work at.');
         }
     }
 }

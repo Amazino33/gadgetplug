@@ -61,8 +61,6 @@ const UNTIL_FILTERS = 'until fix/lagos-day-filters (group C of the day-boundary 
  */
 const ALLOWLIST = [
     // ── Group C: UTC-day labels and filters, fixed on the next branch ──────
-    ['app/Filament/Vendor/Pages/AccountClose.php', 'now()->toDateString()', '=> now()->toDateString(),', UNTIL_FILTERS],
-    ['app/Filament/Vendor/Pages/AccountClose.php', 'now()->startOf/endOf', 'now()->startOfMonth()', UNTIL_FILTERS],
     ['app/Filament/Vendor/Pages/NotificationSettings.php', 'now()->startOf/endOf', 'now()->subDay()->startOfDay()', UNTIL_FILTERS],
     ['app/Filament/Vendor/Pages/StoreSelector.php', 'now()->startOf/endOf', 'CarbonImmutable::now()->startOfDay()', UNTIL_FILTERS],
     ['app/Filament/Vendor/Pages/StoreSelector.php', 'now()->startOf/endOf', 'CarbonImmutable::now()->endOfDay()', UNTIL_FILTERS],

@@ -224,6 +224,92 @@ class CustomerDebtService
      *
      * @return Collection<int, array{amount: float, occurred_at: mixed, store_id: ?int}>
      */
+    /**
+     * Debtors owing at a moment, aged in the buckets a monthly statement uses
+     * (0–30, 31–60, 61–90, over 90 days, by default).
+     *
+     * Same allocation as aged() — payments and write-offs clear the oldest
+     * charge first — but with configurable bucket edges, each debtor's own
+     * bucket (by their oldest unpaid charge), their last payment, and a name to
+     * chase. aged() is left exactly as it is: frozen settlement statements carry
+     * its buckets.
+     *
+     * @param  list<int>  $edges  upper day bounds of every bucket but the last
+     * @return array{total: float, buckets: array<string, float>, debtors: \Illuminate\Support\Collection<int, array<string, mixed>>}
+     */
+    public function ageing(int $vendorId, ?int $storeId, \DateTimeInterface $asOf, array $edges = [30, 60, 90]): array
+    {
+        $asOf = Carbon::parse($asOf);
+        $asOfDate = \App\Support\Pos\BusinessDate::of($asOf);
+
+        $entries = PosCustomerLedgerEntry::forVendor($vendorId)
+            ->where('occurred_at', '<=', $asOfDate)
+            ->orderBy('occurred_at')
+            ->orderBy('id')
+            ->get()
+            ->groupBy('pos_customer_id');
+
+        $labels = [];
+        $lower = 0;
+        foreach ($edges as $edge) {
+            $labels[] = "{$lower}_{$edge}";
+            $lower = $edge + 1;
+        }
+        $labels[] = 'over_'.end($edges);
+
+        $bucketOf = function (int $days) use ($edges, $labels): string {
+            foreach ($edges as $index => $edge) {
+                if ($days <= $edge) {
+                    return $labels[$index];
+                }
+            }
+
+            return end($labels);
+        };
+
+        $buckets = array_fill_keys($labels, 0.0);
+        $debtors = collect();
+
+        foreach ($entries as $customerId => $rows) {
+            $open = $this->applyPaymentsOldestFirst($rows);
+
+            if ($storeId !== null) {
+                $open = $open->where('store_id', $storeId);
+            }
+
+            $owed = round((float) $open->sum('amount'), 2);
+
+            if ($owed <= 0.009) {
+                continue;
+            }
+
+            foreach ($open as $slice) {
+                $days = (int) Carbon::parse($slice['occurred_at'])->diffInDays(Carbon::parse($asOfDate));
+                $key = $bucketOf($days);
+                $buckets[$key] = round($buckets[$key] + $slice['amount'], 2);
+            }
+
+            $oldest = $open->min('occurred_at');
+            $oldestDays = (int) Carbon::parse($oldest)->diffInDays(Carbon::parse($asOfDate));
+            $lastPayment = $rows->where('direction', PosCustomerLedgerEntry::DIRECTION_PAYMENT)->max('occurred_at');
+
+            $debtors->push([
+                'customer_id' => (int) $customerId,
+                'outstanding' => $owed,
+                'oldest_unpaid_at' => $oldest ? Carbon::parse($oldest)->toDateString() : null,
+                'days_oldest' => $oldestDays,
+                'bucket' => $bucketOf($oldestDays),
+                'last_payment_at' => $lastPayment ? Carbon::parse($lastPayment)->toDateString() : null,
+            ]);
+        }
+
+        return [
+            'total' => round($debtors->sum('outstanding'), 2),
+            'buckets' => $buckets,
+            'debtors' => $debtors->sortByDesc('outstanding')->values(),
+        ];
+    }
+
     private function applyPaymentsOldestFirst(Collection $rows): Collection
     {
         $open = collect();

@@ -330,7 +330,7 @@ class StoreSettlement extends Page
                         ->label('Against which statement')
                         ->options(fn () => $this->statements()
                             ->mapWithKeys(fn ($s) => [
-                                $s->id => $s->reference.' — '.$s->period_start->format('d M').' to '.$s->period_end->format('d M Y'),
+                                $s->id => $s->reference.' — '.\App\Support\Pos\BusinessDate::periodStartDate($s->period_start, 'd M').' to '.\App\Support\Pos\BusinessDate::periodEndDate($s->period_end, 'd M Y'),
                             ])->all())
                         ->required()
                         ->default(fn () => $this->statements()->first()?->id),

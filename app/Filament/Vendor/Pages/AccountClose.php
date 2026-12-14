@@ -29,6 +29,7 @@ use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
+use App\Support\Pos\BusinessDate;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Throwable;
@@ -107,7 +108,7 @@ class AccountClose extends Page
     {
         $this->form->fill([
             'store_id' => ActiveStore::currentId() ?? filament()->getTenant()?->defaultStore?->id,
-            'to' => now()->toDateString(),
+            'to' => BusinessDate::today(),
         ]);
     }
 
@@ -134,7 +135,7 @@ class AccountClose extends Page
                             ->disabled(fn (): bool => $this->priorClose() !== null)
                             ->dehydrated()
                             ->helperText(fn (): ?string => ($prior = $this->priorClose())
-                                ? 'Follows on from '.$prior->reference.', which closed '.$prior->period_to->format('d M Y').'.'
+                                ? 'Follows on from '.$prior->reference.', which closed '.BusinessDate::periodEndDate($prior->period_to, 'd M Y').'.'
                                 : 'This branch has never been closed, so the first period starts wherever you say.'),
 
                         DatePicker::make('to')
@@ -295,14 +296,17 @@ class AccountClose extends Page
     {
         $prior = $this->priorClose();
 
+        // Chosen dates are Lagos trading days. Their bounds come from
+        // BusinessDate, so a sale at 00:30 in Lagos belongs to the day it was
+        // rung on, not (as with startOfDay() in UTC) the day before.
         $from = $prior
             ? Carbon::parse($prior->period_to)
-            : (filled($this->filters['from'] ?? null)
-                ? Carbon::parse($this->filters['from'])->startOfDay()
-                : now()->startOfMonth());
+            : Carbon::instance(BusinessDate::boundsFor(filled($this->filters['from'] ?? null)
+                ? (string) $this->filters['from']
+                : BusinessDate::now()->startOfMonth()->toDateString())[0]);
 
         $to = filled($this->filters['to'] ?? null)
-            ? Carbon::parse($this->filters['to'])->endOfDay()
+            ? Carbon::instance(BusinessDate::boundsFor((string) $this->filters['to'])[1])
             : now();
 
         return ['from' => $from, 'to' => $to];
@@ -617,8 +621,8 @@ class AccountClose extends Page
 
         return sprintf(
             'Closing %s to %s. %d units came in on %d %s in this period. %s',
-            $period['from']->format('d M Y'),
-            $period['to']->format('d M Y'),
+            BusinessDate::periodStartDate($period['from'], 'd M Y'),
+            BusinessDate::periodEndDate($period['to'], 'd M Y'),
             $received['units_received'],
             $received['batches'],
             $received['batches'] === 1 ? 'delivery' : 'deliveries',

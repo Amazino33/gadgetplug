@@ -161,6 +161,10 @@ class VendorPermissionsSeeder extends Seeder
             // people who reconcile a branch — but it carries the till's own copy
             // of every line and payment, which is not for every cashier.
             'view_sync_rejections',
+
+            // The monthly store statement: sales, profit, cost of goods, cash
+            // owed by named people, debtors and stock for one branch and month.
+            'view_monthly_statement',
         ];
 
         foreach ($permissions as $permission) {

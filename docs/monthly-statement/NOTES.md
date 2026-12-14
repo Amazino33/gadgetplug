@@ -3,22 +3,35 @@
 Running notes for the phased build (statement, automatic counts, item-out, customer names).
 Each item says which phase owns it and why it was deferred.
 
-## For Phase 2 (statement draft)
+## Phase 2 (statement draft) — done
 
-- **Account Close builds its period in UTC days.** `AccountClose::period()` uses
-  `Carbon::parse($date)->startOfDay()/endOfDay()` in the app timezone (UTC), so a sale at
-  00:30 Lagos lands on the previous day there. The Settlement page is already correct
-  (`ReportPeriod`). Fix in Phase 2 with a test (a sale at 00:30 Lagos lands on the right
-  Lagos day). It is allowlisted in `BusinessDayGuardTest` ("until fix/lagos-day-filters").
-- **Cash repaid outside the till.** `StoreReconciliation::forStore()['cash']` now carries
-  `repaid_outside_till` (per person who recorded it, with `source` = `customer_debts_screen`
-  or `cash_up_correction`) and `repaid_outside_till_total`. It is NOT in expected cash. The
-  statement must show who is holding it.
-- **Unfinished picker part-payments** (money banked against a line that has not completed a
-  unit: `picking_ledger_entries` payment rows with `quantity = 0` not yet followed by a
-  completing payment) must show as a flagged line in the statement.
-- **Refused offline sales** live in `pos_sync_rejections`; "still missing" = `synced_at IS NULL`.
-  This feeds the Data health check.
+- **Account Close uses Lagos days** (`AccountClose::period()` via `BusinessDate::boundsFor`),
+  tested with a sale at 00:30 Lagos. Its two `BusinessDayGuardTest` allowlist entries are gone.
+- **Period dates display as Lagos days** everywhere they are printed (settlement statement
+  and close pages/PDFs, lists): `BusinessDate::periodStartDate()/periodEndDate()`. Settlement
+  statements were already stored with Lagos bounds but printed in UTC, so "1–30 Nov" read
+  "31 Oct – 30 Nov". Old closes were stored with UTC-day bounds; an end at 23:59:59 UTC is
+  read by its UTC date so both old and new rows print the chosen days.
+- **Cash repaid outside the till** is shown per person in the statement's cash summary.
+- **Unfinished picker part-payments** are a red flag line (who took it and how, where known).
+- **Statement and close documents check the branch** (`SettlementStatementController`,
+  `StoreAccountCloseController`), not only vendor + permission.
+- **Debt aging for the statement** is `CustomerDebtService::ageing()` (0–30 / 31–60 / 61–90 /
+  over 90 by default). The existing `aged()` (≤7 / 8–30 / 31–60 / over 60) is untouched because
+  frozen settlement statements carry its buckets.
+- **Permission** `view_monthly_statement`: owners, store_admin and inventory_manager by default.
+- Code: `app/Services/Statements/` (builder, one class per section, `StatementHealthChecks`
+  with one public method per check). Payload is plain arrays (`MonthlyStatementBuilder::VERSION`
+  = 1) so Phase 4 can freeze it whole.
+- Tools: `php artisan statement:draft {store} [--month=YYYY-MM] [--json]` (read-only);
+  local-only demo data `php artisan db:seed --class="Database\Seeders\Demo\ItelHomeNovemberDemoSeeder"`.
+
+## For Phase 4 (finalise, PDF, send)
+
+- The statement view `resources/views/filament/vendor/statements/monthly-draft.blade.php` reads
+  only the payload, so it can render a frozen snapshot unchanged.
+- "PROVISIONAL" rules can read `meta.period_complete`, `summary.health.problems`,
+  `summary.counts.*`, and (Phase 3) unconfirmed backfilled handovers.
 
 ## For Phase 6 (Pickings / item-out)
 
@@ -63,6 +76,7 @@ Each item says which phase owns it and why it was deferred.
 The bar for this build is "no new failures vs baseline". Baseline taken on clean `main`
 (`20d1b17f`) on 2026-12-13: **24 failed, 3 skipped, 3889 passed**
 (`storage/gate/statement-p1-baseline-20261213-1431.txt`). Phase 1 run: same 24, 3916 passed.
+Phase 1b: same 24, 3925 passed. Phase 2 (2026-12-14): same 24, 3946 passed.
 
 1. `Assistant\AssistantTest` > send with all on saves 2 messages with correct role and store_id snapshot
 2. `Auth\AuthenticationTest` > users can authenticate using the login screen

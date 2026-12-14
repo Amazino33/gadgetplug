@@ -1,0 +1,186 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Statements;
+
+use App\Models\AuditSession;
+use App\Models\StockTakeResult;
+use App\Models\Store;
+use App\Services\Cash\StoreReconciliation;
+use App\Services\Reporting\SalesReportService;
+use App\Support\Pos\BusinessDate;
+
+/**
+ * The monthly store statement, as a live draft.
+ *
+ * Built on the settlement (StoreReconciliation::forStore) for profit, cash and
+ * the outstanding buckets, so the statement and the Store Settlement page can
+ * never disagree about the same money; the other sections read the ledgers
+ * they own. Everything is computed here, nothing is stored: freezing a draft
+ * into a snapshot is Phase 4.
+ *
+ * The payload is plain arrays of scalars so it can be frozen as JSON whole.
+ */
+final class MonthlyStatementBuilder
+{
+    public const VERSION = 1;
+
+    public function __construct(
+        private readonly StoreReconciliation $reconciliation,
+        private readonly SalesReportService $sales,
+        private readonly StatementStock $stock,
+        private readonly StatementSalesDays $salesDays,
+        private readonly StatementCashDays $cashDays,
+        private readonly StatementDebtors $debtors,
+        private readonly StatementExpenses $expenses,
+        private readonly StatementRedFlags $redFlags,
+        private readonly StatementHealthChecks $health,
+    ) {}
+
+    /** @return array<string, mixed> */
+    public function build(Store $store, StatementPeriod $period): array
+    {
+        $store->loadMissing('vendor:id,name');
+
+        $settlement = $this->reconciliation->forStore($store, $period->from, $period->to);
+        $salesSummary = $this->sales->summary($store->vendor_id, $period->from, $period->to, $store->id);
+
+        $stock = $this->stock->for($store, $period);
+        $salesDays = $this->salesDays->for($store, $period);
+        $cashDays = $this->cashDays->for($store, $period);
+        $debtors = $this->debtors->for($store, $period);
+        $expenses = $this->expenses->for($store, $period);
+        $redFlags = $this->redFlags->for($store, $period);
+        $health = $this->health->all($store, $period, $stock, $cashDays);
+        $counts = $this->unapprovedCounts($store);
+
+        $cash = $settlement['cash'];
+        $outstanding = $settlement['outstanding'];
+        $grossProfit = (float) $settlement['profit']['profit'];
+
+        return [
+            'version' => self::VERSION,
+            'meta' => [
+                'vendor' => ['id' => $store->vendor_id, 'name' => $store->vendor?->name],
+                'store' => ['id' => $store->id, 'name' => $store->name],
+                'period' => [
+                    'type' => $period->type,
+                    'label' => $period->label(),
+                    'from_date' => $period->fromDate,
+                    'to_date' => $period->toDate,
+                    'from_utc' => $period->from->toDateTimeString(),
+                    'to_utc' => $period->to->toDateTimeString(),
+                    'timezone' => BusinessDate::timezone(),
+                ],
+                'generated_at' => now()->toDateTimeString(),
+                // A period still running will move; the draft says so.
+                'period_complete' => $period->isComplete(),
+            ],
+
+            // ── A. Summary ───────────────────────────────────────────────
+            'summary' => [
+                'sales' => [
+                    'revenue' => round((float) $salesSummary['revenue'], 2),
+                    'shop_revenue' => round((float) $salesSummary['pos_revenue'], 2),
+                    'online_revenue' => round((float) $salesSummary['online_revenue'], 2),
+                    'shop_sales' => $salesDays['totals']['sales'],
+                    'shop_takings' => $salesDays['totals']['total'],
+                    'refunds' => round((float) $salesSummary['refunds'], 2),
+                ],
+                'profit' => [
+                    'revenue' => (float) $settlement['profit']['revenue'],
+                    'cogs' => (float) $settlement['profit']['cogs'],
+                    'gross_profit' => $grossProfit,
+                    'till_expenses' => (float) $cash['till_expenses'],
+                    'net' => round($grossProfit - (float) $cash['till_expenses'], 2),
+                    'other_expenses' => $expenses['other_total'],
+                    // Honest labelling: revenue whose cost is unknown is left
+                    // out of profit; estimated costs make it approximate.
+                    'no_cost_revenue' => round((float) $salesSummary['no_cost_revenue'], 2),
+                    'cost_is_estimated' => (bool) $salesSummary['cost_is_estimated'],
+                ],
+                'cash' => [
+                    'takings' => (float) $cash['takings'],
+                    'till_debt_repayments' => (float) ($cash['till_debt_repayments'] ?? 0),
+                    'till_expenses' => (float) $cash['till_expenses'],
+                    'expected' => (float) $cash['expected'],
+                    'recorded' => (float) $cash['submitted_total'],
+                    'confirmed' => (float) $cash['confirmed'],
+                    'not_submitted' => (float) $outstanding['unsubmitted'],
+                    'pending_confirmation' => (float) $outstanding['pending_confirmation'],
+                    'disputed' => (float) $outstanding['disputed'],
+                    'true_shortage' => (float) $outstanding['true_shortage'],
+                    'overage' => (float) $outstanding['overage'],
+                    // Cash repaid on debts outside a till: not in expected cash,
+                    // but somebody is holding it. One row per person.
+                    'repaid_outside_till_total' => (float) ($cash['repaid_outside_till_total'] ?? 0),
+                    'repaid_outside_till' => $cash['repaid_outside_till'] ?? [],
+                    'brought_forward' => $cashDays['brought_forward'],
+                    'carried_forward' => $cashDays['carried_forward'],
+                    'by_person' => array_values($settlement['cashiers']),
+                ],
+                'debt' => [
+                    'new_credit' => $debtors['movement']['new_credit'],
+                    'repaid' => $debtors['movement']['repaid'],
+                    'written_off_voided_sale' => $debtors['movement']['written_off_voided_sale'],
+                    'written_off_bad_debt' => $debtors['movement']['written_off_bad_debt'],
+                    'outstanding' => $debtors['total_outstanding'],
+                ],
+                'stock' => [
+                    'closing_value' => $stock['totals']['closing_value'],
+                    'value_basis' => $stock['value_basis'],
+                    'closing_units' => $stock['totals']['closing_on_shelf'],
+                    'negative_closing_products' => $stock['totals']['negative_closing'],
+                    'uncosted_products' => $stock['totals']['uncosted_products'],
+                ],
+                'counts' => $counts,
+                'flags' => array_map(fn (array $flag) => [
+                    'count' => $flag['count'],
+                    'total' => $flag['total'] ?? null,
+                ], $redFlags),
+                'health' => [
+                    'problems' => count(array_filter($health, fn ($check) => $check['severity'] === 'problem')),
+                    'warnings' => count(array_filter($health, fn ($check) => $check['severity'] === 'warning')),
+                ],
+            ],
+
+            'stock' => $stock,                 // B
+            'sales_days' => $salesDays,        // C
+            'cash_days' => $cashDays,          // D
+            'debtors' => $debtors,             // E
+            'expenses' => $expenses,           // F
+            'red_flags' => $redFlags,          // G
+            'health' => $health,               // H
+        ];
+    }
+
+    /**
+     * Count differences still waiting for a decision at this branch: Stock Take
+     * results not yet approved or rejected, and old Inventory Count lines left
+     * in discrepancy. Until decided, the shelf and the books disagree.
+     *
+     * @return array{stock_take_pending: int, stock_take_pending_value: float, legacy_discrepancies: int}
+     */
+    private function unapprovedCounts(Store $store): array
+    {
+        $pending = StockTakeResult::query()
+            ->where('store_id', $store->id)
+            ->where('status', StockTakeResult::STATUS_PENDING)
+            ->where('variance_qty', '!=', 0);
+
+        $legacy = AuditSession::query()
+            ->where('vendor_id', $store->vendor_id)
+            ->where('status', 'discrepancy')
+            ->with(['countSession:id,store_id', 'stockTakeTask:id,store_id', 'product:id,store_id'])
+            ->get()
+            ->filter(fn (AuditSession $line) => (int) ($line->stockTakeTask?->store_id ?? $line->countSession?->store_id ?? $line->product?->store_id) === (int) $store->id)
+            ->count();
+
+        return [
+            'stock_take_pending' => (clone $pending)->count(),
+            'stock_take_pending_value' => round(abs((float) (clone $pending)->sum('variance_value')), 2),
+            'legacy_discrepancies' => $legacy,
+        ];
+    }
+}

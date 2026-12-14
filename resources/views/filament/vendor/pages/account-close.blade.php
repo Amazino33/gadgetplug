@@ -38,7 +38,7 @@
         <div class="fi-section mt-6 rounded-xl bg-white p-6 shadow-sm ring-1 ring-gray-950/5 dark:bg-gray-900 dark:ring-white/10">
             <p class="text-sm text-gray-500 dark:text-gray-400">
                 {{ $gap < -0.009 ? 'Overage' : 'Shortage' }} — {{ $store->name }},
-                {{ $period['from']->format('d M Y') }} to {{ $period['to']->format('d M Y') }}
+                {{ \App\Support\Pos\BusinessDate::periodStartDate($period['from'], 'd M Y') }} to {{ \App\Support\Pos\BusinessDate::periodEndDate($period['to'], 'd M Y') }}
             </p>
             <p @class([
                 'mt-1 text-4xl font-bold tracking-tight',
@@ -479,7 +479,7 @@
                             @foreach ($closes as $c)
                                 <tr class="border-t border-gray-100 dark:border-gray-800">
                                     <td class="py-2 font-mono text-xs">{{ $c->reference }}</td>
-                                    <td class="py-2">{{ $c->period_from->format('d M') }} – {{ $c->period_to->format('d M Y') }}</td>
+                                    <td class="py-2">{{ \App\Support\Pos\BusinessDate::periodStartDate($c->period_from, 'd M') }} – {{ \App\Support\Pos\BusinessDate::periodEndDate($c->period_to, 'd M Y') }}</td>
                                     <td class="py-2 text-xs text-gray-500 dark:text-gray-400">
                                         {{ $c->opening_source === \App\Models\StoreAccountClose::OPENING_CARRIED ? 'Carried forward' : 'Chosen' }}
                                     </td>

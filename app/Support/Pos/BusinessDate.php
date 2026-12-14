@@ -114,6 +114,36 @@ final class BusinessDate
             : sprintf('DATE(%s + INTERVAL %d SECOND)', $column, $seconds);
     }
 
+    /**
+     * The first trading day of a stored period, for display.
+     *
+     * A period starting at Lagos midnight is stored as 23:00 UTC the day before,
+     * so printing the stored value's own date shows the wrong day. Periods stored
+     * before Account Close used Lagos days started at 00:00 UTC, which is 01:00 in
+     * Lagos on the same date — the Lagos date is right for both.
+     */
+    public static function periodStartDate(CarbonInterface $from, string $format = 'Y-m-d'): string
+    {
+        return CarbonImmutable::parse($from)->setTimezone(self::timezone())->format($format);
+    }
+
+    /**
+     * The last trading day of a stored period, for display.
+     *
+     * Ends stored as Lagos end-of-day (22:59:59 UTC) read correctly in Lagos.
+     * Older Account Close periods ended at 23:59:59 UTC — 00:59:59 the NEXT day
+     * in Lagos — so a UTC end-of-day is read by its UTC date instead. Either way
+     * the label is the day the person who chose the period meant.
+     */
+    public static function periodEndDate(CarbonInterface $to, string $format = 'Y-m-d'): string
+    {
+        $utc = CarbonImmutable::parse($to)->setTimezone('UTC');
+
+        return $utc->format('H:i:s') === '23:59:59'
+            ? $utc->format($format)
+            : CarbonImmutable::parse($to)->setTimezone(self::timezone())->format($format);
+    }
+
     /** Whether a business date is still the day in progress. */
     public static function isToday(string|CarbonInterface $date): bool
     {

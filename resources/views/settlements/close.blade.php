@@ -45,7 +45,7 @@
     <h1>Store Account Close</h1>
     <p class="sub">
         <strong>{{ $close->store->name }}</strong> ·
-        {{ $close->period_from->format('d M Y') }} to {{ $close->period_to->format('d M Y') }}
+        {{ \App\Support\Pos\BusinessDate::periodStartDate($close->period_from, 'd M Y') }} to {{ \App\Support\Pos\BusinessDate::periodEndDate($close->period_to, 'd M Y') }}
     </p>
     <p class="ref">
         {{ $close->reference }} · closed by {{ $close->closedBy->name }}

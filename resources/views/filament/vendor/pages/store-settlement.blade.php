@@ -447,7 +447,7 @@
                         <li class="flex items-center justify-between py-2">
                             <div>
                                 <span class="font-mono text-xs text-gray-500 dark:text-gray-400">{{ $statement->reference }}</span>
-                                <span class="ml-2">{{ $statement->period_start->format('d M') }} – {{ $statement->period_end->format('d M Y') }}</span>
+                                <span class="ml-2">{{ \App\Support\Pos\BusinessDate::periodStartDate($statement->period_start, 'd M') }} – {{ \App\Support\Pos\BusinessDate::periodEndDate($statement->period_end, 'd M Y') }}</span>
                                 <span class="ml-2 text-xs text-gray-500 dark:text-gray-400">
                                     by {{ $statement->generatedBy->name }}, {{ $statement->generated_at->format('d M, g:ia') }}
                                 </span>
