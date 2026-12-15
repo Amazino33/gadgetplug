@@ -5,9 +5,8 @@
  * opens with its first rows, every vendor's products then arrive in the
  * background (AdminProductCatalogueController) and are kept in IndexedDB, so
  * the next visit shows everything at once. From then on the tiles, filters,
- * search, sorting and paging touch no server. Every five minutes while the
- * tab is in front, on coming back to it, and after a photo or name is saved
- * here, it asks whether anything changed.
+ * search, sorting and paging touch no server. Once a minute, and after a
+ * photo or name is saved here, it asks whether anything changed.
  *
  * The row buttons open the page's own Filament actions (Manage images,
  * Online name & SEO) by product id, so their checks are unchanged.
@@ -18,10 +17,7 @@
 
 const DB_NAME = 'BizacAdminProducts';
 const STORE = 'catalogue';
-// Each check boots the whole app on the server; on shared hosting a check a
-// minute from every open tab helped use up the account's CPU (503s).
-const REFRESH_MS = 5 * 60_000;
-const RECHECK_ON_RETURN_MS = 60_000;
+const REFRESH_MS = 60_000;
 
 const cache = {
     open() {
@@ -185,7 +181,6 @@ function registerAdminProductsList() {
         matchCount: 0,
         loaded: false,
         loading: false,
-        checkedAt: 0,
         failed: false,
         version: null,
         vendors: cfg.initial.vendors ?? {},
@@ -224,10 +219,7 @@ function registerAdminProductsList() {
 
             this.loadCached().then(() => this.refresh());
             this.timer = setInterval(() => this.refresh(), REFRESH_MS);
-            // Back to the tab after a while: catch up then rather than wait.
-            this.onVisible = () => {
-                if (document.visibilityState === 'visible' && Date.now() - this.checkedAt > RECHECK_ON_RETURN_MS) this.refresh();
-            };
+            this.onVisible = () => { if (document.visibilityState === 'visible') this.refresh(); };
             document.addEventListener('visibilitychange', this.onVisible);
 
             for (const key of ['search', 'vendor', 'category', 'status', 'tile', 'focus', 'sort', 'perPage']) {
@@ -254,12 +246,9 @@ function registerAdminProductsList() {
             if (hit?.rows && hit.columns) this.take(hit);
         },
 
-        /** Skipped while the tab is in the background (a forgotten tab used to ask all day). */
-        async refresh(force = false) {
+        async refresh() {
             if (this.loading) return;
-            if (!force && this.loaded && document.visibilityState === 'hidden') return;
             this.loading = true;
-            this.checkedAt = Date.now();
             try {
                 const url = new URL(cfg.catalogueUrl, window.location.origin);
                 if (this.loaded && this.version) url.searchParams.set('v', this.version);
@@ -290,7 +279,7 @@ function registerAdminProductsList() {
 
         async refreshNow() {
             this.loading = false;
-            await this.refresh(true);
+            await this.refresh();
         },
 
         // ── The view ─────────────────────────────────────────────────────

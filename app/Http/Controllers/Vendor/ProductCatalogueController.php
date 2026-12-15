@@ -30,14 +30,12 @@ class ProductCatalogueController extends Controller
         $storeId  = ActiveStore::get($vendor, $user)?->id;
         $withCost = $user->isSuperAdmin() || $vendor->isOwner($user) || $user->hasVendorPermission($vendor->id, 'view_cost_price');
 
-        // ?fresh=1 comes after a change made on the page; otherwise a recent
-        // build may stand for a few minutes (ProductCatalogue::REBUILD_EVERY_SECONDS).
-        $version = $catalogue->servedVersion($vendor, $storeId, $withCost, $request->boolean('fresh'));
+        $version = $catalogue->version($vendor, $storeId);
         if ($request->query('v') === $version) {
             return response()->json(['same' => true, 'v' => $version]);
         }
 
-        return response()->json($catalogue->build($vendor, $storeId, $withCost, $version))
+        return response()->json($catalogue->build($vendor, $storeId, $withCost))
             ->header('Cache-Control', 'private, no-store');
     }
 }

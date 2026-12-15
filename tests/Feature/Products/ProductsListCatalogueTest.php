@@ -139,53 +139,12 @@ test('"has anything changed?" is answered cheaply, and a change gives a new vers
 
     $this->getJson(plUrl($shop) . "?v={$first}")->assertOk()->assertExactJson(['same' => true, 'v' => $first]);
 
-    // Past the rebuild window, a change gives a new version and the new list.
-    $this->travel(ProductCatalogue::REBUILD_EVERY_SECONDS + 1)->seconds();
+    $this->travel(2)->seconds();
     ProductStoreStock::where('product_id', $milk->id)->update(['quantity' => 3, 'updated_at' => now()]);
 
     $after = $this->getJson(plUrl($shop) . "?v={$first}")->assertOk()->json();
     expect($after['v'])->not->toBe($first)
         ->and(plRow($after, $milk->id)['available'])->toBe(3);
-});
-
-test('a change soon after the last build waits a few minutes, so a busy shop is not rebuilt on every sale', function () {
-    $shop = plShop();
-    $milk = plProduct($shop, 'Peak Milk');
-
-    $first = $this->actingAs($shop['owner'])->getJson(plUrl($shop))->json('v');
-
-    // A sale a minute later moves stock: the page is told nothing changed yet.
-    $this->travel(60)->seconds();
-    ProductStoreStock::where('product_id', $milk->id)->update(['quantity' => 3, 'updated_at' => now()]);
-
-    $this->getJson(plUrl($shop) . "?v={$first}")->assertOk()->assertExactJson(['same' => true, 'v' => $first]);
-
-    // A page without a copy gets the standing build, not a rebuild.
-    expect($this->getJson(plUrl($shop))->assertOk()->json('v'))->toBe($first);
-
-    // Once the window has passed, the change comes through.
-    $this->travel(ProductCatalogue::REBUILD_EVERY_SECONDS)->seconds();
-
-    $after = $this->getJson(plUrl($shop) . "?v={$first}")->assertOk()->json();
-    expect($after['v'])->not->toBe($first)
-        ->and(plRow($after, $milk->id)['available'])->toBe(3);
-});
-
-test('after a change made on the page (?fresh=1) the new list comes at once', function () {
-    $shop = plShop();
-    $milk = plProduct($shop, 'Peak Milk');
-
-    $first = $this->actingAs($shop['owner'])->getJson(plUrl($shop))->json('v');
-
-    $this->travel(5)->seconds();
-    ProductStoreStock::where('product_id', $milk->id)->update(['quantity' => 7, 'updated_at' => now()]);
-
-    $after = $this->getJson(plUrl($shop) . "?v={$first}&fresh=1")->assertOk()->json();
-    expect($after['v'])->not->toBe($first)
-        ->and(plRow($after, $milk->id)['available'])->toBe(7);
-
-    // And that new build is what everyone is given from then on.
-    $this->getJson(plUrl($shop) . "?v={$after['v']}")->assertOk()->assertExactJson(['same' => true, 'v' => $after['v']]);
 });
 
 function plPanelAs(array $shop, User $user): void
