@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
+import { describeRefresh, refreshWait, REFRESH_NOTE_MS, TILL_REFRESH_EVENT } from '../lib/tillRefresh';
 import { useKeyboard } from '../hooks/useKeyboard';
 import { useSync } from '../hooks/useSync';
 import { fmt, generateOfflineId } from '../lib/format';
@@ -156,6 +157,15 @@ const TopMenu = ({ setModal, panelUrl, pendingProcurementsCount }) => {
  */
 const PENDING_POLL_MS = 60_000;
 
+/** Two arrows in a circle; turns while the till is refreshing. */
+function RefreshIcon({ spinning = false, className = '' }) {
+    return (
+        <svg className={`${className} ${spinning ? 'animate-spin' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+        </svg>
+    );
+}
+
 export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onLogout }) {
     const vendorSettings = JSON.parse(localStorage.getItem('pos_vendor_settings') ?? '{}');
     const VAT_ENABLED = vendorSettings.vat_enabled ?? true;
@@ -222,7 +232,7 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
 
     const searchRef = useRef(null);
 
-    const { syncNow, catalogueLoading } = useSync(vendorId, user?.id, setStuckSales);
+    const { syncNow, checkCatalogue, catalogueLoading, updateReady } = useSync(vendorId, user?.id, setStuckSales);
 
     // Older than the retention window is not this till's business to hold.
     useEffect(() => {
@@ -332,6 +342,48 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
             document.removeEventListener('visibilitychange', onVisible);
         };
     }, [showCachedPendingSales, loadPendingSales, loadPendingProcurementsCount]);
+
+    // ── Refresh button ──
+    // Products, held sales and procurements now, without reloading the page:
+    // the cart, the sale in progress and the screen all stay as they are.
+    const [refreshing, setRefreshing] = useState(false);
+    const [refreshNote, setRefreshNote] = useState(null);
+    const lastRefreshRef = useRef(0);
+    const noteTimerRef = useRef(null);
+
+    const showRefreshNote = useCallback((text) => {
+        setRefreshNote(text);
+        clearTimeout(noteTimerRef.current);
+        noteTimerRef.current = setTimeout(() => setRefreshNote(null), REFRESH_NOTE_MS);
+    }, []);
+
+    useEffect(() => () => clearTimeout(noteTimerRef.current), []);
+
+    const refreshTill = async () => {
+        if (refreshing) return;
+        if (!navigator.onLine) { showRefreshNote("You're offline — the till updates itself when it's back."); return; }
+        if (catalogueLoading) { showRefreshNote('Products are already updating…'); return; }
+        if (refreshWait(lastRefreshRef.current) > 0) { showRefreshNote('Just checked — try again in a few seconds.'); return; }
+
+        lastRefreshRef.current = Date.now();
+        setRefreshing(true);
+        setRefreshNote(null);
+
+        try {
+            // Sales waiting to go up go first, so the stock that comes back
+            // already counts them.
+            await syncNow().catch(() => {});
+            const [catalogue] = await Promise.all([
+                checkCatalogue(),
+                Promise.resolve(loadPendingSales()).catch(() => {}),
+                Promise.resolve(loadPendingProcurementsCount()).catch(() => {}),
+            ]);
+            window.dispatchEvent(new Event(TILL_REFRESH_EVENT));
+            showRefreshNote(describeRefresh(catalogue));
+        } finally {
+            setRefreshing(false);
+        }
+    };
 
     const suspendCurrentSale = async () => {
         if (cartEmpty) return;
@@ -915,6 +967,15 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
                         </div>
                         <div className="flex items-center gap-2">
                             <button
+                                type="button"
+                                onClick={refreshTill}
+                                disabled={refreshing}
+                                className="w-10 h-10 flex items-center justify-center rounded-xl bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-400 disabled:opacity-60"
+                                aria-label="Refresh products and held sales"
+                            >
+                                <RefreshIcon spinning={refreshing} className="w-5 h-5" />
+                            </button>
+                            <button
                                 onClick={toggleDark}
                                 className="w-10 h-10 flex items-center justify-center rounded-xl bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-400"
                                 aria-label="Toggle dark mode"
@@ -994,6 +1055,17 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
                             </span>
                         )}
                     </button>
+                    <button
+                        type="button"
+                        onClick={refreshTill}
+                        disabled={refreshing}
+                        title="Get the latest prices, products and held sales"
+                        aria-label="Refresh products and held sales"
+                        className="flex items-center gap-1.5 shrink-0 rounded-xl border px-3 py-2.5 text-xs font-semibold bg-gray-50 dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-60 transition-colors"
+                    >
+                        <RefreshIcon spinning={refreshing} className="w-4 h-4" />
+                        Refresh
+                    </button>
                     <span className={`text-xs px-2 py-1 rounded-full font-medium shrink-0 ${isOnline ? 'bg-green-100 text-green-700' : 'bg-orange-100 text-orange-700'}`}>
                         {isOnline ? '●' : '●'}
                     </span>
@@ -1040,6 +1112,28 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
                             <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
                         </svg>
                         Updating products… you can keep selling — search and scan still work.
+                    </div>
+                )}
+
+                {/* What the refresh button just did. */}
+                {refreshNote && (
+                    <div role="status" className="px-4 md:px-6 py-1.5 bg-gray-50 dark:bg-gray-900 border-b border-gray-100 dark:border-gray-800 text-[11px] text-gray-600 dark:text-gray-300 shrink-0">
+                        {refreshNote}
+                    </div>
+                )}
+
+                {/* A newer till is on the server. Never reloaded for the
+                    cashier: they choose the moment, and not mid-sale. */}
+                {updateReady && (
+                    <div role="status" className="flex items-center gap-2 px-4 md:px-6 py-1.5 bg-blue-50 dark:bg-blue-950/40 border-b border-blue-100 dark:border-blue-900 text-[11px] text-blue-700 dark:text-blue-300 shrink-0">
+                        <span>A new version of the till is ready.</span>
+                        {cartEmpty ? (
+                            <button type="button" onClick={() => window.location.reload()} className="ml-auto font-semibold underline">
+                                Reload now
+                            </button>
+                        ) : (
+                            <span className="ml-auto">Reload after this sale.</span>
+                        )}
                     </div>
                 )}
 

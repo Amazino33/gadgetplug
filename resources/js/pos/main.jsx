@@ -7,6 +7,10 @@ import ShiftClosed from './pages/ShiftClosed';
 import { STATUS_OPEN } from './lib/shift';
 import { useLiveShift } from './hooks/useLiveShift';
 import '../../css/pos.css';
+import { setRunningEntry } from './lib/build';
+
+// Which bundle this is, so the till can tell when the server has a newer one.
+setRunningEntry(import.meta.url);
 
 function App() {
     const [user, setUser]       = useState(null);

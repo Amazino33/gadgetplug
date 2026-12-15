@@ -16,6 +16,7 @@ use App\Services\Pos\PosPriceFloor;
 use App\Support\Quantity;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Vite;
 use App\Support\ProductSearch;
 use App\Services\Products\SalesPopularity;
 use App\Services\Products\SearchShortcuts;
@@ -75,6 +76,120 @@ class PosProductController extends Controller
         $products = $products->map(fn ($p) => $this->format($p, $vendor));
 
         return response()->json($products);
+    }
+
+    /**
+     * Seconds re-read before the till's cursor. A sale or edit whose
+     * transaction began before the last check but committed after it carries
+     * an earlier updated_at; sending a product twice is harmless, missing one
+     * is not.
+     */
+    private const CHANGES_OVERLAP_SECONDS = 60;
+
+    /** Past this many changed products, the till is told to reload in full. */
+    private const CHANGES_MAX = 1000;
+
+    /** A cursor older than this is not worth catching up from. */
+    private const CHANGES_MAX_AGE_SECONDS = 86400;
+
+    /**
+     * What has changed in this till's catalogue since it last asked.
+     *
+     * The till used to download its whole catalogue every ten minutes —
+     * thousands of products per till, changed or not — and on shared hosting
+     * that was a real share of the load. Now it downloads the whole thing once
+     * (sign-in, page load) and afterwards only asks this, on a timer or when
+     * the cashier presses refresh: the products touched since its cursor, the
+     * ones it should drop, and how many it ought to be holding in all. A
+     * product deleted outright leaves nothing behind to report, so a count
+     * that disagrees is the till's cue to reload in full.
+     *
+     * Without `since` it answers only the cursor, total and build, which is
+     * what the till takes before a full download.
+     *
+     * `build` is the till bundle the server is now serving, so a till still
+     * running an older one can say a new version is ready.
+     */
+    public function changes(Request $request): JsonResponse
+    {
+        $request->validate([
+            'vendor_id' => 'required|integer',
+            'since' => 'nullable|integer|min:0',
+        ]);
+
+        // Taken before anything is read: a write landing during this request
+        // falls inside the next window rather than between two.
+        $cursor = now()->timestamp;
+        $answer = ['cursor' => $cursor, 'build' => $this->tillBuild()];
+
+        if (! $request->filled('since')) {
+            return response()->json($answer + ['total' => $this->branchCatalogue($request)->count()]);
+        }
+
+        $since = (int) $request->input('since');
+
+        if ($cursor - $since > self::CHANGES_MAX_AGE_SECONDS) {
+            return response()->json($answer + ['full' => true]);
+        }
+
+        $vendorId = (int) $request->vendor_id;
+        $storeId = TillStore::resolve($request->user(), $vendorId);
+        // now()->setTimestamp keeps the app's timezone, which is how
+        // updated_at is written; Carbon 3's createFromTimestamp would be UTC.
+        $from = now()->setTimestamp($since - self::CHANGES_OVERLAP_SECONDS);
+
+        // Not narrowed to this branch: a product moved away from it has to
+        // be reported so the till drops it.
+        $ids = Product::where('vendor_id', $vendorId)->where('updated_at', '>=', $from)->pluck('id')
+            ->merge(ProductStoreStock::where('store_id', $storeId)->where('updated_at', '>=', $from)->pluck('product_id'))
+            ->merge(ProductUnit::join('products', 'products.id', '=', 'product_units.product_id')
+                ->where('products.vendor_id', $vendorId)
+                ->where('product_units.updated_at', '>=', $from)
+                ->pluck('product_units.product_id'))
+            ->merge(ProductBarcode::where('vendor_id', $vendorId)->where('updated_at', '>=', $from)->pluck('product_id'))
+            ->filter()
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values();
+
+        if ($ids->count() > self::CHANGES_MAX) {
+            return response()->json($answer + ['full' => true]);
+        }
+
+        $changed = collect();
+
+        if ($ids->isNotEmpty()) {
+            $vendor = Vendor::findOrFail($vendorId);
+            $this->soldHere = $this->popularity->forStore($vendorId, $storeId);
+
+            $products = $this->branchCatalogue($request)
+                ->with(['media', 'units', 'barcodes'])
+                ->whereIn('products.id', $ids->all())
+                ->get();
+
+            $this->learned = $this->shortcuts->learnedFor($products->modelKeys());
+            $changed = $products->map(fn ($p) => $this->format($p, $vendor))->values();
+        }
+
+        // Touched but no longer sellable here: sold out, unpublished, hidden
+        // from the till or moved to another branch.
+        $removed = $ids->diff($changed->pluck('id'))->values();
+
+        return response()->json($answer + [
+            'changed' => $changed,
+            'removed' => $removed,
+            'total' => $this->branchCatalogue($request)->count(),
+        ]);
+    }
+
+    /** The till bundle's file name as the server now serves it; null if unknown. */
+    private function tillBuild(): ?string
+    {
+        try {
+            return basename((string) parse_url(Vite::asset('resources/js/pos/main.jsx'), PHP_URL_PATH)) ?: null;
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     /**

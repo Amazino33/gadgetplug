@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { db } from '../lib/db';
 import api from '../lib/api';
-import { fetchCatalogue } from '../lib/catalogue';
-import { replaceSearchIndex } from '../lib/searchIndex';
+import { fetchCatalogue, fetchCatalogueChanges, planCatalogueChanges } from '../lib/catalogue';
+import { replaceSearchIndex, upsertSearchIndex, removeFromSearchIndex } from '../lib/searchIndex';
+import { isNewerBuild } from '../lib/build';
+
+/** How often the till asks for catalogue changes on its own. */
+export const CATALOGUE_CHECK_MS = 10 * 60_000;
 import { syncHeldSales } from '../lib/heldSales';
 import { markSaleSynced } from '../lib/salesHistory';
 import { salesToSync } from '../lib/syncQueue';
@@ -32,6 +36,11 @@ export function useSync(vendorId, cashierId, onStuckSalesChange) {
     // thousand products take a moment and a timer tick can land mid-way.
     const [catalogueLoading, setCatalogueLoading] = useState(false);
     const catalogueBusyRef = useRef(false);
+    // The server's time of the last catalogue check; changes are asked for
+    // from here. Null until a full download has succeeded.
+    const cursorRef = useRef(null);
+    // A newer till bundle is on the server; the cashier reloads when free.
+    const [updateReady, setUpdateReady] = useState(false);
 
     const reportStuck = async () => {
         if (!onStuckSalesChange) return;
@@ -301,6 +310,13 @@ export function useSync(vendorId, cashierId, onStuckSalesChange) {
         setCatalogueLoading(true);
 
         try {
+            // The cursor is taken BEFORE the download, so anything changed
+            // while it runs is picked up by the next check rather than lost.
+            // A server without the changes endpoint leaves it null, and the
+            // till carries on downloading in full as it always did.
+            let head = null;
+            try { head = await fetchCatalogueChanges(vendorId); } catch { /* older server */ }
+
             // Paged: one request for thousands of products ran the server out
             // of memory, and this refresh then silently kept the old copy.
             const data = await fetchCatalogue(vendorId);
@@ -314,6 +330,9 @@ export function useSync(vendorId, cashierId, onStuckSalesChange) {
 
             // The search index follows the catalogue it was built from.
             replaceSearchIndex(data);
+
+            cursorRef.current = head?.cursor ?? null;
+            noteBuild(head?.build);
         } catch {
             // Offline or refused — the catalogue already on the device stays
             // exactly as it is, which is what keeps the till sellable.
@@ -323,18 +342,87 @@ export function useSync(vendorId, cashierId, onStuckSalesChange) {
         }
     };
 
+    /**
+     * Brings the device's catalogue up to date with only what changed.
+     *
+     * The timer and the refresh button both land here. With no cursor yet
+     * (the first download failed, or the server is older) it falls back to a
+     * full download. Resolves to what it did, for the button to say:
+     * { changed, removed } counts, { full: true }, or null when it could not
+     * check (offline, busy, refused).
+     */
+    const checkCatalogue = async () => {
+        if (!navigator.onLine || !vendorId || catalogueBusyRef.current) return null;
+
+        if (cursorRef.current === null) {
+            await refreshCatalogue();
+            return cursorRef.current === null ? null : { full: true };
+        }
+
+        catalogueBusyRef.current = true;
+        let reloadInFull = false;
+        let result = null;
+
+        try {
+            const answer = await fetchCatalogueChanges(vendorId, cursorRef.current);
+            noteBuild(answer.build);
+
+            if (answer.full) {
+                reloadInFull = true;
+            } else {
+                const { changed, removed } = planCatalogueChanges(answer);
+
+                if (changed.length || removed.length) {
+                    await db.transaction('rw', db.products, async () => {
+                        if (removed.length) await db.products.bulkDelete(removed);
+                        if (changed.length) await db.products.bulkPut(changed);
+                    });
+                    if (removed.length) removeFromSearchIndex(removed);
+                    if (changed.length) upsertSearchIndex(changed);
+                }
+
+                cursorRef.current = answer.cursor;
+                result = { changed: changed.length, removed: removed.length };
+
+                // A product deleted outright is never reported as removed;
+                // holding a different number of products than the server says
+                // is how the till notices, and a full download settles it.
+                if (typeof answer.total === 'number' && await db.products.count() !== answer.total) {
+                    reloadInFull = true;
+                }
+            }
+        } catch {
+            // Offline or refused: what the device holds stays, and the cursor
+            // too, so the next check asks for everything since then.
+        } finally {
+            catalogueBusyRef.current = false;
+        }
+
+        if (reloadInFull) {
+            await refreshCatalogue();
+            return cursorRef.current === null ? null : { full: true };
+        }
+
+        return result;
+    };
+
+    /** The server is serving a different till bundle from the one running here. */
+    const noteBuild = (serverBuild) => {
+        if (isNewerBuild(serverBuild)) setUpdateReady(true);
+    };
+
     useEffect(() => {
         sync();
         refreshCatalogue();
 
         timerRef.current = setInterval(sync, 30_000);
-        // Far less often than the sale queue: this is a whole catalogue, and
-        // the search box already asks the server directly on every search, so
-        // this is about the till being usable offline with something current
-        // rather than about finding a product right now.
-        catalogueTimerRef.current = setInterval(refreshCatalogue, 10 * 60_000);
+        // Far less often than the sale queue, and only what changed: the
+        // whole catalogue is downloaded once, above. The search box already
+        // asks the server on every search, and the refresh button runs this
+        // on demand, so the timer is about the offline copy staying current.
+        catalogueTimerRef.current = setInterval(checkCatalogue, CATALOGUE_CHECK_MS);
 
-        const onOnline = () => { sync(); refreshCatalogue(); };
+        const onOnline = () => { sync(); checkCatalogue(); };
         window.addEventListener('online', onOnline);
 
         return () => {
@@ -344,5 +432,5 @@ export function useSync(vendorId, cashierId, onStuckSalesChange) {
         };
     }, [vendorId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    return { syncNow: sync, refreshCatalogue, catalogueLoading };
+    return { syncNow: sync, refreshCatalogue, checkCatalogue, catalogueLoading, updateReady };
 }

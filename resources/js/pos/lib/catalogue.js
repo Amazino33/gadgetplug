@@ -46,3 +46,38 @@ export async function fetchCatalogue(vendorId) {
         afterId = lastId;
     }
 }
+
+/**
+ * The till catalogue's changes since `since` (a server cursor), or — with no
+ * `since` — just the cursor, the total and the build, to take before a full
+ * download.
+ *
+ * Answers { cursor, build, total, changed: [...], removed: [ids] }, or
+ * { cursor, build, full: true } when catching up is not worth it and the
+ * caller should download everything again.
+ */
+export async function fetchCatalogueChanges(vendorId, since = null) {
+    const { data } = await api.get('/products/changes', {
+        params: since === null ? { vendor_id: vendorId } : { vendor_id: vendorId, since },
+    });
+
+    if (!data || typeof data.cursor !== 'number') throw new Error('The changes answer had no cursor.');
+
+    return data;
+}
+
+/**
+ * Applies a changes answer to the device's catalogue rows.
+ *
+ * Pure, so the rules are testable without IndexedDB: changed rows replace
+ * their old copies (or arrive) and removed ids go.
+ */
+export function planCatalogueChanges(answer) {
+    const changed = Array.isArray(answer?.changed) ? answer.changed : [];
+    const changedIds = new Set(changed.map((p) => p.id));
+    // A product both changed and removed is a contradiction only a bug could
+    // produce; keeping it is the safer reading (the sale path re-checks stock).
+    const removed = (Array.isArray(answer?.removed) ? answer.removed : []).filter((id) => !changedIds.has(id));
+
+    return { changed, removed };
+}
