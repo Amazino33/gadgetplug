@@ -147,15 +147,6 @@ const TopMenu = ({ setModal, panelUrl, pendingProcurementsCount }) => {
     );
 };
 
-/**
- * How often an open till re-reads the held sales and the procurement badge.
- * Every check boots the whole app on the server; every 20 seconds from every
- * till, all day, helped use up the shared hosting account (503s). A minute is
- * plenty for lists the cashier opens by hand, and each is re-read on any
- * change made here anyway.
- */
-const PENDING_POLL_MS = 60_000;
-
 export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onLogout }) {
     const vendorSettings = JSON.parse(localStorage.getItem('pos_vendor_settings') ?? '{}');
     const VAT_ENABLED = vendorSettings.vat_enabled ?? true;
@@ -322,15 +313,11 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
         showCachedPendingSales();
         loadPendingSales();
         loadPendingProcurementsCount();
-        const refresh = () => { loadPendingSales(); loadPendingProcurementsCount(); };
-        // Skipped while the till is off screen; caught up the moment it is back.
-        const interval = setInterval(() => { if (document.visibilityState !== 'hidden') refresh(); }, PENDING_POLL_MS);
-        const onVisible = () => { if (document.visibilityState === 'visible') refresh(); };
-        document.addEventListener('visibilitychange', onVisible);
-        return () => {
-            clearInterval(interval);
-            document.removeEventListener('visibilitychange', onVisible);
-        };
+        const interval = setInterval(() => {
+            loadPendingSales();
+            loadPendingProcurementsCount();
+        }, 20000);
+        return () => clearInterval(interval);
     }, [showCachedPendingSales, loadPendingSales, loadPendingProcurementsCount]);
 
     const suspendCurrentSale = async () => {
