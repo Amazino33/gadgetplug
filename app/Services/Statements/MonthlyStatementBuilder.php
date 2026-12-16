@@ -25,7 +25,7 @@ use App\Support\Pos\BusinessDate;
  */
 final class MonthlyStatementBuilder
 {
-    /** 2: book_lines and provisional added (Phase 4). */
+    /** 2: book_lines, final_balance and provisional added (Phase 4). */
     public const VERSION = 2;
 
     public function __construct(
@@ -39,6 +39,7 @@ final class MonthlyStatementBuilder
         private readonly StatementRedFlags $redFlags,
         private readonly StatementHealthChecks $health,
         private readonly StatementBookLines $bookLines,
+        private readonly StatementGoodsBalance $goods,
     ) {}
 
     /** @return array<string, mixed> */
@@ -154,6 +155,16 @@ final class MonthlyStatementBuilder
                 ],
             ],
 
+            // The top of page 1: goods and money, what is left to explain.
+            'final_balance' => $this->finalBalance(
+                $this->goods->for($store, $period),
+                $cash,
+                $outstanding,
+                $grossProfit,
+                (float) $cash['till_expenses'] + (float) $expenses['other_total'],
+                (float) $debtors['total_outstanding'],
+            ),
+
             'stock' => $stock,                 // B
             'sales_days' => $salesDays,        // C
             'cash_days' => $cashDays,          // D
@@ -169,6 +180,53 @@ final class MonthlyStatementBuilder
         $statement['provisional'] = StatementProvisional::assess($statement);
 
         return $statement;
+    }
+
+    /**
+     * Goods and money side by side.
+     *
+     *   cash short       = expected cash (after till expenses) − confirmed handed over
+     *   total to explain = cash short + missing goods
+     *   profit after missing goods = gross profit − expenses − missing goods
+     *
+     * Customer debt is shown apart: owed, not missing. While missing goods are
+     * unknown (nothing counted), the totals that need them are unknown too.
+     *
+     * @param  array<string, mixed>  $goods  StatementGoodsBalance::for()
+     * @param  array<string, mixed>  $cash  the settlement's cash figures
+     * @param  array<string, mixed>  $outstanding  the settlement's outstanding buckets
+     * @return array<string, mixed>
+     */
+    private function finalBalance(array $goods, array $cash, array $outstanding, float $grossProfit, float $expenses, float $owed): array
+    {
+        $expected = (float) $cash['expected'];
+        $confirmed = (float) $cash['confirmed'];
+        $short = round($expected - $confirmed, 2);
+        $missing = $goods['missing'];
+
+        return [
+            'goods' => $goods,
+            'money' => [
+                'expected' => $expected,
+                'confirmed' => $confirmed,
+                // Positive: short. Negative: more confirmed than expected.
+                'short' => $short,
+                // How the shortage splits: never handed over or disputed (the
+                // settlement's unexplained shortage), and recorded as handed
+                // over but not confirmed yet.
+                'unexplained' => (float) $outstanding['true_shortage'],
+                'not_yet_confirmed' => round(max(0, $short - (float) $outstanding['true_shortage']), 2),
+            ],
+            'total_to_explain' => $missing === null ? null : round($short + $missing, 2),
+            'profit' => [
+                'gross_profit' => round($grossProfit, 2),
+                'expenses' => round($expenses, 2),
+                'missing_goods' => $missing,
+                'after_missing' => $missing === null ? null : round($grossProfit - $expenses - $missing, 2),
+                'before_missing' => round($grossProfit - $expenses, 2),
+            ],
+            'owed_by_customers' => round($owed, 2),
+        ];
     }
 
     /**

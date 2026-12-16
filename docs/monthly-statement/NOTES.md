@@ -69,12 +69,72 @@ Each item says which phase owns it and why it was deferred.
   statement does not change it (frozen) and will not appear in a later close either. The
   live monthly statement and Store Settlement page do show it.
 
-## For Phase 4 (finalise, PDF, send)
+## Phase 4 (finalise, PDF, send) — done
 
-- The statement view `resources/views/filament/vendor/statements/monthly-draft.blade.php` reads
-  only the payload, so it can render a frozen snapshot unchanged.
-- "PROVISIONAL" rules can read `meta.period_complete`, `summary.health.problems`,
-  `summary.counts.*`, and `summary.cash.book.fully_confirmed` (Phase 3).
+- **Final balance** (`final_balance` in the payload; top of PDF page 1 and of the screen):
+  - Goods at cost (`StatementGoodsBalance`): responsible for = opening (shelf + with pickers)
+    + received (deliveries, transfers in, customer returns, added by hand); accounted for =
+    sold (till + pickers) + sent to other branches + written off + with pickers at the end +
+    on the shelf at the end; missing = the difference. Every figure is units × each product's
+    cost price today, so the sum holds exactly. "Sold" therefore differs from the cost of
+    sales in profit (gross of returns, today's cost) — labelled.
+  - On the shelf is the stock after approved counts, so the difference equals what the
+    approved counts found (`found_by_counts`); `records_gap` is any part that is not from a
+    count (picking and stock records disagreeing) and is printed when non-zero.
+  - Approved counts only: a settled count line (`verified` / `resolved_by_override`, dated
+    by `updated_at` = when the stock was corrected) or a count correction in the ledger
+    (`count_adjustment`, `audit_correction`). A count still waiting for a decision is no count.
+  - Coverage: `counted` / `partial` (products holding stock that nobody counted are listed
+    apart, "missing among them unknown") / `not_counted` ("Not counted yet: missing goods
+    unknown", never 0; totals that need it are unknown too) / `no_stock`.
+    `partial` and `not_counted` add the PROVISIONAL reason `goods_not_counted`.
+  - No approved count in the period but one after it: the goods window runs to the end of
+    the first count day after the period, and says so.
+  - Products below zero count as negative on the shelf here (the stock section counts them
+    as nothing); the amount is printed.
+  - Money: expected cash (after till expenses) − confirmed = cash short; split into the
+    settlement's unexplained shortage and "recorded, not confirmed yet".
+    Total to explain = cash short + missing goods. Profit after missing goods = gross profit −
+    (till + other expenses) − missing goods. Owed by customers is shown apart.
+- **PROVISIONAL** (`StatementProvisional`, read from the payload): book lines not confirmed;
+  data-health problems/warnings (info lines do not count; "stock with no movement record"
+  stays a warning); count differences waiting for a decision; tills with unsynced sales;
+  goods not counted. Finalising is allowed while provisional; the copy keeps the reasons.
+- **Frozen copies**: `monthly_statements` (`FinalisedStatement`) holds `payload_json` exactly as
+  frozen, `fingerprint` = sha256 of that text, `finalised_role` (owner | platform_admin),
+  version. Finalising again adds version n+1 and stamps the older one replaced; nothing else
+  on a row may change (model guard), rows are never deleted. Reference
+  `MS-<store>-<YYYY-MM>-v<n>`. A period that has not ended cannot be finalised.
+- **Who**: finalise, send and revoke — the vendor owner and the platform super admin
+  (`StatementAccess`), from the vendor Monthly Statement page or the admin Monthly Statements
+  page (`HandlesStatementCopies`). Managers with `view_monthly_statement` view and download
+  only. Confirming cash-book lines stays owner-only (`ResolveCashSubmissionAction::review`);
+  the owner may add an optional note when confirming (`cash_submissions.confirm_note`), which
+  is shown with the line and frozen with it.
+- **Sending**: `StatementSender` interface (channel, normaliseRecipient, send);
+  `WhatsAppStatementSender` writes a `delivery_messages` row (`recipient_type = statement`,
+  `template_key = monthly_statement_link`, body built in code — no template sync needed)
+  and sends it at once through `MessagingService` (driver, pause, test redirect apply). Text:
+  branch, period and link only — no figures. Any number; the page shows a confirm step with
+  the number as it will be used. Email = another `StatementSender`.
+- **Links**: `monthly_statement_links` (`StatementLink`) — one row per send (who, to whom,
+  channel, result, message id), never deleted. `/statement/{store}/{token}` and `/pdf`:
+  signed, expire with the link (14 days), the link must belong to that branch and to a
+  statement of it, revocable (`revoked_at`), opens counted. A link to a replaced version still
+  opens it, with "A newer version of this statement exists." on the page and the PDF. An
+  expired or altered address shows a "link closed" page (403), not the login page.
+
+## For Phase 5 (Stock Take for Zeelink)
+
+- **One-click count from Data health.** On the "products hold stock with no movement record"
+  health item, add "Create a count for these products": one count of exactly those products
+  clears the warning (and the statement's PROVISIONAL reason for it).
+- Approved counts feed the Final balance's missing goods, so a count covering every product
+  holding stock is what takes `goods_not_counted` off a statement.
+- **Flag**: data-repair commands (`FixMisdirectedAuditCorrectionsCommand`,
+  `RestoreOverwrittenProductsCommand`) also write `audit_correction` rows. A repair run inside
+  a month would show in that month's goods as found by a count. Rare; consider a separate
+  transaction type for repairs.
 
 ## For Phase 6 (Pickings / item-out)
 

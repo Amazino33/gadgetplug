@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages;
 
+use App\Filament\Concerns\HandlesStatementCopies;
 use App\Filament\Vendor\Pages\MonthlyStatement;
 use App\Models\Store;
 use App\Models\Vendor;
@@ -23,11 +24,15 @@ use UnitEnum;
 
 /**
  * The monthly store statement for any business and branch, for platform staff
- * reviewing a statement before it goes to the vendor (sending is Phase 4).
- * Super admins only.
+ * reviewing a statement before it goes to the vendor. Super admins only.
+ *
+ * Phase 4: GadgetPlug finalises the statement and sends it to the vendor from
+ * here (HandlesStatementCopies); the copy records it was finalised by
+ * GadgetPlug admin.
  */
 class MonthlyStatements extends Page
 {
+    use HandlesStatementCopies;
     use InteractsWithForms;
 
     protected static string|null|BackedEnum $navigationIcon = 'heroicon-o-document-chart-bar';
@@ -41,6 +46,11 @@ class MonthlyStatements extends Page
     protected string $view = 'filament.admin.pages.monthly-statements';
 
     public ?array $filters = [];
+
+    /** Built once per request: the view, the PDF and the Finalise modal all read it. */
+    private ?array $built = null;
+
+    private ?string $builtKey = null;
 
     public static function canAccess(): bool
     {
@@ -131,6 +141,22 @@ class MonthlyStatements extends Page
         $store = $this->store();
         $period = $this->period();
 
-        return $store && $period ? app(MonthlyStatementBuilder::class)->build($store, $period) : null;
+        if (! $store || ! $period) {
+            return null;
+        }
+
+        $key = $store->id.'|'.$period->fromDate.'|'.$period->toDate;
+
+        if ($this->builtKey !== $key) {
+            $this->built = app(MonthlyStatementBuilder::class)->build($store, $period);
+            $this->builtKey = $key;
+        }
+
+        return $this->built;
+    }
+
+    protected function mayReach(int $vendorId, int $storeId): bool
+    {
+        return auth()->user()?->isSuperAdmin() ?? false;
     }
 }

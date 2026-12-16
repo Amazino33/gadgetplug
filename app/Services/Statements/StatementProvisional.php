@@ -13,7 +13,9 @@ namespace App\Services\Statements;
  *   - data-health items not resolved (anything flagged a problem or a
  *     warning; "info" lines are context, not something to resolve);
  *   - count differences still waiting for a decision;
- *   - tills that last reported sales still waiting to sync.
+ *   - tills that last reported sales still waiting to sync;
+ *   - goods not counted: missing goods unknown, for every product (no
+ *     approved count) or for the products nobody counted.
  *
  * Read from the payload, not the database, so a frozen copy carries the
  * reasons that stood when it was finalised. Finalising is still allowed while
@@ -95,6 +97,21 @@ final class StatementProvisional
 
         if ($tills && $tills['count'] > 0) {
             $reasons[] = ['key' => 'tills_unsynced', 'label' => $tills['label']];
+        }
+
+        $goods = $statement['final_balance']['goods'] ?? null;
+
+        if ($goods && $goods['coverage'] === 'not_counted') {
+            $reasons[] = [
+                'key' => 'goods_not_counted',
+                'label' => 'Not counted yet: no approved count at this branch in the period or since, so missing goods are unknown.',
+            ];
+        } elseif ($goods && $goods['coverage'] === 'partial') {
+            $reasons[] = [
+                'key' => 'goods_not_counted',
+                'label' => "{$goods['not_counted']['products']} product(s) holding stock were not counted "
+                    ."({$money((float) $goods['not_counted']['value'])} at cost on the books): their missing goods are unknown.",
+            ];
         }
 
         return ['is' => $reasons !== [], 'reasons' => $reasons];

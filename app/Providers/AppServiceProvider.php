@@ -39,6 +39,9 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(\App\Services\Assistant\ChatModel::class, fn ($app) => $app->make(\App\Services\Assistant\AiClient::class));
         // A fresh one per request (and per test): see RequestMemo.
         $this->app->scoped(\App\Support\RequestMemo::class);
+        // How a finalised monthly statement is sent. WhatsApp today; email can
+        // be another StatementSender later.
+        $this->app->bind(\App\Services\Statements\Sending\StatementSender::class, \App\Services\Statements\Sending\WhatsAppStatementSender::class);
     }
 
     /**

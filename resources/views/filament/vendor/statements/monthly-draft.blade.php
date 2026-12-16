@@ -35,6 +35,109 @@
             <p class="mt-2 text-sm text-warning-600 dark:text-warning-400">This period has not ended yet. Every figure will still move.</p>
         @endunless
         <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">A live draft, worked out from the records as they stand now. Nothing here is saved.</p>
+        @if (! empty($s['provisional']['is']))
+            <div class="mt-3 rounded-lg bg-danger-50 p-3 text-sm text-danger-800 ring-1 ring-danger-600/20 dark:bg-danger-400/10 dark:text-danger-300">
+                <p class="font-semibold">Provisional — these figures may still change, because:</p>
+                <ul class="mt-1 list-disc ps-5">
+                    @foreach ($s['provisional']['reasons'] as $reason)
+                        <li>{{ $reason['label'] }}</li>
+                    @endforeach
+                </ul>
+            </div>
+        @endif
+    </div>
+
+    {{-- Final balance: goods and money, what is left to explain --}}
+    @php
+        $fb = $s['final_balance'];
+        $goods = $fb['goods'];
+        $missingKnown = $goods['missing'] !== null;
+        $row = 'flex justify-between gap-4';
+        $sumRow = 'flex justify-between gap-4 border-t border-gray-200 pt-1 font-semibold dark:border-gray-700';
+        $resultRow = 'flex justify-between gap-4 border-t-2 border-gray-900 pt-1 text-base font-bold dark:border-white';
+        $dateFmt = fn (?string $d) => $d ? \Carbon\CarbonImmutable::parse($d)->format('j M Y') : '—';
+    @endphp
+    <div class="{{ $card }} ring-2 ring-gray-900/80 dark:ring-white/40">
+        <h3 class="text-base font-bold text-gray-900 dark:text-white">Final balance</h3>
+        <div class="mt-3 grid gap-6 lg:grid-cols-2">
+            <div>
+                <p class="text-xs font-semibold uppercase text-gray-500">
+                    Goods, at cost
+                    @if ($goods['window']['extended']) — {{ $dateFmt($goods['window']['from_date']) }} to {{ $dateFmt($goods['window']['to_date']) }} @endif
+                </p>
+                <dl class="mt-1 space-y-1 text-sm text-gray-700 dark:text-gray-300">
+                    <div class="{{ $row }}"><dt>Opening stock (shelf + with pickers)</dt><dd class="font-mono">{{ $money($goods['responsible']['opening_shelf'] + $goods['responsible']['opening_with_pickers']) }}</dd></div>
+                    <div class="{{ $row }}"><dt>Received (deliveries, transfers in, returns{{ $goods['responsible']['added_by_hand'] != 0 ? ', added by hand' : '' }})</dt><dd class="font-mono">{{ $money($goods['responsible']['received'] + $goods['responsible']['transfers_in'] + $goods['responsible']['customer_returns'] + $goods['responsible']['added_by_hand']) }}</dd></div>
+                    <div class="{{ $sumRow }}"><dt>Responsible for</dt><dd class="font-mono">{{ $money($goods['responsible']['total']) }}</dd></div>
+                    <div class="{{ $row }}"><dt>Sold (till + pickers)</dt><dd class="font-mono">{{ $money($goods['accounted']['sold_till'] + $goods['accounted']['sold_by_pickers']) }}</dd></div>
+                    @if ($goods['accounted']['transfers_out'] != 0)
+                        <div class="{{ $row }}"><dt>Sent to other branches</dt><dd class="font-mono">{{ $money($goods['accounted']['transfers_out']) }}</dd></div>
+                    @endif
+                    @if ($goods['accounted']['written_off'] != 0)
+                        <div class="{{ $row }}"><dt>Written off</dt><dd class="font-mono">{{ $money($goods['accounted']['written_off']) }}</dd></div>
+                    @endif
+                    <div class="{{ $row }}"><dt>Outside with pickers at the end</dt><dd class="font-mono">{{ $money($goods['accounted']['with_pickers_end']) }}</dd></div>
+                    <div class="{{ $row }}"><dt>On the shelf at the end (approved counts)</dt><dd class="font-mono">{{ $money($goods['accounted']['on_shelf_end']) }}</dd></div>
+                    <div class="{{ $sumRow }}"><dt>Accounted for</dt><dd class="font-mono">{{ $money($goods['accounted']['total']) }}</dd></div>
+                    @if (! $missingKnown)
+                        <div class="{{ $resultRow }} text-danger-600 dark:text-danger-400"><dt>Not counted yet: missing goods unknown</dt></div>
+                    @elseif ($goods['missing'] < -0.009)
+                        <div class="{{ $resultRow }}"><dt>Extra goods found</dt><dd class="font-mono">{{ $money(-$goods['missing']) }}</dd></div>
+                    @else
+                        <div class="{{ $resultRow }}"><dt>Missing goods</dt><dd class="font-mono {{ $goods['missing'] > 0.009 ? 'text-danger-600 dark:text-danger-400' : '' }}">{{ $money($goods['missing']) }}</dd></div>
+                    @endif
+                </dl>
+                <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+                    @if ($goods['coverage'] === 'counted')
+                        Approved counts covered all {{ $goods['counts']['products_holding_stock'] }} product(s) holding stock.
+                    @elseif ($goods['coverage'] === 'partial')
+                        Only the {{ $goods['counts']['products_counted'] }} product(s) counted. {{ $goods['not_counted']['products'] }} holding stock were not counted ({{ $money($goods['not_counted']['value']) }} on the books): missing among them unknown.
+                    @elseif ($goods['coverage'] === 'not_counted')
+                        No approved count at this branch in the period or since. Only approved counts are used.
+                    @else
+                        Nothing held at the end, so nothing to count.
+                    @endif
+                    @if ($goods['window']['extended'])
+                        No approved count in {{ $meta['period']['label'] }}; the first after it was on {{ $dateFmt($goods['window']['to_date']) }}, so the goods run to that day.
+                    @endif
+                    @if (abs($goods['records_gap']) > 0.009)
+                        {{ $money($goods['records_gap']) }} of this is not from a count: picking and stock records that do not match.
+                    @endif
+                    @if ($goods['uncosted_products'] > 0)
+                        {{ $goods['uncosted_products'] }} product(s) with no cost price left out.
+                    @endif
+                    @if ($goods['below_zero_on_shelf'] < -0.009)
+                        On the shelf includes {{ $money($goods['below_zero_on_shelf']) }} for products below zero (more sold than recorded coming in).
+                    @endif
+                </p>
+            </div>
+            <div>
+                <p class="text-xs font-semibold uppercase text-gray-500">Money</p>
+                <dl class="mt-1 space-y-1 text-sm text-gray-700 dark:text-gray-300">
+                    <div class="{{ $row }}"><dt>Expected cash (after till expenses)</dt><dd class="font-mono">{{ $money($fb['money']['expected']) }}</dd></div>
+                    <div class="{{ $row }}"><dt>Confirmed handed over</dt><dd class="font-mono">({{ $money($fb['money']['confirmed']) }})</dd></div>
+                    <div class="{{ $resultRow }}"><dt>{{ $fb['money']['short'] < -0.009 ? 'Cash over' : 'Cash short' }}</dt><dd class="font-mono {{ $fb['money']['short'] > 0.009 ? 'text-danger-600 dark:text-danger-400' : '' }}">{{ $money(abs($fb['money']['short'])) }}</dd></div>
+                </dl>
+                @if ($fb['money']['not_yet_confirmed'] > 0.009)
+                    <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">Of this, {{ $money($fb['money']['not_yet_confirmed']) }} was recorded as handed over but is not confirmed yet (waiting or disputed); {{ $money($fb['money']['unexplained']) }} is the unexplained shortage.</p>
+                @endif
+                <div class="mt-3 rounded-lg bg-gray-100 p-3 dark:bg-white/5">
+                    <div class="flex items-baseline justify-between gap-4">
+                        <div><p class="font-semibold">Total to explain</p><p class="text-xs text-gray-500">cash short + missing goods</p></div>
+                        <p class="font-mono text-xl font-bold {{ ($fb['total_to_explain'] ?? 1) > 0.009 ? 'text-danger-600 dark:text-danger-400' : '' }}">
+                            {{ $fb['total_to_explain'] === null ? $money($fb['money']['short']).' + goods unknown' : $money($fb['total_to_explain']) }}
+                        </p>
+                    </div>
+                </div>
+                <dl class="mt-3 space-y-1 text-sm text-gray-700 dark:text-gray-300">
+                    <div class="{{ $row }}"><dt>Gross profit</dt><dd class="font-mono">{{ $money($fb['profit']['gross_profit']) }}</dd></div>
+                    <div class="{{ $row }}"><dt>Expenses (till and other)</dt><dd class="font-mono">({{ $money($fb['profit']['expenses']) }})</dd></div>
+                    <div class="{{ $row }}"><dt>Missing goods</dt><dd class="font-mono">{{ $missingKnown ? '('.$money($fb['profit']['missing_goods']).')' : 'unknown' }}</dd></div>
+                    <div class="{{ $sumRow }}"><dt>Profit after missing goods</dt><dd class="font-mono">{{ $missingKnown ? $money($fb['profit']['after_missing']) : 'unknown (before: '.$money($fb['profit']['before_missing']).')' }}</dd></div>
+                    <div class="{{ $row }} pt-2 text-gray-500"><dt>Owed by customers (owed, not missing)</dt><dd class="font-mono">{{ $money($fb['owed_by_customers']) }}</dd></div>
+                </dl>
+            </div>
+        </div>
     </div>
 
     {{-- A. Summary --}}

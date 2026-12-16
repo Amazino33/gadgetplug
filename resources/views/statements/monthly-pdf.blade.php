@@ -4,8 +4,9 @@
     $s    MonthlyStatementBuilder::build() output — a live draft or a frozen
           copy; this view reads nothing else, so a frozen copy prints exactly
           as it was finalised.
-    $doc  ['status' => 'draft'|'final', 'reference', 'finalised_by',
-           'finalised_at' (Lagos, already formatted), 'fingerprint']
+    $doc  StatementDocument: ['status' => 'draft'|'final', 'reference',
+           'version', 'finalised_by', 'finalised_role_label', 'finalised_at'
+           (Lagos, already formatted), 'fingerprint', 'replaced']
 
     Tables only, never flex or grid: dompdf's support for modern layout is thin
     (see settlements.partials.paper-styles). The watermark and footer are
@@ -36,6 +37,9 @@
         };
     };
     $healthMark = ['problem' => '✗', 'warning' => '!', 'info' => 'i', 'ok' => '✓'];
+    $fb = $s['final_balance'];
+    $goods = $fb['goods'];
+    $missingKnown = $goods['missing'] !== null;
 @endphp
 <!DOCTYPE html>
 <html lang="en">
@@ -72,6 +76,16 @@
         .new-page { page-break-before: always; }
         .lines td { border-bottom: 1px solid #d4d4d8; height: 22px; }
         .fp { font-family: DejaVu Sans Mono, monospace; font-size: 9px; word-break: break-all; }
+        .fb { border: 1.5px solid #18181b; padding: 8px 10px 6px; margin-top: 10px; }
+        .fb h2 { margin: 0 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
+        .fb h3 { margin: 4px 0 2px; font-size: 9px; text-transform: uppercase; letter-spacing: .05em; color: #52525b; }
+        .fb .eq td { padding: 2px 4px; }
+        .fb .eq tr.sum td { border-top: 1px solid #a1a1aa; font-weight: bold; }
+        .fb .eq tr.result td { border-top: 1.5px solid #18181b; font-weight: bold; font-size: 11px; }
+        .fb .unknown { color: #b91c1c; font-weight: bold; }
+        .fb .total-box { background: #f4f4f5; padding: 5px 8px; margin-top: 5px; }
+        .fb .total-box .big { font-size: 15px; font-weight: bold; }
+        .replaced { background: #fffbeb; border: 1px solid #f59e0b; padding: 6px 10px; margin-top: 8px; font-weight: bold; color: #92400e; }
     </style>
 </head>
 <body>
@@ -104,7 +118,7 @@
         @endif
         <p class="ref" style="margin-top:6px">
             @if ($final)
-                {{ $doc['reference'] }}<br>finalised {{ $doc['finalised_at'] }}<br>by {{ $doc['finalised_by'] }}
+                {{ $doc['reference'] }}<br>finalised {{ $doc['finalised_at'] }}<br>by {{ $doc['finalised_by'] }}@if (! empty($doc['finalised_role_label'])) ({{ $doc['finalised_role_label'] }})@endif
             @else
                 worked out {{ \Carbon\CarbonImmutable::parse($meta['generated_at'])->setTimezone($meta['period']['timezone'])->format('j M Y, g:ia') }}
             @endif
@@ -115,6 +129,10 @@
 @unless ($meta['period_complete'])
     <div class="warn">This period had not ended when these figures were worked out. Every figure could still move.</div>
 @endunless
+
+@if (! empty($doc['replaced']))
+    <div class="replaced">A newer version of this statement exists. This copy ({{ $doc['reference'] }}) was replaced.</div>
+@endif
 
 @if ($prov['is'])
     <div class="prov-box">
@@ -127,12 +145,114 @@
     </div>
 @endif
 
-<div class="headline">
-    <div class="label">Unexplained cash shortage</div>
-    <div class="value {{ $sum['cash']['true_shortage'] > 0.009 ? 'short' : 'clear' }}">{{ $money($sum['cash']['true_shortage']) }}</div>
-    <div class="muted">
-        Cash that should have been handed over and is not handed over, waiting for confirmation, or in dispute.
-    </div>
+{{-- The Final balance: goods and money, and what is left to explain. --}}
+<div class="fb keep">
+    <h2>Final balance</h2>
+    <table class="cols"><tbody><tr>
+        <td>
+            <h3>Goods, at cost{{ $goods['window']['extended'] ? ' — '.$date($goods['window']['from_date']).' to '.$date($goods['window']['to_date']) : '' }}</h3>
+            <table class="eq">
+                <tr><td>Opening stock (on the shelf and with pickers)</td><td class="num">{{ $money($goods['responsible']['opening_shelf'] + $goods['responsible']['opening_with_pickers']) }}</td></tr>
+                <tr><td>Received (deliveries, transfers in, customer returns{{ $goods['responsible']['added_by_hand'] != 0 ? ', added by hand' : '' }})</td><td class="num">{{ $money($goods['responsible']['received'] + $goods['responsible']['transfers_in'] + $goods['responsible']['customer_returns'] + $goods['responsible']['added_by_hand']) }}</td></tr>
+                <tr class="sum"><td>Responsible for</td><td class="num">{{ $money($goods['responsible']['total']) }}</td></tr>
+                <tr><td>Sold (at the till and by pickers)</td><td class="num">{{ $money($goods['accounted']['sold_till'] + $goods['accounted']['sold_by_pickers']) }}</td></tr>
+                @if ($goods['accounted']['transfers_out'] != 0)
+                    <tr><td>Sent to other branches</td><td class="num">{{ $money($goods['accounted']['transfers_out']) }}</td></tr>
+                @endif
+                @if ($goods['accounted']['written_off'] != 0)
+                    <tr><td>Written off (damaged, expired, lost by pickers, by hand)</td><td class="num">{{ $money($goods['accounted']['written_off']) }}</td></tr>
+                @endif
+                <tr><td>Outside with pickers (open pickings) at the end</td><td class="num">{{ $money($goods['accounted']['with_pickers_end']) }}</td></tr>
+                <tr><td>On the shelf at the end (approved counts)</td><td class="num">{{ $money($goods['accounted']['on_shelf_end']) }}</td></tr>
+                <tr class="sum"><td>Accounted for</td><td class="num">{{ $money($goods['accounted']['total']) }}</td></tr>
+                <tr class="result">
+                    @if (! $missingKnown)
+                        <td colspan="2" class="unknown">Not counted yet: missing goods unknown</td>
+                    @elseif ($goods['missing'] < -0.009)
+                        <td>Extra goods found</td><td class="num">{{ $money(-$goods['missing']) }}</td>
+                    @else
+                        <td>Missing goods</td><td class="num {{ $goods['missing'] > 0.009 ? 'short' : '' }}">{{ $money($goods['missing']) }}</td>
+                    @endif
+                </tr>
+            </table>
+            <p class="muted" style="margin:3px 0 0">
+                @switch ($goods['coverage'])
+                    @case('counted')
+                        Approved counts covered all {{ $goods['counts']['products_holding_stock'] }} product(s) holding stock ({{ $date($goods['counts']['first_day']) }}{{ $goods['counts']['last_day'] !== $goods['counts']['first_day'] ? ' – '.$date($goods['counts']['last_day']) : '' }}).
+                        @break
+                    @case('partial')
+                        Missing goods are only for the {{ $goods['counts']['products_counted'] }} product(s) counted ({{ $date($goods['counts']['first_day']) }}{{ $goods['counts']['last_day'] !== $goods['counts']['first_day'] ? ' – '.$date($goods['counts']['last_day']) : '' }}). {{ $goods['not_counted']['products'] }} product(s) holding stock were not counted ({{ $money($goods['not_counted']['value']) }} on the books): missing among them unknown.
+                        @break
+                    @case('not_counted')
+                        No approved count at this branch in the period or since. Only approved counts are used.
+                        @break
+                    @default
+                        Nothing held at the end, so nothing to count.
+                @endswitch
+                @if ($goods['window']['extended'])
+                    No approved count in {{ $meta['period']['label'] }}; the first after it was on {{ $date($goods['window']['to_date']) }}, so the goods run to that day.
+                @endif
+                @if (abs($goods['records_gap']) > 0.009)
+                    {{ $money($goods['records_gap']) }} of this is not from a count: picking and stock records that do not match.
+                @endif
+                @if ($goods['uncosted_products'] > 0)
+                    {{ $goods['uncosted_products'] }} product(s) with no cost price left out.
+                @endif
+                @if ($goods['below_zero_on_shelf'] < -0.009)
+                    On the shelf includes {{ $money($goods['below_zero_on_shelf']) }} for products below zero (more sold than recorded coming in); the stock value counts them as nothing.
+                @endif
+                Valued at {{ $goods['value_basis'] }}.
+            </p>
+        </td>
+        <td>
+            <h3>Money</h3>
+            <table class="eq">
+                <tr><td>Expected cash (after till expenses)</td><td class="num">{{ $money($fb['money']['expected']) }}</td></tr>
+                <tr><td>Confirmed handed over</td><td class="num">({{ $money($fb['money']['confirmed']) }})</td></tr>
+                <tr class="result">
+                    @if ($fb['money']['short'] < -0.009)
+                        <td>Cash over</td><td class="num">{{ $money(-$fb['money']['short']) }}</td>
+                    @else
+                        <td>Cash short</td><td class="num {{ $fb['money']['short'] > 0.009 ? 'short' : '' }}">{{ $money($fb['money']['short']) }}</td>
+                    @endif
+                </tr>
+            </table>
+            @if ($fb['money']['not_yet_confirmed'] > 0.009)
+                <p class="muted" style="margin:2px 0 0">Of this, {{ $money($fb['money']['not_yet_confirmed']) }} was recorded as handed over but is not confirmed yet (waiting or disputed); {{ $money($fb['money']['unexplained']) }} is the unexplained shortage.</p>
+            @endif
+
+            <div class="total-box">
+                <table class="eq">
+                    <tr><td>Total to explain<br><span class="muted">cash short + missing goods</span></td>
+                        <td class="num big">
+                            @if ($fb['total_to_explain'] === null)
+                                <span class="unknown">{{ $money($fb['money']['short']) }} + goods unknown</span>
+                            @else
+                                <span class="{{ $fb['total_to_explain'] > 0.009 ? 'short' : '' }}">{{ $money($fb['total_to_explain']) }}</span>
+                            @endif
+                        </td></tr>
+                </table>
+            </div>
+
+            <h3>Profit after missing goods</h3>
+            <table class="eq">
+                <tr><td>Gross profit</td><td class="num">{{ $money($fb['profit']['gross_profit']) }}</td></tr>
+                <tr><td>Expenses (till and other)</td><td class="num">({{ $money($fb['profit']['expenses']) }})</td></tr>
+                <tr><td>Missing goods</td><td class="num">{{ $missingKnown ? '('.$money($fb['profit']['missing_goods']).')' : 'unknown' }}</td></tr>
+                <tr class="result">
+                    <td>Profit after missing goods</td>
+                    <td class="num">{!! $missingKnown ? e($money($fb['profit']['after_missing'])) : '<span class="unknown">unknown</span>' !!}</td>
+                </tr>
+            </table>
+            @unless ($missingKnown)
+                <p class="muted" style="margin:2px 0 0">Before missing goods: {{ $money($fb['profit']['before_missing']) }}.</p>
+            @endunless
+
+            <table class="eq" style="margin-top:5px">
+                <tr><td>Owed by customers <span class="muted">(owed, not missing)</span></td><td class="num">{{ $money($fb['owed_by_customers']) }}</td></tr>
+            </table>
+        </td>
+    </tr></tbody></table>
 </div>
 
 <table class="cols"><tbody><tr>
@@ -390,15 +510,23 @@
     <tr class="row"><td width="34%" class="muted">Statement</td><td>{{ $final ? $doc['reference'] : 'Draft — not finalised' }}</td></tr>
     <tr class="row"><td class="muted">Period</td><td>{{ $date($meta['period']['from_date']) }} – {{ $date($meta['period']['to_date']) }} (Lagos time)</td></tr>
     @if ($final)
-        <tr class="row"><td class="muted">Finalised by</td><td>{{ $doc['finalised_by'] }}, {{ $doc['finalised_at'] }}</td></tr>
+        <tr class="row"><td class="muted">Finalised by</td><td>{{ ($doc['finalised_role'] ?? null) === 'platform_admin' ? 'GadgetPlug admin' : 'The owner' }} — {{ $doc['finalised_by'] }}, {{ $doc['finalised_at'] }}</td></tr>
+        <tr class="row"><td class="muted">Version</td><td>{{ $doc['version'] ?? 1 }}</td></tr>
     @endif
     <tr class="row"><td class="muted">When finalised it was</td><td>{!! $prov['is'] ? '<strong class="short">Provisional</strong> — '.count($prov['reasons']).' open item(s), listed below' : '<strong class="clear">Complete</strong> — no open items' !!}</td></tr>
-    <tr class="row"><td class="muted">Unexplained cash shortage</td><td class="{{ $sum['cash']['true_shortage'] > 0.009 ? 'short' : '' }}"><strong>{{ $money($sum['cash']['true_shortage']) }}</strong></td></tr>
+    <tr class="row"><td class="muted">Cash short</td><td class="{{ $fb['money']['short'] > 0.009 ? 'short' : '' }}"><strong>{{ $money($fb['money']['short']) }}</strong></td></tr>
+    <tr class="row"><td class="muted">Missing goods</td><td>{!! $missingKnown ? '<strong>'.e($money($goods['missing'])).'</strong>' : '<strong class="short">Not counted yet: unknown</strong>' !!}</td></tr>
+    <tr class="row"><td class="muted">Total to explain</td><td><strong>{{ $fb['total_to_explain'] === null ? $money($fb['money']['short']).' + goods unknown' : $money($fb['total_to_explain']) }}</strong></td></tr>
+    <tr class="row"><td class="muted">Owed by customers</td><td>{{ $money($fb['owed_by_customers']) }}</td></tr>
     <tr class="row"><td class="muted">Cash-book lines</td><td>{{ $sum['cash']['book']['entries'] ?? 0 }} ({{ $sum['cash']['book']['confirmed'] ?? 0 }} confirmed, {{ $sum['cash']['book']['pending'] ?? 0 }} waiting, {{ $sum['cash']['book']['disputed'] ?? 0 }} disputed)</td></tr>
     @if ($final && ! empty($doc['fingerprint']))
         <tr class="row"><td class="muted">Fingerprint</td><td class="fp">{{ $doc['fingerprint'] }}</td></tr>
     @endif
 </table>
+
+@if (! empty($doc['replaced']))
+    <div class="replaced">A newer version of this statement exists. This copy ({{ $doc['reference'] }}) was replaced.</div>
+@endif
 
 @if ($prov['is'])
     <div class="prov-box">

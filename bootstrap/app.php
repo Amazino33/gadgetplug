@@ -171,6 +171,12 @@ return Application::configure(basePath: dirname(__DIR__))
         // replaced: riders have no account, so the login bounce below would be
         // a dead end. Tell them plainly instead, still as a 403.
         $exceptions->render(function (InvalidSignatureException $e, Request $request) {
+            // A monthly statement link (expired or altered): the person it was
+            // sent to may have no account either.
+            if ($request->is('statement/*')) {
+                return response()->view('statements.shared-closed', ['link' => null], 403);
+            }
+
             if (! $request->is('dispatch/*')) {
                 return null;
             }

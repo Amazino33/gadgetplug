@@ -42,7 +42,7 @@ final class StatementBookLines
                 'outcome' => $row->resolution_outcome,
                 'answered_by' => $row->resolver?->name ?? $row->reviewer?->name,
                 'staff_note' => $row->reason,
-                'owner_note' => collect([$row->dispute_note, $row->resolution_note])->filter()->implode(' — ') ?: null,
+                'owner_note' => collect([$row->confirm_note, $row->dispute_note, $row->resolution_note])->filter()->implode(' — ') ?: null,
                 'disputed_amount' => $row->disputed_amount !== null ? round((float) $row->disputed_amount, 2) : null,
             ])
             ->all();

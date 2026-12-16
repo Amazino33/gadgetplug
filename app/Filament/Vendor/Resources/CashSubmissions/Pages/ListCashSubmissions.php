@@ -459,9 +459,18 @@ class ListCashSubmissions extends ListRecords
                     // Only the person named as receiving, which is the control.
                     ->visible(fn (CashSubmission $record) => $record->isPending()
                         && $this->mayAnswerFor($record))
-                    ->action(function (CashSubmission $record) {
+                    // A cash-book line: the owner may add a note. It goes on the
+                    // monthly statement next to the line.
+                    ->schema(fn (CashSubmission $record) => $record->isBackfill() ? [
+                        Textarea::make('note')
+                            ->label('Note (optional)')
+                            ->helperText('Shown on the monthly statement next to this line.')
+                            ->rows(2)
+                            ->maxLength(500),
+                    ] : [])
+                    ->action(function (CashSubmission $record, array $data) {
                         try {
-                            app(ResolveCashSubmissionAction::class)->confirm($record, auth()->user());
+                            app(ResolveCashSubmissionAction::class)->confirm($record, auth()->user(), $data['note'] ?? null);
                             Notification::make()->title('Confirmed')->success()->send();
                         } catch (Throwable $e) {
                             Notification::make()->title($e->getMessage())->danger()->send();

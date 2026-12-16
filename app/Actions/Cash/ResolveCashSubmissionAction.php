@@ -21,12 +21,19 @@ use RuntimeException;
  */
 class ResolveCashSubmissionAction
 {
-    public function confirm(CashSubmission $submission, User $receiver): CashSubmission
+    /**
+     * The owner may add a note when confirming a cash-book line (optional);
+     * it goes on the statement next to the line. A live handover takes none.
+     */
+    public function confirm(CashSubmission $submission, User $receiver, ?string $note = null): CashSubmission
     {
-        return $this->resolve($submission, $receiver, function (CashSubmission $row) {
+        $note = $note !== null && trim($note) !== '' ? trim($note) : null;
+
+        return $this->resolve($submission, $receiver, function (CashSubmission $row) use ($note) {
             $row->update([
                 'status' => CashSubmission::STATUS_CONFIRMED,
                 'confirmed_at' => now(),
+                'confirm_note' => $row->isBackfill() ? $note : null,
             ]);
         });
     }

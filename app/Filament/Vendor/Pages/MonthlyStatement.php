@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Vendor\Pages;
 
+use App\Filament\Concerns\HandlesStatementCopies;
 use App\Models\Store;
 use App\Services\ActiveStore;
 use App\Services\Statements\MonthlyStatementBuilder;
@@ -28,9 +29,14 @@ use UnitEnum;
  * against the branches this user may work in every time the statement is built,
  * not only in the dropdown — a store id put into the page state by hand must
  * not reach a branch the user cannot see.
+ *
+ * Phase 4: anyone who may view it may download it as a PDF. Finalising (a
+ * frozen copy), sending its link and revoking a link are for the owner and
+ * the platform super admin only (StatementAccess); managers view only.
  */
 class MonthlyStatement extends Page
 {
+    use HandlesStatementCopies;
     use InteractsWithForms;
 
     protected static string|null|BackedEnum $navigationIcon = 'heroicon-o-document-chart-bar';
@@ -46,6 +52,11 @@ class MonthlyStatement extends Page
     protected string $view = 'filament.vendor.pages.monthly-statement';
 
     public ?array $filters = [];
+
+    /** Built once per request: the view, the PDF and the Finalise modal all read it. */
+    private ?array $built = null;
+
+    private ?string $builtKey = null;
 
     public static function canAccess(): bool
     {
@@ -175,6 +186,26 @@ class MonthlyStatement extends Page
         $store = $this->store();
         $period = $this->period();
 
-        return $store && $period ? app(MonthlyStatementBuilder::class)->build($store, $period) : null;
+        if (! $store || ! $period) {
+            return null;
+        }
+
+        $key = $store->id.'|'.$period->fromDate.'|'.$period->toDate;
+
+        if ($this->builtKey !== $key) {
+            $this->built = app(MonthlyStatementBuilder::class)->build($store, $period);
+            $this->builtKey = $key;
+        }
+
+        return $this->built;
+    }
+
+    /** A finalised copy or a link of this business, at a branch this user may see. */
+    protected function mayReach(int $vendorId, int $storeId): bool
+    {
+        $vendor = filament()->getTenant();
+
+        return $vendor !== null && (int) $vendor->id === $vendorId
+            && ActiveStore::canAccess($vendor, auth()->user(), $storeId);
     }
 }

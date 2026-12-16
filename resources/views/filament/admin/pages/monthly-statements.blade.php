@@ -8,6 +8,8 @@
             Pick a business, a branch and a period to see its statement.
         </div>
     @else
+        @include('filament.vendor.statements.finalised-copies')
+
         <div class="mt-6">
             @include('filament.vendor.statements.monthly-draft', ['s' => $statement])
         </div>

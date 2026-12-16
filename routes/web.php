@@ -88,6 +88,15 @@ Route::middleware('signed')->whereNumber(['order', 'v'])->group(function () {
         ->name('dispatch.deliver');
 });
 
+// A finalised monthly statement, opened from the link it was sent with. No
+// login: signed, bound to the branch, 14 days, revocable (SharedStatementController).
+Route::middleware(['signed', 'throttle:30,1'])->whereNumber('store')->whereAlphaNumeric('token')->group(function () {
+    Route::get('/statement/{store}/{token}', [App\Http\Controllers\Statements\SharedStatementController::class, 'show'])
+        ->name('statements.shared');
+    Route::get('/statement/{store}/{token}/pdf', [App\Http\Controllers\Statements\SharedStatementController::class, 'pdf'])
+        ->name('statements.shared.pdf');
+});
+
 Route::get('/r/{code}', [AffiliateClickController::class, 'redirect'])->name('affiliate.click');
 
 Route::get('/affiliate/join', function () {
