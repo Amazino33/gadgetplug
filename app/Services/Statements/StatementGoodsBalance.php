@@ -6,9 +6,13 @@ namespace App\Services\Statements;
 
 use App\Models\AuditSession;
 use App\Models\InventoryLedger;
+use App\Models\OrderItemStoreAllocation;
 use App\Models\PickingLedgerEntry;
+use App\Models\PosSaleItem;
 use App\Models\Product;
 use App\Models\Store;
+use App\Services\Reporting\PosReturnCosts;
+use App\Services\Reporting\SalesReportService;
 use App\Support\Pos\BusinessDate;
 use App\Support\Quantity;
 use Carbon\CarbonInterface;
@@ -20,11 +24,12 @@ use Illuminate\Support\Facades\DB;
  * what it can account for, and the difference, at cost.
  *
  *   responsible for = opening (on the shelf + with pickers)
- *                   + received (deliveries, transfers in, customer returns,
- *                     stock added by hand)
- *   accounted for   = sold (at the till + by pickers) + sent to other branches
- *                   + written off + with pickers at the end + on the shelf at
- *                   the end
+ *                   + received (deliveries, transfers in, stock added by hand)
+ *   accounted for   = sold (the cost of goods in profit: till, online and
+ *                     picker sales, less returns, at the cost saved on each
+ *                     sale line) + sold with no cost saved + cost price
+ *                     changes + sent to other branches + written off + with
+ *                     pickers at the end + on the shelf at the end
  *   missing goods   = responsible for − accounted for
  *
  * "On the shelf at the end" is the stock figure after approved counts, so the
@@ -38,21 +43,26 @@ use Illuminate\Support\Facades\DB;
  * came after it ended, the window runs on to the end of that count's day, and
  * says so: the count measured what went missing up to the day it was made.
  *
- * Every figure is units × each product's cost price today (the basis the stock
- * section uses), so the sum holds exactly; it can differ a little from the cost
- * of sales in the profit figures, which uses the cost recorded at each sale.
+ * Sold is exactly the cost of goods in profit for the same days. Stock is
+ * valued at each product's cost price today: the cost batches keep only what is
+ * left of each batch now, not what was on hand on a past date, so they cannot
+ * value opening or closing stock as at those dates. The gap between the two
+ * bases is its own line, "cost price changes": for every sale line (and
+ * return) in the window, quantity × today's cost − the cost saved on the line.
+ * So the box adds up and each figure means one thing.
  */
 final class StatementGoodsBalance
 {
-    private const SOLD = ['pos_sale', 'dispatched', 'online_sale'];
-
-    private const RETURNS = ['pos_void', 'pos_return', 'online_return', 'refund'];
+    /** Sales and their reversals: the sale lines value these (see sold()). */
+    private const SALES = ['pos_sale', 'dispatched', 'online_sale', 'pos_void', 'pos_return', 'online_return', 'refund'];
 
     /** Approved counts correct stock with these. Their net is what the counts found. */
     private const COUNT = ['count_adjustment', 'audit_correction'];
 
     /** Only used to work out what the pickers hold; their own lines show the rest. */
     private const PICKING = ['picking_out', 'picking_return'];
+
+    public function __construct(private readonly SalesReportService $sales) {}
 
     /** @return array<string, mixed> */
     public function for(Store $store, StatementPeriod $period): array
@@ -68,7 +78,6 @@ final class StatementGoodsBalance
             ->merge(array_keys($closing))
             ->merge(array_keys($pickers['start']))
             ->merge(array_keys($pickers['end']))
-            ->merge(array_keys($pickers['sold']))
             ->merge(array_keys($pickers['written_off']))
             ->map(fn ($id) => (int) $id)
             ->unique()
@@ -82,9 +91,8 @@ final class StatementGoodsBalance
         $counted = $countEvidence->pluck('product_id')->unique()->flip();
 
         $lines = array_fill_keys([
-            'opening_shelf', 'opening_with_pickers', 'received', 'transfers_in', 'customer_returns', 'added_by_hand',
-            'sold_till', 'sold_by_pickers', 'transfers_out', 'written_off', 'with_pickers_end', 'on_shelf_end',
-            'found_by_counts',
+            'opening_shelf', 'opening_with_pickers', 'received', 'transfers_in', 'added_by_hand',
+            'transfers_out', 'written_off', 'with_pickers_end', 'on_shelf_end', 'found_by_counts',
         ], 0.0);
 
         $uncosted = 0;
@@ -108,10 +116,7 @@ final class StatementGoodsBalance
                 'opening_with_pickers' => $pickers['start'][$productId] ?? 0,
                 'received' => $m['received'] ?? 0,
                 'transfers_in' => $m['transfers_in'] ?? 0,
-                'customer_returns' => $m['customer_returns'] ?? 0,
                 'added_by_hand' => $m['added_by_hand'] ?? 0,
-                'sold_till' => $m['sold_till'] ?? 0,
-                'sold_by_pickers' => $pickers['sold'][$productId] ?? 0,
                 'transfers_out' => $m['transfers_out'] ?? 0,
                 'written_off' => Quantity::add($m['written_off'] ?? 0, $pickers['written_off'][$productId] ?? 0),
                 'with_pickers_end' => $pickers['end'][$productId] ?? 0,
@@ -119,7 +124,7 @@ final class StatementGoodsBalance
                 'found_by_counts' => $m['found_by_counts'] ?? 0,
             ];
 
-            if (array_filter($units, fn ($qty) => $qty != 0) === []) {
+            if (array_filter($units, fn ($qty) => $qty != 0) === [] && ! isset($moves[$productId])) {
                 continue;
             }
 
@@ -149,11 +154,12 @@ final class StatementGoodsBalance
         }
 
         $lines = array_map(fn (float $value) => round($value, 2), $lines);
+        $sold = $this->sold($store, $window);
 
         $responsible = round($lines['opening_shelf'] + $lines['opening_with_pickers'] + $lines['received']
-            + $lines['transfers_in'] + $lines['customer_returns'] + $lines['added_by_hand'], 2);
+            + $lines['transfers_in'] + $lines['added_by_hand'], 2);
 
-        $accounted = round($lines['sold_till'] + $lines['sold_by_pickers'] + $lines['transfers_out']
+        $accounted = round($sold['cogs'] + $sold['no_cost'] + $sold['price_changes'] + $lines['transfers_out']
             + $lines['written_off'] + $lines['with_pickers_end'] + $lines['on_shelf_end'], 2);
 
         $difference = round($responsible - $accounted, 2);
@@ -181,13 +187,16 @@ final class StatementGoodsBalance
                 'opening_with_pickers' => $lines['opening_with_pickers'],
                 'received' => $lines['received'],
                 'transfers_in' => $lines['transfers_in'],
-                'customer_returns' => $lines['customer_returns'],
                 'added_by_hand' => $lines['added_by_hand'],
                 'total' => $responsible,
             ],
             'accounted' => [
-                'sold_till' => $lines['sold_till'],
-                'sold_by_pickers' => $lines['sold_by_pickers'],
+                // The cost of goods in profit for these days, exactly.
+                'sold' => $sold['cogs'],
+                // Sale lines with no cost saved, at today's cost.
+                'sold_no_cost' => $sold['no_cost'],
+                // Today's cost − the cost saved, over the same sale lines.
+                'cost_price_changes' => $sold['price_changes'],
                 'transfers_out' => $lines['transfers_out'],
                 'written_off' => $lines['written_off'],
                 'with_pickers_end' => $lines['with_pickers_end'],
@@ -199,8 +208,8 @@ final class StatementGoodsBalance
             'missing' => $coverage === 'not_counted' ? null : $difference,
             'difference' => $difference,
             // What the approved counts' stock corrections add up to. Equal to the
-            // difference when the records agree; the rest is records (pickings,
-            // stock movements) that do not match each other.
+            // difference when the records agree; the rest is records (sales,
+            // pickings, stock movements) that do not match each other.
             'found_by_counts' => round(-1 * $lines['found_by_counts'], 2),
             'records_gap' => round($difference + $lines['found_by_counts'], 2),
             'coverage' => $coverage,
@@ -215,6 +224,7 @@ final class StatementGoodsBalance
                 'value' => round($notCounted['value'], 2),
             ],
             'uncosted_products' => $uncosted,
+            'sold_lines_without_any_cost' => $sold['unvalued_lines'],
             // Products below zero count as negative on the shelf here (the sum
             // needs it); the stock section counts them as nothing.
             'below_zero_on_shelf' => round($belowZero, 2),
@@ -317,10 +327,8 @@ final class StatementGoodsBalance
             match (true) {
                 $type === 'restock' => $this->add($moves, $id, 'received', $in - $out),
                 $type === 'store_transfer' => [$this->add($moves, $id, 'transfers_in', $in), $this->add($moves, $id, 'transfers_out', $out)],
-                in_array($type, self::RETURNS, true) => $this->add($moves, $id, 'customer_returns', $in - $out),
-                in_array($type, self::SOLD, true) => $this->add($moves, $id, 'sold_till', $out - $in),
                 in_array($type, self::COUNT, true) => $this->add($moves, $id, 'found_by_counts', $in - $out),
-                in_array($type, self::PICKING, true) => null,
+                in_array($type, self::SALES, true), in_array($type, self::PICKING, true) => $moves[$id] ??= [],
                 // A stock take's damaged/expired write-off, a write-off by hand,
                 // and anything else: out is written off, in is added by hand.
                 default => [$this->add($moves, $id, 'added_by_hand', $in), $this->add($moves, $id, 'written_off', $out)],
@@ -368,10 +376,11 @@ final class StatementGoodsBalance
 
     /**
      * What pickers from this branch held at the start and end of the window,
-     * and what they paid for or had written off inside it, in units, by
-     * product. Held = taken out − paid for − brought back − written off.
+     * and what was written off inside it, in units, by product.
+     * Held = taken out − paid for − brought back − written off. What they paid
+     * for is a sale (PICK-…) with its own line, so it is in sold().
      *
-     * @return array{start: array<int, float>, end: array<int, float>, sold: array<int, float>, written_off: array<int, float>}
+     * @return array{start: array<int, float>, end: array<int, float>, written_off: array<int, float>}
      */
     private function pickers(Store $store, StatementPeriod $window): array
     {
@@ -421,8 +430,93 @@ final class StatementGoodsBalance
         return [
             'start' => $held($taken('<', $window->from), $settled('<', $window->from)),
             'end' => $held($taken('<=', $window->to), $settled('<=', $window->to)),
-            'sold' => $inWindow(PickingLedgerEntry::DIRECTION_PAYMENT),
             'written_off' => $inWindow(PickingLedgerEntry::DIRECTION_WRITEOFF),
+        ];
+    }
+
+    /**
+     * Sold goods in the window, from the sale lines.
+     *
+     * cogs is SalesReportService's cost for the same days and branch — the
+     * figure profit uses. The same lines (and returns, taken back at the rate
+     * their sale saved) are then valued at today's cost price: the difference is
+     * the cost price change. Lines with no cost saved are left out of cogs, so
+     * they are valued at today's cost on their own line.
+     *
+     * @return array{cogs: float, no_cost: float, price_changes: float, unvalued_lines: int}
+     */
+    private function sold(Store $store, StatementPeriod $window): array
+    {
+        $cogs = round((float) $this->sales->summary($store->vendor_id, $window->from, $window->to, $store->id)['cost'], 2);
+
+        /** @var list<array{0: int, 1: float, 2: ?float}> $lines product, units (returns negative), saved cost */
+        $lines = [];
+
+        PosSaleItem::query()
+            ->join('pos_sales', 'pos_sales.id', '=', 'pos_sale_items.pos_sale_id')
+            ->where('pos_sales.vendor_id', $store->vendor_id)
+            ->where('pos_sales.store_id', $store->id)
+            ->where('pos_sales.status', '!=', 'voided')
+            ->whereBetween(DB::raw('COALESCE(pos_sales.completed_at, pos_sales.created_at)'), [$window->from, $window->to])
+            ->toBase()
+            ->get(['pos_sale_items.product_id', 'pos_sale_items.quantity', 'pos_sale_items.line_cost'])
+            ->each(function ($row) use (&$lines) {
+                $lines[] = [(int) $row->product_id, (float) $row->quantity, $row->line_cost !== null ? (float) $row->line_cost : null];
+            });
+
+        foreach (PosReturnCosts::forReturns(PosReturnCosts::query($store->vendor_id, $window->from, $window->to, $store->id)->get()) as $return) {
+            foreach ($return['lines'] as $line) {
+                $lines[] = [(int) $line['product_id'], -1 * (float) $line['quantity'], $line['cost'] !== null ? -1 * (float) $line['cost'] : null];
+            }
+        }
+
+        // Online: what this branch supplied (allocations), as the profit reads it.
+        OrderItemStoreAllocation::query()
+            ->join('order_items', 'order_items.id', '=', 'order_item_store_allocations.order_item_id')
+            ->join('orders', 'orders.id', '=', 'order_items.order_id')
+            ->where('order_item_store_allocations.store_id', $store->id)
+            ->where('order_items.vendor_id', $store->vendor_id)
+            ->whereNotNull('orders.revenue_recognized_at')
+            ->whereBetween('orders.revenue_recognized_at', [$window->from, $window->to])
+            ->where('orders.status', '!=', 'cancelled')
+            ->toBase()
+            ->get(['order_items.product_id', 'order_item_store_allocations.quantity as units', 'order_items.quantity as line_units', 'order_items.cost_total', 'order_items.unit_cost'])
+            ->each(function ($row) use (&$lines) {
+                $units = (float) $row->units;
+                $saved = match (true) {
+                    (float) $row->cost_total > 0 && (float) $row->line_units > 0 => (float) $row->cost_total * $units / (float) $row->line_units,
+                    (float) $row->unit_cost > 0 => $units * (float) $row->unit_cost,
+                    default => null,
+                };
+                $lines[] = [(int) $row->product_id, $units, $saved];
+            });
+
+        $today = Product::query()
+            ->whereIn('id', array_unique(array_column($lines, 0)))
+            ->pluck('cost_price', 'id');
+
+        $costedToday = 0.0;
+        $noCost = 0.0;
+        $unvalued = 0;
+
+        foreach ($lines as [$productId, $units, $saved]) {
+            $price = $today[$productId] ?? null;
+
+            if ($saved !== null) {
+                // No cost price today: no change can be measured; keep the saved cost.
+                $costedToday += $price !== null ? $units * (float) $price : $saved;
+            } elseif ($price !== null) {
+                $noCost += $units * (float) $price;
+            } else {
+                $unvalued++;
+            }
+        }
+
+        return [
+            'cogs' => $cogs,
+            'no_cost' => round($noCost, 2),
+            'price_changes' => round($costedToday - $cogs, 2),
+            'unvalued_lines' => $unvalued,
         ];
     }
 

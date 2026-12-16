@@ -73,11 +73,17 @@ Each item says which phase owns it and why it was deferred.
 
 - **Final balance** (`final_balance` in the payload; top of PDF page 1 and of the screen):
   - Goods at cost (`StatementGoodsBalance`): responsible for = opening (shelf + with pickers)
-    + received (deliveries, transfers in, customer returns, added by hand); accounted for =
-    sold (till + pickers) + sent to other branches + written off + with pickers at the end +
-    on the shelf at the end; missing = the difference. Every figure is units × each product's
-    cost price today, so the sum holds exactly. "Sold" therefore differs from the cost of
-    sales in profit (gross of returns, today's cost) — labelled.
+    + received (deliveries, transfers in, added by hand); accounted for = sold + sold with no
+    cost saved + cost price changes + sent to other branches + written off + with pickers at
+    the end + on the shelf at the end; missing = the difference.
+  - **Sold = the cost of goods in profit** (`SalesReportService::summary()['cost']` for the same
+    days and branch: till, online and picker PICK- sales, less returns, at the cost saved on
+    each line). Opening and closing stock are at each product's cost price today: the cost
+    batches (`stock_cost_layers`) keep only what is left of each batch now, not what was on
+    hand on a past date, so they cannot value stock as at a date. "Cost price changes during
+    the month" = over the same sale lines and returns, quantity × today's cost − the saved
+    cost; so the box adds up and each line means one thing. Sale lines with no saved cost are
+    valued at today's cost on their own line.
   - On the shelf is the stock after approved counts, so the difference equals what the
     approved counts found (`found_by_counts`); `records_gap` is any part that is not from a
     count (picking and stock records disagreeing) and is printed when non-zero.
@@ -131,10 +137,10 @@ Each item says which phase owns it and why it was deferred.
   clears the warning (and the statement's PROVISIONAL reason for it).
 - Approved counts feed the Final balance's missing goods, so a count covering every product
   holding stock is what takes `goods_not_counted` off a statement.
-- **Flag**: data-repair commands (`FixMisdirectedAuditCorrectionsCommand`,
-  `RestoreOverwrittenProductsCommand`) also write `audit_correction` rows. A repair run inside
-  a month would show in that month's goods as found by a count. Rare; consider a separate
-  transaction type for repairs.
+- **Agreed (2026-12-16): give repair runs their own type/reason.** Data-repair commands
+  (`FixMisdirectedAuditCorrectionsCommand`, `RestoreOverwrittenProductsCommand`) write
+  `audit_correction` rows today, so a repair inside a month would show in that month's goods
+  as found by a count. They must never show as "found by a count".
 
 ## For Phase 6 (Pickings / item-out)
 

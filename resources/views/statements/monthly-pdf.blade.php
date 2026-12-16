@@ -153,9 +153,13 @@
             <h3>Goods, at cost{{ $goods['window']['extended'] ? ' — '.$date($goods['window']['from_date']).' to '.$date($goods['window']['to_date']) : '' }}</h3>
             <table class="eq">
                 <tr><td>Opening stock (on the shelf and with pickers)</td><td class="num">{{ $money($goods['responsible']['opening_shelf'] + $goods['responsible']['opening_with_pickers']) }}</td></tr>
-                <tr><td>Received (deliveries, transfers in, customer returns{{ $goods['responsible']['added_by_hand'] != 0 ? ', added by hand' : '' }})</td><td class="num">{{ $money($goods['responsible']['received'] + $goods['responsible']['transfers_in'] + $goods['responsible']['customer_returns'] + $goods['responsible']['added_by_hand']) }}</td></tr>
+                <tr><td>Received (deliveries, transfers in{{ $goods['responsible']['added_by_hand'] != 0 ? ', added by hand' : '' }})</td><td class="num">{{ $money($goods['responsible']['received'] + $goods['responsible']['transfers_in'] + $goods['responsible']['added_by_hand']) }}</td></tr>
                 <tr class="sum"><td>Responsible for</td><td class="num">{{ $money($goods['responsible']['total']) }}</td></tr>
-                <tr><td>Sold (at the till and by pickers)</td><td class="num">{{ $money($goods['accounted']['sold_till'] + $goods['accounted']['sold_by_pickers']) }}</td></tr>
+                <tr><td>Sold — cost of goods, as in profit (till, online and pickers, less returns)</td><td class="num">{{ $money($goods['accounted']['sold']) }}</td></tr>
+                @if ($goods['accounted']['sold_no_cost'] != 0)
+                    <tr><td>Sold with no cost saved on the sale (at today's cost)</td><td class="num">{{ $money($goods['accounted']['sold_no_cost']) }}</td></tr>
+                @endif
+                <tr><td>Cost price changes during the month</td><td class="num">{{ $money($goods['accounted']['cost_price_changes']) }}</td></tr>
                 @if ($goods['accounted']['transfers_out'] != 0)
                     <tr><td>Sent to other branches</td><td class="num">{{ $money($goods['accounted']['transfers_out']) }}</td></tr>
                 @endif
@@ -193,7 +197,7 @@
                     No approved count in {{ $meta['period']['label'] }}; the first after it was on {{ $date($goods['window']['to_date']) }}, so the goods run to that day.
                 @endif
                 @if (abs($goods['records_gap']) > 0.009)
-                    {{ $money($goods['records_gap']) }} of this is not from a count: picking and stock records that do not match.
+                    {{ $money($goods['records_gap']) }} of this is not from a count: sale, picking and stock records that do not match.
                 @endif
                 @if ($goods['uncosted_products'] > 0)
                     {{ $goods['uncosted_products'] }} product(s) with no cost price left out.
@@ -201,7 +205,10 @@
                 @if ($goods['below_zero_on_shelf'] < -0.009)
                     On the shelf includes {{ $money($goods['below_zero_on_shelf']) }} for products below zero (more sold than recorded coming in); the stock value counts them as nothing.
                 @endif
-                Valued at {{ $goods['value_basis'] }}.
+                Stock is valued at {{ $goods['value_basis'] }}; sold goods at the cost saved on each sale. Cost price changes is the difference between the two for the goods sold.
+                @if ($goods['sold_lines_without_any_cost'] > 0)
+                    {{ $goods['sold_lines_without_any_cost'] }} sale line(s) have no cost at all and are left out.
+                @endif
             </p>
         </td>
         <td>

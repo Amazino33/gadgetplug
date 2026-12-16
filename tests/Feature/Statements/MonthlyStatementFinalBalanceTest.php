@@ -12,6 +12,7 @@ use App\Models\Picker;
 use App\Models\Picking;
 use App\Models\PickingItem;
 use App\Models\PickingLedgerEntry;
+use App\Models\PosSaleItem;
 use App\Models\Product;
 use App\Models\User;
 use App\Models\Vendor;
@@ -19,6 +20,8 @@ use App\Services\Statements\MonthlyStatementBuilder;
 use App\Services\Statements\StatementPeriod;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+
+require_once __DIR__.'/../Cash/Helpers.php';
 
 uses(RefreshDatabase::class);
 
@@ -62,6 +65,26 @@ function fbMove(array $ctx, Product $product, float $qty, string $type, string $
     );
 }
 
+/**
+ * A sale of $qty units with $savedUnitCost saved on its line (the cost when it
+ * sold), and its stock movement unless it is a picker's sale (PICK-…), whose
+ * goods left the shelf when the picker took them.
+ */
+function fbSell(array $ctx, Product $product, int $qty, float $savedUnitCost, string $atUtc, bool $movesStock = true): void
+{
+    $total = $qty * 90000;
+    $sale = cashSale($ctx['vendor'], $ctx['store'], $ctx['owner']->id, ['total' => $total, 'completed_at' => Carbon::parse($atUtc, 'UTC')]);
+    PosSaleItem::create([
+        'pos_sale_id' => $sale->id, 'product_id' => $product->id, 'product_name' => $product->name,
+        'unit_price' => 90000, 'quantity' => $qty, 'total' => $total, 'net_total' => $total,
+        'line_cost' => $qty * $savedUnitCost, 'line_profit' => $total - $qty * $savedUnitCost, 'cost_source' => 'snapshot',
+    ]);
+
+    if ($movesStock) {
+        fbMove($ctx, $product, -$qty, 'pos_sale', $atUtc);
+    }
+}
+
 /** A count two people agreed on, final at $atUtc, as ProcessAuditCountAction leaves it. */
 function fbCount(array $ctx, Product $product, float $system, float $counted, string $atUtc, string $status = 'verified'): AuditSession
 {
@@ -92,41 +115,68 @@ function fbGoods(array $ctx, string $month = '2026-11'): array
     return app(MonthlyStatementBuilder::class)->build($ctx['store'], StatementPeriod::month($month))['final_balance'];
 }
 
-test('goods add up exactly: responsible for minus accounted for is what the approved count found missing', function () {
+test('goods add up exactly: sold is the cost of goods in profit, cost price changes are their own line, the rest is what the count found', function () {
     $ctx = fbShop();
-    $phone = fbProduct($ctx);
+    $phone = fbProduct($ctx); // ₦70,000 today
 
-    fbMove($ctx, $phone, 10, 'restock', '2026-10-15 10:00');     // opening 10
-    fbMove($ctx, $phone, 5, 'restock', '2026-11-02 10:00');      // received 5
-    fbMove($ctx, $phone, -8, 'pos_sale', '2026-11-05 10:00');    // sold 8
-    fbMove($ctx, $phone, 1, 'pos_return', '2026-11-06 10:00');   // a customer brought 1 back
+    fbMove($ctx, $phone, 10, 'restock', '2026-10-15 10:00');          // opening 10
+    fbMove($ctx, $phone, 5, 'restock', '2026-11-02 10:00');           // received 5
+    fbSell($ctx, $phone, 8, 65000, '2026-11-05 10:00');               // sold 8, ₦65,000 each when sold
     fbMove($ctx, $phone, -1, 'stock_adjustment', '2026-11-08 10:00'); // written off by hand
 
-    // 2 out with a picker; 1 paid for, 1 still out at the end.
+    // 2 out with a picker; 1 paid for (a PICK- sale at ₦70,000), 1 still out at the end.
     fbMove($ctx, $phone, -2, 'picking_out', '2026-11-07 10:00');
     $picker = Picker::create(['vendor_id' => $ctx['vendor']->id, 'name' => 'Musa']);
     $picking = Picking::create(['vendor_id' => $ctx['vendor']->id, 'store_id' => $ctx['store']->id, 'picker_id' => $picker->id, 'taken_at' => Carbon::parse('2026-11-07 10:00')]);
     $item = PickingItem::create(['picking_id' => $picking->id, 'product_id' => $phone->id, 'quantity' => 2, 'unit_cost' => 70000]);
     PickingLedgerEntry::create(['vendor_id' => $ctx['vendor']->id, 'picking_item_id' => $item->id, 'direction' => 'payment', 'quantity' => 1, 'amount' => 90000, 'created_at' => Carbon::parse('2026-11-10 10:00')]);
+    fbSell($ctx, $phone, 1, 70000, '2026-11-10 10:00', movesStock: false);
 
-    // Books say 5 on the shelf; the approved count finds 3.
-    fbCount($ctx, $phone, 5, 3, '2026-11-20 12:00');
+    // Books say 4 on the shelf; the approved count finds 2.
+    fbCount($ctx, $phone, 4, 2, '2026-11-20 12:00');
 
-    $goods = fbGoods($ctx)['goods'];
+    $s = app(MonthlyStatementBuilder::class)->build($ctx['store'], StatementPeriod::month('2026-11'));
+    $goods = $s['final_balance']['goods'];
 
     expect($goods['responsible'])->toMatchArray([
-        'opening_shelf' => 700000.0, 'opening_with_pickers' => 0.0, 'received' => 350000.0,
-        'customer_returns' => 70000.0, 'total' => 1120000.0,
+        'opening_shelf' => 700000.0, 'opening_with_pickers' => 0.0, 'received' => 350000.0, 'total' => 1050000.0,
     ])
         ->and($goods['accounted'])->toMatchArray([
-            'sold_till' => 560000.0, 'sold_by_pickers' => 70000.0, 'written_off' => 70000.0,
-            'with_pickers_end' => 70000.0, 'on_shelf_end' => 210000.0, 'total' => 980000.0,
+            'sold' => 590000.0,               // 8 × 65,000 + 1 × 70,000
+            'cost_price_changes' => 40000.0,  // 8 × (70,000 − 65,000)
+            'sold_no_cost' => 0.0,
+            'written_off' => 70000.0, 'with_pickers_end' => 70000.0, 'on_shelf_end' => 140000.0,
+            'total' => 910000.0,
         ])
+        ->and($goods['accounted']['sold'])->toBe((float) $s['summary']['profit']['cogs'])
         ->and($goods['missing'])->toBe(140000.0)
         ->and($goods['found_by_counts'])->toBe(140000.0)
         ->and($goods['records_gap'])->toBe(0.0)
         ->and($goods['coverage'])->toBe('counted')
         ->and($goods['counts'])->toMatchArray(['products_counted' => 1, 'first_day' => '2026-11-20']);
+
+    $html = view('statements.monthly-pdf', ['s' => $s, 'doc' => ['status' => 'draft']])->render();
+    expect($html)->toContain('Cost price changes during the month</td><td class="num">₦40,000.00');
+});
+
+test('a sale line with no cost saved is valued at today\'s cost on its own line, not hidden in cost price changes', function () {
+    $ctx = fbShop();
+    $phone = fbProduct($ctx);
+    fbMove($ctx, $phone, 3, 'restock', '2026-10-15 10:00');
+
+    $sale = cashSale($ctx['vendor'], $ctx['store'], $ctx['owner']->id, ['total' => 90000, 'completed_at' => Carbon::parse('2026-11-05 10:00', 'UTC')]);
+    PosSaleItem::create([
+        'pos_sale_id' => $sale->id, 'product_id' => $phone->id, 'product_name' => $phone->name,
+        'unit_price' => 90000, 'quantity' => 1, 'total' => 90000, 'net_total' => 90000, 'line_cost' => null,
+    ]);
+    fbMove($ctx, $phone, -1, 'pos_sale', '2026-11-05 10:00');
+    fbCount($ctx, $phone, 2, 2, '2026-11-20 12:00');
+
+    $goods = fbGoods($ctx)['goods'];
+
+    expect($goods['accounted'])->toMatchArray(['sold' => 0.0, 'sold_no_cost' => 70000.0, 'cost_price_changes' => 0.0])
+        ->and($goods['missing'])->toBe(0.0)
+        ->and($goods['records_gap'])->toBe(0.0);
 });
 
 test('the total to explain is cash short plus missing goods, and profit comes down by the missing goods', function () {
@@ -195,13 +245,13 @@ test('when the only count came after the month ended, the goods run to that day 
     $ctx = fbShop();
     $phone = fbProduct($ctx);
     fbMove($ctx, $phone, 5, 'restock', '2026-10-15 10:00');
-    fbMove($ctx, $phone, -1, 'pos_sale', '2026-12-02 10:00');
+    fbSell($ctx, $phone, 1, 70000, '2026-12-02 10:00');
     fbCount($ctx, $phone, 4, 3, '2026-12-03 12:00');
 
     $goods = fbGoods($ctx)['goods'];
 
     expect($goods['window'])->toBe(['from_date' => '2026-11-01', 'to_date' => '2026-12-03', 'extended' => true])
-        ->and($goods['accounted']['sold_till'])->toBe(70000.0)
+        ->and($goods['accounted']['sold'])->toBe(70000.0)
         ->and($goods['missing'])->toBe(70000.0)
         ->and($goods['coverage'])->toBe('counted');
 });

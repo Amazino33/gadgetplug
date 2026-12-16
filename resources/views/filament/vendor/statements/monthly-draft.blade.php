@@ -67,9 +67,13 @@
                 </p>
                 <dl class="mt-1 space-y-1 text-sm text-gray-700 dark:text-gray-300">
                     <div class="{{ $row }}"><dt>Opening stock (shelf + with pickers)</dt><dd class="font-mono">{{ $money($goods['responsible']['opening_shelf'] + $goods['responsible']['opening_with_pickers']) }}</dd></div>
-                    <div class="{{ $row }}"><dt>Received (deliveries, transfers in, returns{{ $goods['responsible']['added_by_hand'] != 0 ? ', added by hand' : '' }})</dt><dd class="font-mono">{{ $money($goods['responsible']['received'] + $goods['responsible']['transfers_in'] + $goods['responsible']['customer_returns'] + $goods['responsible']['added_by_hand']) }}</dd></div>
+                    <div class="{{ $row }}"><dt>Received (deliveries, transfers in{{ $goods['responsible']['added_by_hand'] != 0 ? ', added by hand' : '' }})</dt><dd class="font-mono">{{ $money($goods['responsible']['received'] + $goods['responsible']['transfers_in'] + $goods['responsible']['added_by_hand']) }}</dd></div>
                     <div class="{{ $sumRow }}"><dt>Responsible for</dt><dd class="font-mono">{{ $money($goods['responsible']['total']) }}</dd></div>
-                    <div class="{{ $row }}"><dt>Sold (till + pickers)</dt><dd class="font-mono">{{ $money($goods['accounted']['sold_till'] + $goods['accounted']['sold_by_pickers']) }}</dd></div>
+                    <div class="{{ $row }}"><dt>Sold — cost of goods, as in profit</dt><dd class="font-mono">{{ $money($goods['accounted']['sold']) }}</dd></div>
+                    @if ($goods['accounted']['sold_no_cost'] != 0)
+                        <div class="{{ $row }}"><dt>Sold with no cost saved (at today's cost)</dt><dd class="font-mono">{{ $money($goods['accounted']['sold_no_cost']) }}</dd></div>
+                    @endif
+                    <div class="{{ $row }}"><dt>Cost price changes during the month</dt><dd class="font-mono">{{ $money($goods['accounted']['cost_price_changes']) }}</dd></div>
                     @if ($goods['accounted']['transfers_out'] != 0)
                         <div class="{{ $row }}"><dt>Sent to other branches</dt><dd class="font-mono">{{ $money($goods['accounted']['transfers_out']) }}</dd></div>
                     @endif
@@ -101,8 +105,9 @@
                         No approved count in {{ $meta['period']['label'] }}; the first after it was on {{ $dateFmt($goods['window']['to_date']) }}, so the goods run to that day.
                     @endif
                     @if (abs($goods['records_gap']) > 0.009)
-                        {{ $money($goods['records_gap']) }} of this is not from a count: picking and stock records that do not match.
+                        {{ $money($goods['records_gap']) }} of this is not from a count: sale, picking and stock records that do not match.
                     @endif
+                    Stock at today's cost price; sold goods at the cost saved on each sale; cost price changes is the difference for the goods sold.
                     @if ($goods['uncosted_products'] > 0)
                         {{ $goods['uncosted_products'] }} product(s) with no cost price left out.
                     @endif
