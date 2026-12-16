@@ -183,6 +183,8 @@ Phase 1b: same 24, 3925 passed. Phase 2 (2026-12-14): same 24, 3946 passed; reba
 `750a52d3` with the archived-product tests: same 24, 3962 passed.
 Phase 3: same 24, 3978 passed — serial 50 min, and `pest --parallel` (4 processes) on the same
 commit gave the identical 24 in 40 min. Full runs are parallel from Phase 4 on.
+Phase 4 (2026-12-16, rebased onto `27754598`, assets rebuilt): `pest --parallel`, same 24,
+4038 passed, 48 min (`storage/gate/statement-p4-20261216-1342.xml`).
 
 1. `Assistant\AssistantTest` > send with all on saves 2 messages with correct role and store_id snapshot
 2. `Auth\AuthenticationTest` > users can authenticate using the login screen
