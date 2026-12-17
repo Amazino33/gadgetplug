@@ -191,6 +191,12 @@ Phase 3: same 24, 3978 passed — serial 50 min, and `pest --parallel` (4 proces
 commit gave the identical 24 in 40 min. Full runs are parallel from Phase 4 on.
 Phase 4 (2026-12-16, rebased onto `27754598`, assets rebuilt): `pest --parallel`, same 24,
 4038 passed, 48 min (`storage/gate/statement-p4-20261216-1342.xml`).
+Phase 4 cost fix (2026-12-17): a run started at 00:16 Lagos showed 8 extra failures, all
+in `Cash\AccountCloseScreenTest` (6) and `Assistant\CostControlsAndGuardrailsTest` (2). They
+compare a Lagos date with a UTC date and fail only between 00:00 and 01:00 Lagos (23:00–00:00
+UTC); the two files pass alone at 01:15. Re-run at 01:21: same 24, 4039 passed, 33 min
+(`storage/gate/statement-p4cost2-20261217-0121.xml`). **Fix those two files' clocks in the
+cleanup task; until then, do not start a full run between 00:00 and 01:00 Lagos.**
 
 1. `Assistant\AssistantTest` > send with all on saves 2 messages with correct role and store_id snapshot
 2. `Auth\AuthenticationTest` > users can authenticate using the login screen
