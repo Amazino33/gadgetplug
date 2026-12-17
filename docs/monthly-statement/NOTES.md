@@ -282,6 +282,8 @@ passes alone and in the final run; flaky under parallel on Windows, not a code f
 Phase 5a as pushed (2026-12-17, rebased onto `9aa5519e`, task size / zero-stock / catch-up
 added): `pest --parallel`, same 24, 4065 passed, 29 min
 (`storage/gate/statement-p5a-push-20261217-0826.xml`).
+Archived products counted while stock is held (2026-12-17): same 24, 4065 passed, 31 min
+(`storage/gate/statement-p5a-archived-20261217-0939.xml`).
 
 1. `Assistant\AssistantTest` > send with all on saves 2 messages with correct role and store_id snapshot
 2. `Auth\AuthenticationTest` > users can authenticate using the login screen
