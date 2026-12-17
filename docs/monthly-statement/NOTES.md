@@ -262,6 +262,11 @@ compare a Lagos date with a UTC date and fail only between 00:00 and 01:00 Lagos
 UTC); the two files pass alone at 01:15. Re-run at 01:21: same 24, 4039 passed, 33 min
 (`storage/gate/statement-p4cost2-20261217-0121.xml`). **Fix those two files' clocks in the
 cleanup task; until then, do not start a full run between 00:00 and 01:00 Lagos.**
+Phase 5a (2026-12-17, `a6c089cc`): `pest --parallel`, same 24, 4058 passed, 32 min
+(`storage/gate/statement-p5a-final-20261217-0723.xml`). An earlier run on `cefc7f88` had one
+extra failure, `AccountAffiliatePointsPanelTest` "converting below the minimum…": "Permission
+denied" reading a cached QR image while another parallel worker held it (Windows file lock). It
+passes alone and in the final run; flaky under parallel on Windows, not a code fault.
 
 1. `Assistant\AssistantTest` > send with all on saves 2 messages with correct role and store_id snapshot
 2. `Auth\AuthenticationTest` > users can authenticate using the login screen
