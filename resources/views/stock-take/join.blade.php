@@ -29,25 +29,28 @@
 <body>
     <header>Stock Take</header>
     <main>
-        <h1>{{ $vendor->name }}</h1>
+        <h1>{{ $title }}</h1>
+        @if ($title !== $vendor->name)
+            <p class="lead" style="margin:0">{{ $vendor->name }}</p>
+        @endif
         <p class="lead">Pick your name and type your 6-digit code.</p>
 
         @if ($errors->any())
             <p class="error" role="alert">{{ $errors->first() }}</p>
         @endif
 
-        @if ($counters->isEmpty())
+        @if ($people->isEmpty())
             <p class="none">No one has been set up to count yet. Ask your manager to add you.</p>
         @else
-            <form method="POST" action="{{ route('stock-take.join.attempt', ['vendor' => $vendor->slug, 'k' => $key]) }}">
+            <form method="POST" action="{{ $action }}">
                 @csrf
                 <input type="hidden" name="k" value="{{ $key }}">
 
                 <label for="counter">Your name</label>
                 <select id="counter" name="counter" required>
                     <option value="" disabled @selected(! old('counter'))>Pick your name</option>
-                    @foreach ($counters as $counter)
-                        <option value="{{ $counter->id }}" @selected((int) old('counter') === $counter->id)>{{ $counter->name }}</option>
+                    @foreach ($people as $person)
+                        <option value="{{ $person['value'] }}" @selected((string) old('counter') === $person['value'])>{{ $person['name'] }}</option>
                     @endforeach
                 </select>
 

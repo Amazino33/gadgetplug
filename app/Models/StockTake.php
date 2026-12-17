@@ -33,6 +33,7 @@ class StockTake extends Model
         'end_date'                   => 'date',
         'closed_at'                  => 'datetime',
         'carried_product_ids'        => 'array',
+        'scope_product_ids'          => 'array',
         'variance_threshold_percent' => 'float',
         'variance_threshold_value'   => 'float',
     ];
@@ -95,6 +96,12 @@ class StockTake extends Model
     public function unknownItems(): HasManyThrough
     {
         return $this->hasManyThrough(StockTakeUnknownItem::class, StockTakeTask::class);
+    }
+
+    /** The schedule that opened it, if one did: it then closes itself (StockTakeSchedules). */
+    public function schedule(): BelongsTo
+    {
+        return $this->belongsTo(StockTakeSchedule::class, 'schedule_id')->withTrashed();
     }
 
     public function carriedFrom(): BelongsTo

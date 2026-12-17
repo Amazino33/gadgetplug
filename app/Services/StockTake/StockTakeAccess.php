@@ -107,6 +107,19 @@ final class StockTakeAccess
     }
 
     /**
+     * Pick up a task given to the branch (no one named): an open count at a
+     * branch where you may count. Whoever opens it first takes it
+     * (StockTakeTaskPickup); from then on it is theirs like any other.
+     */
+    public static function canPickUp(User $user, StockTakeTask $task): bool
+    {
+        return $task->isForStore()
+            && $task->isOpen()
+            && $task->type === StockTakeTask::TYPE_COUNT
+            && self::canPerform($user, (int) $task->vendor_id, (int) $task->store_id);
+    }
+
+    /**
      * Decide on a result. Never one you counted yourself — except the owner,
      * who must then give a note (checked where the approval is made).
      */

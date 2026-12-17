@@ -51,7 +51,10 @@ class StockTakeAppController extends Controller
                 // remembers where to sign in again if the session ends.
                 'isCounter'  => $request->user()->isCounter(),
                 'signOutUrl' => url("/stock-take/{$vendor->slug}/sign-out"),
-                'signInUrl'  => $request->user()->isCounter() ? app(\App\Services\StockTake\StockTakeCounters::class)->joinUrl($vendor) : null,
+                // Where this phone signed in (a branch QR, or the shop-wide one).
+                'signInUrl'  => $request->user()->isCounter()
+                    ? ((string) $request->cookie('stock_take_join') ?: app(\App\Services\StockTake\StockTakeCounters::class)->joinUrl($vendor))
+                    : null,
             ],
         ]);
     }
@@ -82,6 +85,19 @@ class StockTakeAppController extends Controller
             ->orderBy('id')
             ->get()
             ->filter(fn (StockTakeTask $task) => StockTakeAccess::canWorkOn($user, $task))
+            // Tasks for the branch nobody has picked up yet, at branches where
+            // this person counts: the first to open one takes it.
+            ->concat(StockTakeTask::query()
+                ->where('vendor_id', $vendor->id)
+                ->whereNull('assigned_to')
+                ->where('type', StockTakeTask::TYPE_COUNT)
+                ->open()
+                ->with(['aisles' => fn ($q) => $q->ordered(), 'stockTake:id,reference,name', 'store:id,name'])
+                ->withCount('products')
+                ->orderByRaw('due_date IS NULL, due_date')
+                ->orderBy('id')
+                ->get()
+                ->filter(fn (StockTakeTask $task) => StockTakeAccess::canPickUp($user, $task)))
             ->map(fn (StockTakeTask $task) => $this->taskSummary($task))
             ->values();
 
@@ -347,6 +363,9 @@ class StockTakeAppController extends Controller
             'stock_take'     => $task->stockTake ? ['reference' => $task->stockTake->reference, 'name' => $task->stockTake->name] : null,
             'aisles'         => $task->aisles->map(fn (Aisle $aisle) => $this->aisleSummary($aisle))->values(),
             'products_count' => $task->products_count,
+            // A list count (from a schedule), and whether it is still the branch's to pick up.
+            'listed'         => $task->type === StockTakeTask::TYPE_COUNT && (int) $task->products_count > 0,
+            'for_store'      => $task->isForStore(),
         ];
     }
 }

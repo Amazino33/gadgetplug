@@ -31,7 +31,7 @@
     "name": "index"
   },
   "resources/css/app.css": {
-    "file": "assets/app-BWPjYeJO.css",
+    "file": "assets/app-CHJw-JQb.css",
     "src": "resources/css/app.css",
     "isEntry": true,
     "name": "app",
@@ -40,7 +40,7 @@
     ]
   },
   "resources/css/filament/admin/theme.css": {
-    "file": "assets/theme-DKEP6YdY.css",
+    "file": "assets/theme-ER-3nrJ_.css",
     "src": "resources/css/filament/admin/theme.css",
     "isEntry": true,
     "name": "theme",
@@ -49,7 +49,7 @@
     ]
   },
   "resources/css/filament/vendor/theme.css": {
-    "file": "assets/theme-C8EgavCD.css",
+    "file": "assets/theme-ts-claMA.css",
     "src": "resources/css/filament/vendor/theme.css"
   },
   "resources/fonts/poppins/poppins-500.woff2": {
@@ -86,7 +86,7 @@
     ]
   },
   "resources/js/pos/main.jsx": {
-    "file": "assets/main-_X1mQL6F.js",
+    "file": "assets/main-DDRSX9AG.js",
     "name": "main",
     "src": "resources/js/pos/main.jsx",
     "isEntry": true,
@@ -96,7 +96,7 @@
       "_ModalShell-DOVgKkoF.js"
     ],
     "css": [
-      "assets/main-DiSZJgzL.css"
+      "assets/main-BgLfpVFL.css"
     ],
     "assets": [
       "assets/poppins-500-C8OXljZJ.woff2",
@@ -117,7 +117,7 @@
     "isEntry": true
   },
   "resources/js/purchases/main.jsx": {
-    "file": "assets/main-r-nEsBQK.js",
+    "file": "assets/main-CAt6pAWV.js",
     "name": "main",
     "src": "resources/js/purchases/main.jsx",
     "isEntry": true,
@@ -127,7 +127,7 @@
       "_CameraScanner-DRGGuZgB.js"
     ],
     "css": [
-      "assets/main-Cbrzsr9f.css"
+      "assets/main-DzZlflmP.css"
     ]
   },
   "resources/js/pwa.js": {
@@ -137,7 +137,7 @@
     "isEntry": true
   },
   "resources/js/stock-take-manager/main.jsx": {
-    "file": "assets/main-CypAguQU.js",
+    "file": "assets/main-Dp43U6gK.js",
     "name": "main",
     "src": "resources/js/stock-take-manager/main.jsx",
     "isEntry": true,
@@ -149,7 +149,7 @@
     ]
   },
   "resources/js/stock-take/main.jsx": {
-    "file": "assets/main-Cr6zXHkx.js",
+    "file": "assets/main-DoI6N22O.js",
     "name": "main",
     "src": "resources/js/stock-take/main.jsx",
     "isEntry": true,

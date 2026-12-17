@@ -30,7 +30,7 @@ class VendorRoles
             'count_stock', 'approve_stock_count',
             'view_store_settlement',
             'view_learn_page',
-            'manage_stock_takes', 'map_aisles', 'manage_counters',
+            'manage_stock_takes', 'map_aisles', 'manage_counters', 'manage_count_schedules',
             // What they can see. Profit is the owner's until a role is given it.
             'view_sales_totals', 'view_stock_value', 'view_other_branches',
             'export_sales', 'view_sync_rejections', 'view_monthly_statement',
@@ -64,7 +64,7 @@ class VendorRoles
             'count_stock', 'approve_stock_count',
             'view_store_settlement',
             'view_learn_page',
-            'manage_stock_takes', 'map_aisles', 'manage_counters',
+            'manage_stock_takes', 'map_aisles', 'manage_counters', 'manage_count_schedules',
             // What they can see. Profit is the owner's until a role is given it.
             'view_sales_totals', 'view_stock_value', 'view_other_branches',
             'export_sales', 'view_sync_rejections', 'view_monthly_statement',

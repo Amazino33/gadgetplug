@@ -19,7 +19,8 @@ use Illuminate\Support\Facades\DB;
  *
  *   in scope    every product mapped to an active aisle of the branch — or,
  *               for a stock take carried over from another, the products it
- *               carried. Once the stock take has a Quick count (no aisles),
+ *               carried; for one fed only by product-list schedules, their
+ *               products (scope_product_ids). Once the stock take has a Quick count (no aisles),
  *               also every product the branch holds stock of: nothing was
  *               mapped, so "uncounted" has to mean "not counted by anyone"
  *   done        has an entry in a submitted task of this stock take (decision
@@ -45,6 +46,12 @@ final class StockTakeScope
     {
         if ($stockTake->carried_product_ids !== null) {
             return collect($stockTake->carried_product_ids)->map(fn ($id) => (int) $id)->unique()->values();
+        }
+
+        // Fed only by product-list schedules (phones every week, say): those
+        // products, not the whole branch.
+        if ($stockTake->scope_product_ids !== null) {
+            return collect($stockTake->scope_product_ids)->map(fn ($id) => (int) $id)->unique()->values();
         }
 
         $mapped = self::mappedAt((int) $stockTake->store_id);
@@ -156,6 +163,13 @@ final class StockTakeScope
      */
     public static function expectedFor(StockTakeTask $task): Collection
     {
+        // A list count expects its list, wherever the products turn up.
+        if ($task->isListed()) {
+            $listed = collect($task->listedProductIds());
+
+            return $task->stockTake ? $listed->diff(self::done($task->stockTake))->values() : $listed;
+        }
+
         $mapped = DB::table('aisle_products')
             ->whereIn('aisle_id', $task->aisles()->pluck('aisles.id'))
             ->distinct()

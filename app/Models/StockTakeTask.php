@@ -38,6 +38,7 @@ class StockTakeTask extends Model
         'device_seen_at' => 'datetime',
         'device_pending' => 'integer',
         'cancelled_at' => 'datetime',
+        'order_by_value' => 'boolean',
     ];
 
     public const TYPE_COUNT   = 'count';
@@ -113,6 +114,41 @@ class StockTakeTask extends Model
     public function isRecount(): bool
     {
         return $this->type === self::TYPE_RECOUNT;
+    }
+
+    /** For the branch, not yet picked up by anyone (assigned_to empty). */
+    public function isForStore(): bool
+    {
+        return $this->assigned_to === null;
+    }
+
+    private ?bool $listed = null;
+
+    /**
+     * A list count: a count task (a Quick count, so it has its own area and
+     * walks the branch) limited to the products on its list. What a schedule
+     * makes. Counted like any count: a product already counted in the stock
+     * take is skipped; only a recount counts it again.
+     */
+    public function isListed(): bool
+    {
+        return $this->listed ??= $this->type === self::TYPE_COUNT && $this->products()->exists();
+    }
+
+    /** The task's list, dearest first when the schedule asked for it, else by name. */
+    public function listedProductIds(): array
+    {
+        return $this->products()
+            ->when($this->order_by_value, fn ($query) => $query->orderByDesc('products.price'))
+            ->orderBy('products.name')
+            ->pluck('products.id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+    }
+
+    public function schedule(): BelongsTo
+    {
+        return $this->belongsTo(StockTakeSchedule::class, 'schedule_id')->withTrashed();
     }
 
     private ?bool $quick = null;

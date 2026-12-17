@@ -58,7 +58,7 @@ class StockTakeAudits extends TableWidget
                         default                                  => 'Being decided',
                     })
                     ->color(fn ($state) => $state === StockTakeTask::STATUS_APPROVED ? 'success' : 'warning'),
-                TextColumn::make('assignee.name')->label('Counted by')->description(fn (StockTakeTask $record) => $record->store?->name),
+                TextColumn::make('assignee.name')->label('Counted by')->placeholder('Not picked up')->description(fn (StockTakeTask $record) => $record->store?->name),
                 TextColumn::make('audit_lines_count')->label('Products')->alignCenter(),
                 TextColumn::make('variances')
                     ->label('Variances')

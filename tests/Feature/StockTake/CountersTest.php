@@ -217,19 +217,19 @@ test('signing out sends them back to the sign-in page, ready for the next person
     $this->assertGuest();
 });
 
-test('a new QR code stops the printed one', function () {
+// Phase 5: the shop-wide QR is not replaced any more, only retired; a new QR
+// is made per branch (ScheduledCountsTest).
+test('retiring the shop-wide QR stops the printed one, and only a counters manager may', function () {
     $ctx  = stockTakeContext();
     $made = stNewCounter($ctx);
 
     $this->get(stJoinUrl($ctx, $made['key']))->assertOk();
 
-    $new = stCounters()->rotateJoinKey($ctx['admin'], $ctx['vendor']);
+    expect(fn () => stCounters()->retireShopQr($ctx['keeperA'], $ctx['vendor']))->toThrow(AuthorizationException::class);
 
-    expect($new)->not->toBe($made['key']);
+    stCounters()->retireShopQr($ctx['admin'], $ctx['vendor']);
+
     $this->get(stJoinUrl($ctx, $made['key']))->assertNotFound();
-    $this->get(stJoinUrl($ctx, $new))->assertOk();
-
-    expect(fn () => stCounters()->rotateJoinKey($ctx['keeperA'], $ctx['vendor']))->toThrow(AuthorizationException::class);
 });
 
 test('a counter cannot decide results: counting is all their role allows', function () {
@@ -297,13 +297,14 @@ test('the Counters screen: a new code and turning off work from the table', func
         ->and(Hash::check($made['code'], $made['counter']->fresh()->code_hash))->toBeFalse();
 });
 
-test('the QR code is the shop\'s sign-in address', function () {
+test('the sign-in QR codes are one per branch, each with its page to print', function () {
     $ctx = stockTakeContext();
     stCounterPanelAs($ctx, $ctx['admin']);
 
     Livewire::test(ListCounters::class)
         ->mountAction('qr')
-        ->assertMountedActionModalSee(stCounters()->joinUrl($ctx['vendor']));
+        ->assertMountedActionModalSee($ctx['store']->name)
+        ->assertMountedActionModalSee(route('stock-take.store-qr', ['vendor' => $ctx['vendor']->slug, 'store' => $ctx['store']->id]));
 });
 
 test('a counter whose session has ended is sent back to the QR sign-in, not the staff login', function () {

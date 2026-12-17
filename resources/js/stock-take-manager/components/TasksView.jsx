@@ -382,7 +382,7 @@ function AssignDialog({ data, initialAisles, initialQuick, act, onClose }) {
                 <div className="mt-3 rounded-xl border border-teal-200 bg-teal-50 p-3 text-sm dark:border-teal-500/20 dark:bg-teal-500/10">
                     <p className="font-semibold text-teal-900 dark:text-teal-100">{made.person.name} can count now</p>
                     <p className="mt-1 text-teal-800 dark:text-teal-200">Their code: <span className="font-mono text-lg font-bold tracking-widest">{made.code}</span> (shown once — write it down)</p>
-                    <p className="mt-1 break-all text-teal-800 dark:text-teal-200">They sign in at <a className="underline" href={made.joinUrl} target="_blank" rel="noreferrer">{made.joinUrl}</a>, or scan the shop's QR on the Counters screen.</p>
+                    <p className="mt-1 break-all text-teal-800 dark:text-teal-200">They sign in at <a className="underline" href={made.joinUrl} target="_blank" rel="noreferrer">{made.joinUrl}</a>, or scan the branch's QR (Counters screen → Sign-in QR codes).</p>
                 </div>
             )}
 

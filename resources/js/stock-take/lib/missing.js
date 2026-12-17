@@ -3,7 +3,8 @@
  * phone from the task pack (A6), so hand-in needs no network.
  *
  * Count task: every product mapped to its aisles, less those already counted
- * in a handed-in task (`done`), less those counted here. A recount: the
+ * in a handed-in task (`done`), less those counted here. A list count (from a
+ * schedule): its list, less `done`, less those counted here. A recount: the
  * products to recount, less those counted.
  *
  * A count the server refused doesn't count: it isn't on the server, so the
@@ -19,6 +20,8 @@ export function missingFor(pack, entries) {
 
     const expected = pack.task.type === 'recount'
         ? (pack.task.recount ?? [])
+        : pack.task.list
+        ? pack.task.list.filter((id) => !pack.done?.[id])
         : [...new Set(pack.task.aisles.flatMap((a) => a.expected ?? []))].filter((id) => !pack.done?.[id]);
 
     return expected.filter((id) => !counted.has(id));

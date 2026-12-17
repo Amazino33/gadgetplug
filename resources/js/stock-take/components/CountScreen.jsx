@@ -105,6 +105,9 @@ export default function CountScreen({ session, aisle, aisles = [], onAisle, onWh
         [pack, aisle],
     );
     const recountIds = useMemo(() => new Set(pack.task.recount ?? []), [pack]);
+    // A list count (from a schedule): only these products, in this order.
+    const list = pack.task.list ?? null;
+    const listIds = useMemo(() => new Set(pack.task.list ?? []), [pack]);
     const labelOf = (aisleId) => aisles.find((a) => a.id === aisleId)?.label ?? recount?.aisleLabel?.(aisleId) ?? '';
     const nameOf = (productId) => index.products.get(productId)?.name ?? `#${productId}`;
 
@@ -250,6 +253,12 @@ export default function CountScreen({ session, aisle, aisles = [], onAisle, onWh
         if (recount && !recountIds.has(id)) {
             warn();
             say(`${product.name} is not on this recount — skip`, 'warn');
+            return;
+        }
+
+        if (list && !listIds.has(id)) {
+            warn();
+            say(`${product.name} is not on this count — skip`, 'warn');
             return;
         }
 
@@ -453,6 +462,8 @@ export default function CountScreen({ session, aisle, aisles = [], onAisle, onWh
     const extra = shown.filter((r) => !expected.has(r.productId)).length;
     const progress = recount
         ? `${new Set(all.map((r) => r.productId)).size} / ${recount.products.length} recounted`
+        : list
+        ? `${new Set(all.filter((r) => listIds.has(r.productId)).map((r) => r.productId)).size} / ${list.length} counted`
         : quick
             ? `${shown.length} here · ${new Set(all.map((r) => r.productId)).size} in all`
             : `${shown.length - extra} / ${expected.size}${extra ? ` +${extra}` : ''}`;
@@ -462,8 +473,12 @@ export default function CountScreen({ session, aisle, aisles = [], onAisle, onWh
             const done = new Set(all.filter((r) => r.syncStatus !== 'rejected').map((r) => r.productId));
             return recount.products.filter((p) => !done.has(p.id));
         }
+        if (list) {
+            const done = new Set(all.filter((r) => r.syncStatus !== 'rejected').map((r) => r.productId));
+            return list.filter((id) => !done.has(id) && !pack.done?.[id]).map((id) => index.products.get(id)).filter(Boolean);
+        }
         return aisle ? stillToCount(pack, aisle.id, all).map((id) => index.products.get(id)).filter(Boolean) : [];
-    }, [recount, pack, aisle, all, index]);
+    }, [recount, list, pack, aisle, all, index]);
 
     const viewfinder = cameraOn && cameraState !== 'error';
 

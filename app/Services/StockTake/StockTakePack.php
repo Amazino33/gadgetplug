@@ -192,6 +192,9 @@ final class StockTakePack
             ])->values()->all(),
             // A recount counts these, wherever they turn up.
             'recount'      => $task->isRecount() ? $task->products()->pluck('products.id')->map(fn ($id) => (int) $id)->values()->all() : null,
+            // A list count (from a schedule): only these, in this order (dearest
+            // first when the schedule asked), walking the branch like a Quick count.
+            'list'         => $task->isListed() ? $task->listedProductIds() : null,
         ];
     }
 

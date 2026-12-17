@@ -130,6 +130,71 @@ Each item says which phase owns it and why it was deferred.
   opens it, with "A newer version of this statement exists." on the page and the PDF. An
   expired or altered address shows a "link closed" page (403), not the login page.
 
+## Phase 5a (automatic counts: schedules, branch tasks, QR, codes) — done
+
+Decisions (2026-12-17): one open count per branch, schedules feed it; owner may approve own
+count with a required note (5b); super admin view only (5b); reminders lowest priority with a
+per-vendor ceiling, to staff active that day (5b); plain approval links (5b); approved-adjustments
+line in the daily summary (5b); one-click count only where Stock Take is on (5b); old repair rows
+recognised by reference text (5b). Zeelink unchanged: Stock Take ON + old Inventory Count OFF
+together, in one step, only when the owner says so.
+
+- **Count schedules** (`stock_take_schedules`, page Inventory → Count schedules, its own
+  permission `manage_count_schedules` on top of `manage_stock_takes`): per branch, any number.
+  Scope everything / products / aisles / categories; daily / weekly (day) / monthly (date; past
+  the month's end = its last day) / every N days; days to finish; dearest first; pause, edit,
+  delete (soft). Manual one-off stock takes unchanged.
+- **Runs** (`StockTakeSchedules`, `php artisan stock-take:run-schedules`, hourly): once per
+  schedule per Lagos day (`stock_take_schedule_runs`, unique schedule + day). Every scope becomes
+  a product list. No open count at the branch: opens one (`schedule_id` set, scope = the list, or
+  the whole branch for "everything"). A count open: the schedule feeds it — products already
+  counted in it or already on an open task are skipped, the end date moves out, a list scope
+  widens. Tasks of 25 products, for the branch (`assigned_to` empty), each a Quick count (own
+  area, walks the branch) limited to its list (`stock_take_task_products`, `order_by_value`).
+  A scheduled count closes itself once no count is with anyone, one was handed in, and nothing
+  waits for a decision.
+- **Picking up**: anyone with `perform_stock_takes` at the branch sees the task on the phone
+  ("for anyone at the branch"); opening it claims it (one conditional update; the next person is
+  refused). Every counted line records `counted_by` as before.
+- **List counts** on the phone (`pack.task.list`) and server (`isListed()`): a product not on the
+  list is refused ("not on this count — skip"); counted-elsewhere products are skipped as usual;
+  hand-in asks about the list.
+- **Daily target** (`StockTakeTarget`): what is left at the start of today ÷ days left (today
+  included), rounded up; a product is done from its first count entry. On track / behind /
+  overdue (past the end with products left).
+- **Visibility**: banner on every vendor-panel page for anyone with a count waiting ("You have a
+  pending stock count at X: N of M done today", Start = the branch QR, or count on this device);
+  badge on the Stock Take (phone) menu item; a panel notification to the branch's counters when a
+  schedule makes tasks. WhatsApp reminders are 5b.
+- **Branch QR** (`stores.stock_take_join_key`, `/stock-take/{shop}/branch/{id}/join`): lists only
+  that branch's active counters and staff with a counting code. "New QR for a branch" retires only
+  that branch's printed QR. Printable page `/stock-take/{shop}/branch/{id}/qr` (branch name large).
+  The shop-wide QR keeps working until the owner presses "Retire the shop-wide QR"
+  (`vendors.stock_take_shop_qr_retired_at`); then it never opens again.
+- **Staff counting codes** (`stock_take_codes`, Counters → "Counting code for staff"): for staff
+  with `perform_stock_takes`, given by someone who manages counters at their branch, shown once.
+  Five wrong codes lock for five minutes; every wrong code is in the activity log
+  (`stock_take_sign_in`). The owner's WhatsApp on a second lock-out in a day is 5b.
+- **Code sessions** (`ConfineCountingCodeSession`, on the web group and every panel): a session
+  started with a code (counter or staff) opens only `stock-take.*` routes; the panel redirects to
+  Stock Take, other JSON is refused.
+
+## For Phase 5b
+
+- Remove the "3×" hint from the task pack (`StockTakePack::ceiling`).
+- Approval: managers + owner; owner may approve own count with a required note, shown as
+  "approved own count" in the history and as a red flag on the monthly statement; managers
+  never; super admin view only. "Above ₦X needs the owner" setting (off by default).
+- Owner's Approved adjustments history; approved-adjustments line in the daily summary (own
+  message only when the summary is off).
+- WhatsApp: behind schedule → staff active at the branch that day (else all staff contacts);
+  overdue → approvers/owner; results waiting → approvers; max one per branch per day per type;
+  lowest priority; per-vendor daily ceiling set by the owner; owner told on a second lock-out
+  in a day.
+- One-click "count these products" from Data health (only where Stock Take is on).
+- Repair runs: their own ledger type; old repair rows recognised by reference text and left out
+  of "found by a count".
+
 ## For Phase 5 (Stock Take for Zeelink)
 
 - **One-click count from Data health.** On the "products hold stock with no movement record"

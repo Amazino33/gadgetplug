@@ -3,6 +3,7 @@
 namespace App\Services\StockTake;
 
 use App\Models\StockTakeCounter;
+use App\Models\Store;
 use App\Models\User;
 use App\Models\Vendor;
 use App\Services\VendorRoles;
@@ -164,9 +165,16 @@ class StockTakeCounters
         return $counter->user;
     }
 
-    /** The secret in the shop's QR code, made the first time it is needed. */
+    /**
+     * The secret in the shop's QR code, made the first time it is needed.
+     * Empty once the owner has retired the shop-wide QR: branch QRs only.
+     */
     public function joinKey(Vendor $vendor): string
     {
+        if ($vendor->stock_take_shop_qr_retired_at !== null) {
+            return '';
+        }
+
         if (! $vendor->stock_take_join_key) {
             $vendor->forceFill(['stock_take_join_key' => Str::random(32)])->save();
         }
@@ -174,18 +182,52 @@ class StockTakeCounters
         return $vendor->stock_take_join_key;
     }
 
-    /** A new QR code: the printed one stops working. */
-    public function rotateJoinKey(User $by, Vendor $vendor): string
+    /**
+     * Retire the shop-wide QR (Phase 5): the printed one stops working and is
+     * never replaced. Everyone signs in on their branch's QR from then on.
+     * (Making a new QR is per branch now: rotateStoreJoinKey.)
+     */
+    public function retireShopQr(User $by, Vendor $vendor): void
     {
         $this->mustManage($by, $vendor);
-        $vendor->forceFill(['stock_take_join_key' => Str::random(32)])->save();
-
-        return $vendor->stock_take_join_key;
+        $vendor->forceFill(['stock_take_join_key' => null, 'stock_take_shop_qr_retired_at' => now()])->save();
     }
 
-    public function joinUrl(Vendor $vendor): string
+    /** The shop-wide sign-in page, or null once that QR is retired. */
+    public function joinUrl(Vendor $vendor): ?string
     {
-        return route('stock-take.join', ['vendor' => $vendor->slug, 'k' => $this->joinKey($vendor)]);
+        $key = $this->joinKey($vendor);
+
+        return $key === '' ? null : route('stock-take.join', ['vendor' => $vendor->slug, 'k' => $key]);
+    }
+
+    /** The secret in one branch's QR code, made the first time it is needed. */
+    public function storeJoinKey(Store $store): string
+    {
+        if (! $store->stock_take_join_key) {
+            $store->forceFill(['stock_take_join_key' => Str::random(32)])->save();
+        }
+
+        return $store->stock_take_join_key;
+    }
+
+    /** A new QR for one branch: only that branch's printed QR stops working. */
+    public function rotateStoreJoinKey(User $by, Store $store): string
+    {
+        if (! StockTakeAccess::canManageCounters($by, (int) $store->vendor_id, (int) $store->id)) {
+            throw new AuthorizationException('You cannot manage counters at this branch.');
+        }
+
+        $store->forceFill(['stock_take_join_key' => Str::random(32)])->save();
+
+        return $store->stock_take_join_key;
+    }
+
+    public function storeJoinUrl(Store $store): string
+    {
+        $store->loadMissing('vendor');
+
+        return route('stock-take.store-join', ['vendor' => $store->vendor->slug, 'store' => $store->id, 'k' => $this->storeJoinKey($store)]);
     }
 
     /** Six digits, leading zeros kept ("004217"). */

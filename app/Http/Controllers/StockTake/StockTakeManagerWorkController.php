@@ -105,7 +105,8 @@ class StockTakeManagerWorkController extends Controller
         return response()->json([
             'person'  => ['id' => (int) $made['counter']->user_id, 'name' => $made['counter']->name, 'isCounter' => true],
             'code'    => $made['code'],
-            'joinUrl' => $counters->joinUrl($vendor),
+            // Their branch's QR page (Phase 5).
+            'joinUrl' => $counters->storeJoinUrl($st->store),
             'people'  => $this->people($st),
         ]);
     }
@@ -333,7 +334,7 @@ class StockTakeManagerWorkController extends Controller
                 'type'      => $t->type,
                 'status'    => $t->status,
                 'isOpen'    => $t->isOpen(),
-                'assignee'  => $t->assignee?->name,
+                'assignee'  => $t->assignee?->name ?? 'Anyone at the branch',
                 'covers'    => $t->aisles->isNotEmpty()
                     ? $t->aisles->sortBy('sort_order')->map(fn (Aisle $a) => $a->is_quick ? 'Quick count (any aisle)' : $a->label())->implode(', ')
                     : "{$t->products_count} products",

@@ -84,7 +84,7 @@ class TasksRelationManager extends RelationManager
                         default                     => 'Count',
                     })
                     ->color(fn ($state) => $state === StockTakeTask::TYPE_RECOUNT ? 'warning' : 'gray'),
-                TextColumn::make('assignee.name')->visibleFrom('md')->label('Given to')->weight('bold'),
+                TextColumn::make('assignee.name')->visibleFrom('md')->label('Given to')->weight('bold')->placeholder('Anyone at the branch'),
                 TextColumn::make('covers')->visibleFrom('md')
                     ->label('Aisles')
                     ->state(fn (StockTakeTask $record) => $record->aisles->isNotEmpty()

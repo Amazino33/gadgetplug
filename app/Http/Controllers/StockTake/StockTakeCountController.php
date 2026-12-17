@@ -349,6 +349,13 @@ class StockTakeCountController extends Controller
         $task = StockTakeTask::query()->where('vendor_id', $vendor->id)->findOrFail($id);
 
         abort_if($task->type === StockTakeTask::TYPE_MAPPING, 404);
+
+        // A task for the branch: opening it picks it up.
+        if ($task->isForStore()) {
+            abort_unless(StockTakeAccess::canPickUp($request->user(), $task), 403, 'This task is not open for you.');
+            $task = app(\App\Services\StockTake\StockTakeTaskPickup::class)->claim($request->user(), $task);
+        }
+
         abort_unless(StockTakeAccess::canWorkOn($request->user(), $task), 403, 'This task is not open for you.');
 
         return $task;

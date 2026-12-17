@@ -51,6 +51,10 @@ return Application::configure(basePath: dirname(__DIR__))
         // session started and the final response to set its cookie on.
         $middleware->web(append: [EnsureDeviceToken::class]);
 
+        // A session started with a counting code opens only Stock Take. Also
+        // on each Filament panel's own middleware list.
+        $middleware->web(append: [\App\Http\Middleware\ConfineCountingCodeSession::class]);
+
         // Paystack's webhook carries no session or token; it is authenticated by
         // its HMAC signature header (PaystackWebhookController).
         $middleware->validateCsrfTokens(except: ['paystack/webhook']);
@@ -107,6 +111,13 @@ return Application::configure(basePath: dirname(__DIR__))
         // sitting stuck for up to a day longer than that window blocks real
         // stock from real buyers the whole time it waits.
         $schedule->job(new ReleaseStaleReservationsJob)->hourly();
+
+        // Count schedules (Stock Take, Phase 5): each runs once per Lagos day,
+        // so an hourly tick that mostly does nothing is safe, and a missed
+        // tick catches up within the hour.
+        $schedule->command('stock-take:run-schedules')
+            ->hourly()
+            ->withoutOverlapping();
 
         // Packed but not handed over: a reminder to admin dispatch, not the
         // storekeeper. The command keeps its own interval between reminders.

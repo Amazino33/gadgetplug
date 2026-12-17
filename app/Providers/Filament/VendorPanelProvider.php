@@ -62,6 +62,7 @@ class VendorPanelProvider extends PanelProvider
                 AddQueuedCookiesToResponse::class,
                 StartSession::class,
                 AuthenticateSession::class,
+                \App\Http\Middleware\ConfineCountingCodeSession::class,
                 ShareErrorsFromSession::class,
                 VerifyCsrfToken::class,
                 SubstituteBindings::class,
@@ -161,6 +162,14 @@ class VendorPanelProvider extends PanelProvider
                     ->icon('heroicon-o-device-phone-mobile')
                     ->group('Inventory')
                     ->sort(5)
+                    // Counts waiting for this person (Phase 5).
+                    ->badge(function (): ?string {
+                        $user = auth()->user();
+                        $vendor = filament()->getTenant();
+                        $pending = $user && $vendor ? \App\Services\StockTake\StockTakePending::for($user, $vendor) : null;
+
+                        return $pending ? (string) $pending['tasks'] : null;
+                    })
                     ->visible(function () {
                         $user = auth()->user();
                         $vendor = filament()->getTenant();
@@ -216,6 +225,11 @@ class VendorPanelProvider extends PanelProvider
             ->renderHook(
                 PanelsRenderHook::CONTENT_START,
                 fn() => view('filament.vendor.partials.free-shop-banner', ['vendor' => filament()->getTenant()]),
+            )
+            // A stock count waiting for this person (Phase 5), on every page.
+            ->renderHook(
+                PanelsRenderHook::CONTENT_START,
+                fn() => view('filament.vendor.partials.stock-take-banner'),
             )
             // driver.js and the tour registry, scoped to this panel. Deliberately
             // not in resources/js/app.js: that bundle is shared with the

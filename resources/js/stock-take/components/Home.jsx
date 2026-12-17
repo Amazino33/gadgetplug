@@ -52,7 +52,9 @@ export default function Home({ home, offline = false, local = { waiting: {}, han
                                     </span>
                                 </div>
                                 <p className="mt-2 text-base font-bold text-gray-800 dark:text-gray-100">
-                                    {task.aisles.some((a) => a.quick)
+                                    {task.listed
+                                        ? `${task.products_count} product${task.products_count === 1 ? '' : 's'} to count · any aisle`
+                                        : task.aisles.some((a) => a.quick)
                                         ? 'Quick count · any aisle: count and map as you go'
                                         : task.aisles.length > 0
                                         ? task.aisles.map((a) => a.label).join(', ')
@@ -62,6 +64,7 @@ export default function Home({ home, offline = false, local = { waiting: {}, han
                                     {task.stock_take ? `${task.stock_take.reference} · ${task.stock_take.name}` : 'Not part of a stock take'}
                                     {task.store ? ` · ${task.store}` : ''}
                                 </p>
+                                {task.for_store && <p className="mt-2 text-base font-semibold text-teal-700">For anyone at the branch — tap to pick it up</p>}
                                 {task.status === 'in_progress' && <p className="mt-2 text-base font-semibold text-teal-700">Started — tap to carry on</p>}
                                 {local.waiting[task.id] > 0 && <p className="mt-1 text-base font-semibold text-gray-700 dark:text-gray-200">⬆ {local.waiting[task.id]} waiting to upload</p>}
                                 {local.handIn[task.id] === 'queued' && <p className="mt-1 text-base font-semibold text-amber-800 dark:text-amber-200">Submitted on this phone, waiting for signal</p>}

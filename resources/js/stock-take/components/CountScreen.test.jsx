@@ -293,6 +293,19 @@ describe('Undo instead of "Are you sure?"', () => {
 });
 
 describe('What a scan means here', () => {
+    it('a list count (from a schedule) refuses a product not on its list, and counts one that is', async () => {
+        const listed = makePack({ quick: true, list: [8], aisles: [{ id: 4, label: 'Drinks', quick: true, expected: [] }] });
+        show(listed);
+        await screen.findByText(/Nothing counted yet/);
+
+        scan('111');
+        expect((await screen.findByRole('status')).textContent).toMatch('Coke 50cl is not on this count — skip');
+        expect(screen.queryByRole('region', { name: 'Count Coke 50cl' })).toBeNull();
+
+        scan('222');
+        expect(await panel('Fanta 50cl')).toBeTruthy();
+    });
+
     it('refuses, on the phone, a product the pack says is already counted', async () => {
         show();
         await screen.findByText(/Nothing counted yet/);

@@ -480,6 +480,13 @@ final class StockTakeCounter
             ];
         }
 
+        if ($task->isListed() && ! $task->products()->whereKey($product->id)->exists()) {
+            return [
+                'status'  => 'not_on_list',
+                'product' => $this->catalogue->format($product, $unitId),
+            ];
+        }
+
         if (! $task->isRecount() && $task->stockTake && ($done = StockTakeScope::countedWhere($task->stockTake, $product->id))) {
             return [
                 'status'     => 'already_done',
@@ -530,6 +537,11 @@ final class StockTakeCounter
             }
 
             return;
+        }
+
+        // A list count (from a schedule) counts its list and nothing else.
+        if ($task->isListed() && ! $task->products()->whereKey($product->id)->exists()) {
+            throw ValidationException::withMessages(['product_id' => "{$product->name} is not on this count."]);
         }
 
         if ($task->stockTake && ($done = StockTakeScope::countedWhere($task->stockTake, $product->id))) {

@@ -308,6 +308,14 @@ Route::get('/admin-api/products-catalogue', App\Http\Controllers\Admin\AdminProd
 Route::get('/stock-take/{vendor:slug}/join', [App\Http\Controllers\StockTake\StockTakeJoinController::class, 'show'])->name('stock-take.join');
 Route::post('/stock-take/{vendor:slug}/join', [App\Http\Controllers\StockTake\StockTakeJoinController::class, 'join'])
     ->middleware('throttle:20,1')->name('stock-take.join.attempt');
+// Each branch's own QR (Phase 5): that branch's counters and staff only.
+Route::get('/stock-take/{vendor:slug}/branch/{store}/join', [App\Http\Controllers\StockTake\StockTakeJoinController::class, 'storeShow'])
+    ->whereNumber('store')->name('stock-take.store-join');
+Route::post('/stock-take/{vendor:slug}/branch/{store}/join', [App\Http\Controllers\StockTake\StockTakeJoinController::class, 'storeJoin'])
+    ->whereNumber('store')->middleware('throttle:20,1')->name('stock-take.store-join.attempt');
+// A branch's QR to print (store name large): for whoever manages counters there.
+Route::get('/stock-take/{vendor:slug}/branch/{store}/qr', [App\Http\Controllers\StockTake\StockTakeQrController::class, 'show'])
+    ->whereNumber('store')->middleware('auth')->name('stock-take.store-qr');
 Route::post('/stock-take/{vendor:slug}/sign-out', [App\Http\Controllers\StockTake\StockTakeJoinController::class, 'signOut'])
     ->middleware('auth')->name('stock-take.sign-out');
 
