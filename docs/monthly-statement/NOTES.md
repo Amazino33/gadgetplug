@@ -145,11 +145,17 @@ together, in one step, only when the owner says so.
   the month's end = its last day) / every N days; days to finish; dearest first; pause, edit,
   delete (soft). Manual one-off stock takes unchanged.
 - **Runs** (`StockTakeSchedules`, `php artisan stock-take:run-schedules`, hourly): once per
-  schedule per Lagos day (`stock_take_schedule_runs`, unique schedule + day). Every scope becomes
-  a product list. No open count at the branch: opens one (`schedule_id` set, scope = the list, or
+  schedule per Lagos day (`stock_take_schedule_runs`, unique schedule + day). Missed days are not
+  skipped and not piled up: if the scheduler missed occurrences, the most recent one runs once,
+  late (`is_catch_up`, note "Catch-up for …"), its window starting the day it runs. Never for an
+  occurrence before the schedule was set up, last edited or turned back on (`counts_from`).
+  Every scope becomes a product list. "Everything" = products on the branch's shelf map, any
+  stock other than zero at the branch (below zero included), and every non-archived product
+  whose home branch it is, even at zero (zero-stock counts find stock with no record);
+  categories use the same set. No open count at the branch: opens one (`schedule_id` set, scope = the list, or
   the whole branch for "everything"). A count open: the schedule feeds it — products already
   counted in it or already on an open task are skipped, the end date moves out, a list scope
-  widens. Tasks of 25 products, for the branch (`assigned_to` empty), each a Quick count (own
+  widens. Tasks of the schedule's "products per task" (default 25), for the branch (`assigned_to` empty), each a Quick count (own
   area, walks the branch) limited to its list (`stock_take_task_products`, `order_by_value`).
   A scheduled count closes itself once no count is with anyone, one was handed in, and nothing
   waits for a decision.

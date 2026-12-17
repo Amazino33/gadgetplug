@@ -28,16 +28,20 @@ use Illuminate\Support\Facades\DB;
  * products join as new tasks, less those already counted in it or already on
  * an open task, and the count's end date moves out to cover the new window.
  *
- * Every scope becomes a product list, split into tasks of TASK_SIZE for the
- * branch (not for a person): whoever opens one first picks it up, so several
- * people can count at once. Each task is a Quick count limited to its list.
+ * Every scope becomes a product list, split into tasks of the schedule's
+ * task size (25 unless set) for the branch (not for a person): whoever opens
+ * one first picks it up, so several people can count at once. Each task is a
+ * Quick count limited to its list.
  *
  * A run is once per schedule per Lagos day (unique schedule + day), however
- * often the scheduler calls.
+ * often the scheduler calls. Days the scheduler missed are not piled up: the
+ * most recent missed occurrence runs once, late, marked as a catch-up, with
+ * its window starting the day it actually runs.
  */
 final class StockTakeSchedules
 {
-    public const TASK_SIZE = 25;
+    /** How far back a missed occurrence is looked for. */
+    private const CATCH_UP_DAYS = 400;
 
     /** Does this schedule come due on $day (Y-m-d, Lagos)? */
     public static function isDue(StockTakeSchedule $schedule, string $day): bool
@@ -72,8 +76,17 @@ final class StockTakeSchedules
         $storeId = (int) $schedule->store_id;
         $ids = collect($schedule->scope_ids ?? [])->map(fn ($id) => (int) $id)->filter()->values();
 
+        // What the branch has on a shelf map, any stock other than zero there
+        // (below zero included), and every product whose home is this branch
+        // even at zero: a zero-stock count is how stock with no record is found.
         $atBranch = fn () => StockTakeScope::mappedAt($storeId)
-            ->merge(StockTakeScope::stockedQuery($vendorId, $storeId)->pluck('products.id')->map(fn ($id) => (int) $id));
+            ->merge(StockTakeScope::stockedQuery($vendorId, $storeId)->pluck('products.id')->map(fn ($id) => (int) $id))
+            ->merge(Product::query()
+                ->where('vendor_id', $vendorId)
+                ->where('store_id', $storeId)
+                ->where(fn ($query) => $query->where('status', '!=', 'archived')->orWhereNull('status'))
+                ->pluck('id')
+                ->map(fn ($id) => (int) $id));
 
         $found = match ($schedule->scope) {
             StockTakeSchedule::SCOPE_EVERYTHING => $atBranch(),
@@ -120,11 +133,12 @@ final class StockTakeSchedules
         $schedules = StockTakeSchedule::query()
             ->active()
             ->with(['vendor', 'store', 'creator'])
-            ->get()
-            ->filter(fn (StockTakeSchedule $schedule) => $schedule->vendor?->hasStockTake() && $schedule->store && self::isDue($schedule, $day));
+            ->get();
 
         foreach ($schedules as $schedule) {
-            if ($this->run($schedule, $day) !== null) {
+            $occurrence = self::dueOccurrence($schedule, $day);
+
+            if ($occurrence !== null && $this->run($schedule, $occurrence, $day, $occurrence !== $day) !== null) {
                 $ran++;
             }
         }
@@ -133,15 +147,56 @@ final class StockTakeSchedules
     }
 
     /**
-     * Run one schedule for one day. Null when it already ran that day.
+     * The occurrence to run today: today, if the schedule is due today;
+     * otherwise the most recent missed one since it last ran (never before it
+     * started, was set up, or was last edited or turned back on), or null. Only ever one: missed days do not pile up.
      */
-    public function run(StockTakeSchedule $schedule, string $day): ?StockTakeScheduleRun
+    public static function dueOccurrence(StockTakeSchedule $schedule, string $today): ?string
+    {
+        if (! $schedule->vendor?->hasStockTake() || ! $schedule->store) {
+            return null;
+        }
+
+        if (self::isDue($schedule, $today)) {
+            return $today;
+        }
+
+        $lastRun = $schedule->runs()->max('run_on');
+        $floor = collect([
+            $schedule->starts_on->toDateString(),
+            BusinessDate::of($schedule->created_at),
+            $schedule->counts_from?->toDateString(),
+            $lastRun ? CarbonImmutable::parse($lastRun)->addDay()->toDateString() : null,
+        ])->filter()->max();
+
+        $day = CarbonImmutable::parse($today)->subDay();
+
+        for ($i = 0; $i < self::CATCH_UP_DAYS && $day->toDateString() >= $floor; $i++, $day = $day->subDay()) {
+            if (self::isDue($schedule, $day->toDateString())) {
+                return $day->toDateString();
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Run one schedule for one occurrence ($day). Null when that occurrence
+     * already ran. A catch-up runs late: its window starts $startsOn (today).
+     */
+    public function run(StockTakeSchedule $schedule, string $day, ?string $startsOn = null, bool $catchUp = false): ?StockTakeScheduleRun
     {
         $schedule->loadMissing(['store', 'creator']);
+        $startsOn ??= $day;
 
         try {
-            return DB::transaction(function () use ($schedule, $day) {
-                $run = StockTakeScheduleRun::create(['stock_take_schedule_id' => $schedule->id, 'run_on' => $day]);
+            return DB::transaction(function () use ($schedule, $day, $startsOn, $catchUp) {
+                $run = StockTakeScheduleRun::create([
+                    'stock_take_schedule_id' => $schedule->id,
+                    'run_on' => $day,
+                    'is_catch_up' => $catchUp,
+                ]);
+                $late = $catchUp ? 'Catch-up for '.CarbonImmutable::parse($day)->format('D j M').', which was missed. ' : '';
 
                 $open = StockTake::query()->where('store_id', $schedule->store_id)->open()->lockForUpdate()->first();
 
@@ -151,15 +206,15 @@ final class StockTakeSchedules
                 }
 
                 $products = self::productsFor($schedule);
-                $endsOn = CarbonImmutable::parse($day)->addDays(max(1, (int) $schedule->window_days) - 1)->toDateString();
+                $endsOn = CarbonImmutable::parse($startsOn)->addDays(max(1, (int) $schedule->window_days) - 1)->toDateString();
 
                 if ($products->isEmpty()) {
-                    $run->update(['stock_take_id' => $open?->id, 'note' => 'Nothing to count in this schedule\'s scope.']);
+                    $run->update(['stock_take_id' => $open?->id, 'note' => $late.'Nothing to count in this schedule\'s scope.']);
 
                     return $run;
                 }
 
-                $stockTake = $open ?? $this->openFor($schedule, $day, $endsOn, $products);
+                $stockTake = $open ?? $this->openFor($schedule, $startsOn, $endsOn, $products);
 
                 if ($open) {
                     $this->widen($open, $schedule, $products, $endsOn);
@@ -176,7 +231,7 @@ final class StockTakeSchedules
                     'stock_take_id' => $stockTake->id,
                     'products_added' => $toAdd->count(),
                     'tasks_created' => $tasks->count(),
-                    'note' => $toAdd->isEmpty() ? 'Everything in scope is already counted or being counted.' : null,
+                    'note' => ($late.($toAdd->isEmpty() ? 'Everything in scope is already counted or being counted.' : '')) ?: null,
                 ]);
 
                 if ($tasks->isNotEmpty()) {
@@ -301,7 +356,7 @@ final class StockTakeSchedules
             ->pluck('id');
 
         $day = CarbonImmutable::parse($stockTake->start_date)->format('j M');
-        $chunks = $ordered->chunk(self::TASK_SIZE)->values();
+        $chunks = $ordered->chunk(max(1, (int) ($schedule->task_size ?: StockTakeSchedule::DEFAULT_TASK_SIZE)))->values();
 
         return $chunks->map(function (Collection $chunk, int $i) use ($schedule, $stockTake, $dueOn, $day, $chunks) {
             $area = Aisle::create([

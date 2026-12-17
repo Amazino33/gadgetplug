@@ -205,6 +205,15 @@ class CountScheduleResource extends Resource
                     ->required(),
             ]),
 
+            TextInput::make('task_size')
+                ->label('Products per task')
+                ->helperText('Each count is split into tasks of this many products. Smaller tasks let more people count at once.')
+                ->integer()
+                ->minValue(5)
+                ->maxValue(200)
+                ->default(StockTakeSchedule::DEFAULT_TASK_SIZE)
+                ->required(),
+
             Toggle::make('high_value_first')
                 ->label('Dearest products first')
                 ->helperText('Lists the products by price, highest first, so the valuable stock is counted early.'),
@@ -246,9 +255,14 @@ class CountScheduleResource extends Resource
                     ->icon(fn (StockTakeSchedule $record) => $record->is_paused ? 'heroicon-o-play' : 'heroicon-o-pause')
                     ->color('gray')
                     ->visible(fn (StockTakeSchedule $record) => static::canEdit($record))
-                    ->action(fn (StockTakeSchedule $record) => $record->update(['is_paused' => ! $record->is_paused, 'updated_by' => auth()->id()])),
+                    // Turned back on: nothing from while it was paused is caught up.
+                    ->action(fn (StockTakeSchedule $record) => $record->update(array_filter([
+                        'is_paused' => ! $record->is_paused,
+                        'counts_from' => $record->is_paused ? BusinessDate::today() : null,
+                        'updated_by' => auth()->id(),
+                    ], fn ($value) => $value !== null))),
                 EditAction::make()
-                    ->mutateDataUsing(fn (array $data) => static::clean($data) + ['updated_by' => auth()->id()]),
+                    ->mutateDataUsing(fn (array $data) => static::clean($data) + ['updated_by' => auth()->id(), 'counts_from' => BusinessDate::today()]),
                 DeleteAction::make()
                     ->modalDescription('It makes no more counts. Counts it already made are kept.'),
             ])

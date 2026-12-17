@@ -117,6 +117,87 @@ test('a run opens a count for the branch with list tasks nobody has picked up ye
         ->and(StockTakeScheduleRun::count())->toBe(1);
 });
 
+test('each schedule splits its count into tasks of its own size', function () {
+    $ctx = stockTakeContext();
+    collect(range(1, 30))->each(fn ($i) => stProduct($ctx, "P{$i}"));
+    scSchedule($ctx, ['task_size' => 10]);
+
+    app(StockTakeSchedules::class)->runDue('2026-12-07');
+
+    expect(StockTakeTask::count())->toBe(3)
+        ->and(StockTakeTask::all()->every(fn ($task) => $task->products()->count() === 10))->toBeTrue();
+});
+
+test('everything includes this branch\'s own products at zero, and anything below zero here', function () {
+    $ctx = stockTakeContext();
+    $other = Store::create(['vendor_id' => $ctx['vendor']->id, 'name' => 'Itel Home', 'slug' => 'itel-home-'.uniqid()]);
+
+    $zeroHere = stProduct($ctx, 'Zero, home here', 0);
+    $negative = stProduct($ctx, 'Below zero here', 0);
+    $negative->update(['store_id' => $other->id]);
+    \App\Models\ProductStoreStock::updateOrCreate(['product_id' => $negative->id, 'store_id' => $ctx['store']->id], ['quantity' => -3, 'reserved' => 0]);
+    $zeroElsewhere = stProduct($ctx, 'Zero, home elsewhere', 0);
+    $zeroElsewhere->update(['store_id' => $other->id]);
+    $archived = stProduct($ctx, 'Archived, zero', 0);
+    $archived->update(['status' => 'archived']);
+
+    $ids = StockTakeSchedules::productsFor(scSchedule($ctx));
+
+    expect($ids)->toContain($zeroHere->id)
+        ->toContain($negative->id)
+        ->not->toContain($zeroElsewhere->id)
+        ->not->toContain($archived->id);
+});
+
+test('missed runs are not piled up: the most recent missed occurrence runs once, late, marked as a catch-up', function () {
+    $ctx = stockTakeContext();
+    stProduct($ctx, 'A');
+
+    Carbon::setTestNow('2026-11-20 10:00:00');
+    scSchedule($ctx, ['starts_on' => '2026-11-23', 'window_days' => 2]);   // Mondays
+
+    // Nothing ran on Mon 23 Nov, Mon 30 Nov or Mon 7 Dec. Wednesday 9 Dec:
+    Carbon::setTestNow('2026-12-09 09:00:00');
+    $engine = app(StockTakeSchedules::class);
+
+    expect($engine->runDue('2026-12-09'))->toBe(1)
+        ->and($engine->runDue('2026-12-09'))->toBe(0);
+
+    $run = StockTakeScheduleRun::sole();
+    expect($run->run_on->toDateString())->toBe('2026-12-07')
+        ->and($run->is_catch_up)->toBeTrue()
+        ->and($run->note)->toContain('Catch-up for Mon 7 Dec')
+        // The staff still get their days: from the day it really ran.
+        ->and(StockTake::sole()->end_date->toDateString())->toBe('2026-12-10');
+
+    // Next Monday is on time, not a catch-up.
+    Carbon::setTestNow('2026-12-14 09:00:00');
+    expect($engine->runDue('2026-12-14'))->toBe(1)
+        ->and(StockTakeScheduleRun::query()->whereDate('run_on', '2026-12-14')->sole()->is_catch_up)->toBeFalse();
+});
+
+test('nothing from while a schedule was paused, or before it was set up, is caught up', function () {
+    $ctx = stockTakeContext();
+    stProduct($ctx, 'A');
+    $engine = app(StockTakeSchedules::class);
+
+    // Set up on Wednesday 9 Dec, starting back on 1 Dec: Mon 7 Dec is before it existed.
+    Carbon::setTestNow('2026-12-09 09:00:00');
+    $late = scSchedule($ctx, ['starts_on' => '2026-12-01']);
+    expect($engine->runDue('2026-12-09'))->toBe(0);
+
+    // Paused through Mon 14 Dec, turned back on Tuesday 15 Dec: Mon 14 Dec is not caught up.
+    $paused = scSchedule($ctx, ['name' => 'Paused one', 'starts_on' => '2026-12-01', 'is_paused' => true]);
+    Carbon::setTestNow('2026-12-15 09:00:00');
+    $paused->update(['is_paused' => false, 'counts_from' => '2026-12-15']);
+
+    $engine->runDue('2026-12-15');
+
+    expect($paused->runs()->count())->toBe(0)
+        // The other one was on through Mon 14 Dec and missed it: that is caught up.
+        ->and($late->runs()->sole()->is_catch_up)->toBeTrue();
+});
+
 test('chosen products, aisles and categories become the count\'s list; services never do', function () {
     $ctx = stockTakeContext();
     $phone = stProduct($ctx, 'Itel A70');

@@ -12,7 +12,8 @@ use Illuminate\Support\Facades\Schema;
 //                              code; paused, edited or deleted by a manager.
 //   stock_take_schedule_runs   one row per schedule per day it ran: the run is
 //                              idempotent (unique schedule + day), and the row
-//                              says what it added to which stock take.
+//                              says what it added to which stock take, and
+//                              whether it was a catch-up for a missed day.
 //   stock_takes.scope_product_ids  a stock take fed only by product-list
 //                              schedules counts those products, not the whole
 //                              branch (null: the whole branch, as before).
@@ -50,7 +51,12 @@ return new class extends Migration
             $table->date('starts_on');
             $table->unsignedSmallInteger('window_days');
             $table->boolean('high_value_first')->default(false);
+            // Products per task: smaller tasks let more people count at once.
+            $table->unsignedSmallInteger('task_size')->default(25);
             $table->boolean('is_paused')->default(false);
+            // Set when it is edited or turned back on: no catch-up for an
+            // occurrence before this (paused, or under the old settings).
+            $table->date('counts_from')->nullable();
             $table->foreignId('created_by')->constrained('users');
             $table->foreignId('updated_by')->nullable()->constrained('users')->nullOnDelete();
             $table->timestamps();
@@ -66,6 +72,9 @@ return new class extends Migration
             $table->foreignId('stock_take_id')->nullable()->constrained()->nullOnDelete();
             $table->unsignedInteger('products_added')->default(0);
             $table->unsignedInteger('tasks_created')->default(0);
+            // Run late for a missed day (the scheduler was down): once, for
+            // the most recent missed occurrence; run_on is that day.
+            $table->boolean('is_catch_up')->default(false);
             $table->string('note', 200)->nullable();
             $table->timestamps();
 

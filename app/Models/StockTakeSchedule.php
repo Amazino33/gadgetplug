@@ -48,13 +48,17 @@ class StockTakeSchedule extends Model
     protected $casts = [
         'scope_ids' => 'array',
         'starts_on' => 'date:Y-m-d',
+        'counts_from' => 'date:Y-m-d',
         'high_value_first' => 'boolean',
         'is_paused' => 'boolean',
         'weekday' => 'integer',
         'month_day' => 'integer',
         'interval_days' => 'integer',
         'window_days' => 'integer',
+        'task_size' => 'integer',
     ];
+
+    public const DEFAULT_TASK_SIZE = 25;
 
     public function scopeActive(Builder $query): Builder
     {

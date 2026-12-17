@@ -12,7 +12,7 @@ class StockTakeScheduleRun extends Model
 {
     protected $guarded = [];
 
-    protected $casts = ['run_on' => 'date:Y-m-d'];
+    protected $casts = ['run_on' => 'date:Y-m-d', 'is_catch_up' => 'boolean'];
 
     public function schedule(): BelongsTo
     {
