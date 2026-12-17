@@ -140,13 +140,26 @@ test('everything includes this branch\'s own products at zero, and anything belo
     $zeroElsewhere->update(['store_id' => $other->id]);
     $archived = stProduct($ctx, 'Archived, zero', 0);
     $archived->update(['status' => 'archived']);
+    $archivedHeld = stProduct($ctx, 'Archived, still 4 here', 4);
+    $archivedHeld->update(['status' => 'archived']);
+
+    // Even on a shelf map, an archived product at zero is not counted.
+    $aisle = stAisle($ctx, 'Aisle 1');
+    \DB::table('aisle_products')->insert(['vendor_id' => $ctx['vendor']->id, 'aisle_id' => $aisle->id, 'product_id' => $archived->id, 'mapped_at' => now(), 'created_at' => now(), 'updated_at' => now()]);
+
+    $phones = Category::create(['name' => 'Phones']);
+    $archivedHeld->update(['category_id' => $phones->id]);
+    $archived->update(['category_id' => $phones->id]);
 
     $ids = StockTakeSchedules::productsFor(scSchedule($ctx));
+    $inCategory = StockTakeSchedules::productsFor(scSchedule($ctx, ['scope' => StockTakeSchedule::SCOPE_CATEGORIES, 'scope_ids' => [$phones->id]]));
 
     expect($ids)->toContain($zeroHere->id)
         ->toContain($negative->id)
+        ->toContain($archivedHeld->id)
         ->not->toContain($zeroElsewhere->id)
-        ->not->toContain($archived->id);
+        ->not->toContain($archived->id)
+        ->and($inCategory->all())->toBe([$archivedHeld->id]);
 });
 
 test('missed runs are not piled up: the most recent missed occurrence runs once, late, marked as a catch-up', function () {

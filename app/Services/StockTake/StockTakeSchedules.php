@@ -108,11 +108,20 @@ final class StockTakeSchedules
             default => collect(),
         };
 
-        // Only this shop's own countable goods, whatever the list says.
+        // Only this shop's own countable goods, whatever the list says. An
+        // archived product is counted only while the branch still holds stock
+        // of it (other than zero): if it has stock it is physically there.
         return Product::query()
             ->where('vendor_id', $vendorId)
             ->whereNull('source_product_id')
             ->where(fn ($query) => $query->where('is_service', false)->orWhereNull('is_service'))
+            ->where(fn ($query) => $query->where('status', '!=', 'archived')
+                ->orWhereNull('status')
+                ->orWhereExists(fn ($stock) => $stock->selectRaw('1')
+                    ->from('product_store_stock')
+                    ->whereColumn('product_store_stock.product_id', 'products.id')
+                    ->where('product_store_stock.store_id', $storeId)
+                    ->where('product_store_stock.quantity', '!=', 0)))
             ->whereIn('id', $found->unique()->values()->all() ?: [0])
             ->pluck('id')
             ->map(fn ($id) => (int) $id)

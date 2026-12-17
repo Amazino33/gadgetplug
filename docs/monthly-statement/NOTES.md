@@ -152,7 +152,13 @@ together, in one step, only when the owner says so.
   Every scope becomes a product list. "Everything" = products on the branch's shelf map, any
   stock other than zero at the branch (below zero included), and every non-archived product
   whose home branch it is, even at zero (zero-stock counts find stock with no record);
-  categories use the same set. No open count at the branch: opens one (`schedule_id` set, scope = the list, or
+  categories use the same set. An archived product is counted only while the branch holds
+  stock of it (other than zero); at zero it is left out, even if it is on a shelf map.
+- **Opening stock and the ledger** (checked 2026-12-17): no screen creates a product with
+  stock. The product form has no stock field (starts at 0), Purchases creates at 0 and then
+  receives, a linked listing starts at 0; the product import records opening stock as a
+  ledgered `stock_adjustment` (reason `opening_stock`). Only code-level `Product::create` with
+  `stock_quantity` (seeders, tests) writes a stock row with no ledger row (ProductObserver). No open count at the branch: opens one (`schedule_id` set, scope = the list, or
   the whole branch for "everything"). A count open: the schedule feeds it — products already
   counted in it or already on an open task are skipped, the end date moves out, a list scope
   widens. Tasks of the schedule's "products per task" (default 25), for the branch (`assigned_to` empty), each a Quick count (own
