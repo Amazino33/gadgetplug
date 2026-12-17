@@ -273,6 +273,9 @@ Phase 5a (2026-12-17, `a6c089cc`): `pest --parallel`, same 24, 4058 passed, 32 m
 extra failure, `AccountAffiliatePointsPanelTest` "converting below the minimum…": "Permission
 denied" reading a cached QR image while another parallel worker held it (Windows file lock). It
 passes alone and in the final run; flaky under parallel on Windows, not a code fault.
+Phase 5a as pushed (2026-12-17, rebased onto `9aa5519e`, task size / zero-stock / catch-up
+added): `pest --parallel`, same 24, 4065 passed, 29 min
+(`storage/gate/statement-p5a-push-20261217-0826.xml`).
 
 1. `Assistant\AssistantTest` > send with all on saves 2 messages with correct role and store_id snapshot
 2. `Auth\AuthenticationTest` > users can authenticate using the login screen
