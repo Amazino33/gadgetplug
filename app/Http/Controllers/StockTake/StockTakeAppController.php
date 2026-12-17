@@ -49,10 +49,14 @@ class StockTakeAppController extends Controller
                 'apiBase'    => url("/stock-take/{$vendor->slug}/api"),
                 // A counter has no panel: the phone app gives them Sign out, and
                 // remembers where to sign in again if the session ends.
-                'isCounter'  => $request->user()->isCounter(),
+                // Signed in with a counting code (a counter, or staff on a branch
+                // QR): Sign out, never "Back to panel" — the panel is closed to
+                // a code session (ConfineCountingCodeSession).
+                'isCounter'  => $codeSession = ($request->user()->isCounter()
+                    || $request->session()->has(\App\Http\Middleware\ConfineCountingCodeSession::SESSION_KEY)),
                 'signOutUrl' => url("/stock-take/{$vendor->slug}/sign-out"),
                 // Where this phone signed in (a branch QR, or the shop-wide one).
-                'signInUrl'  => $request->user()->isCounter()
+                'signInUrl'  => $codeSession
                     ? ((string) $request->cookie('stock_take_join') ?: app(\App\Services\StockTake\StockTakeCounters::class)->joinUrl($vendor))
                     : null,
             ],

@@ -403,7 +403,8 @@ test('staff signed in with a counting code reach Stock Take and nothing else', f
 
     $this->assertAuthenticatedAs($ctx['keeperA']);
 
-    $this->get(route('stock-take.index', ['vendor' => $ctx['vendor']->slug]))->assertOk();
+    // The app offers Sign out, not "Back to panel".
+    $this->get(route('stock-take.index', ['vendor' => $ctx['vendor']->slug]))->assertOk()->assertSee('"isCounter":true', false);
 
     // The panel sends them back to Stock Take; JSON elsewhere is refused.
     $this->get("/plug/{$ctx['vendor']->slug}")->assertRedirect(route('stock-take.index', ['vendor' => $ctx['vendor']->slug]));
