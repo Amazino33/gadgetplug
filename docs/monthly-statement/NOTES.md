@@ -302,6 +302,12 @@ added): `pest --parallel`, same 24, 4065 passed, 29 min
 (`storage/gate/statement-p5a-push-20261217-0826.xml`).
 Archived products counted while stock is held (2026-12-17): same 24, 4065 passed, 31 min
 (`storage/gate/statement-p5a-archived-20261217-0939.xml`).
+Record repairs + count dates (2026-12-18): the baseline 24 and one more,
+`Storefront\PhotoRequirementTest` "feed: a product without a photo never becomes a post" —
+flaky, not this change: the feed places products by a random `feed_bucket`, and run alone it
+failed 1 time in 8 on code this change does not touch. 4067 passed, 28 min
+(`storage/gate/statement-repairs-20261218-0614.xml`). **Fix that test's randomness in the
+cleanup task.**
 
 1. `Assistant\AssistantTest` > send with all on saves 2 messages with correct role and store_id snapshot
 2. `Auth\AuthenticationTest` > users can authenticate using the login screen
