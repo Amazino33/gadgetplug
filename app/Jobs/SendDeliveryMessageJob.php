@@ -74,8 +74,9 @@ class SendDeliveryMessageJob implements ShouldQueue
         $message = DeliveryMessage::find($this->deliveryMessageId);
 
         // Deleted since dispatch, already delivered by an earlier attempt whose
-        // acknowledgement we lost, combined into another, or held while paused.
-        if (! $message || in_array($message->status, ['sent', 'link_generated', DeliveryMessage::STATUS_MERGED, DeliveryMessage::STATUS_HELD, 'failed'], true)) {
+        // acknowledgement we lost, combined into another, held while paused, or
+        // cancelled (or sent by hand) from the admin WhatsApp messages page.
+        if (! $message || in_array($message->status, ['sent', 'link_generated', DeliveryMessage::STATUS_MERGED, DeliveryMessage::STATUS_HELD, DeliveryMessage::STATUS_CANCELLED, 'failed'], true)) {
             return;
         }
 
@@ -154,7 +155,7 @@ class SendDeliveryMessageJob implements ShouldQueue
     public function failed(Throwable $e): void
     {
         DeliveryMessage::whereKey($this->deliveryMessageId)
-            ->whereNotIn('status', ['sent', 'link_generated', DeliveryMessage::STATUS_MERGED, DeliveryMessage::STATUS_HELD])
+            ->whereNotIn('status', ['sent', 'link_generated', DeliveryMessage::STATUS_MERGED, DeliveryMessage::STATUS_HELD, DeliveryMessage::STATUS_CANCELLED])
             ->update(['status' => 'failed']);
 
         Log::warning('Delivery message gave up after retries.', [

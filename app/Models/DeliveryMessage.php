@@ -21,13 +21,16 @@ class DeliveryMessage extends Model
     /** Not sent on its own: combined into another message to the same number. */
     public const STATUS_MERGED = 'merged';
 
+    /** Not sent: an admin cancelled it from the WhatsApp messages page before it went. */
+    public const STATUS_CANCELLED = 'cancelled';
+
     /**
      * Every status a message can have. The column is a plain string (it was an
      * ENUM that never learned 'held' or 'merged', so MySQL refused both and
      * those messages were lost); this list is the check instead. A new status
      * goes here, and DeliveryMessageStatusTest fails if it does not.
      */
-    public const STATUSES = ['queued', 'sent', 'failed', 'link_generated', self::STATUS_HELD, self::STATUS_MERGED];
+    public const STATUSES = ['queued', 'sent', 'failed', 'link_generated', self::STATUS_HELD, self::STATUS_MERGED, self::STATUS_CANCELLED];
 
     public const CATEGORY_TRANSACTIONAL = 'transactional';
 

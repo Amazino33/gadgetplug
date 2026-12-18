@@ -103,6 +103,19 @@ class WhatsAppGate
         }
     }
 
+    /**
+     * A message went out without asking decide() (an admin pressed "Send now"):
+     * count it as the last send, so the next automated message still keeps its
+     * gap after it, and the same number still gets its breathing space.
+     */
+    public function noteSend(DeliveryMessage $message): void
+    {
+        $nowTs = now()->getTimestamp();
+
+        Cache::put(self::LAST_SEND_KEY, $nowTs, now()->addDay());
+        Cache::put(self::RECIPIENT_KEY.$message->to_number, $nowTs, now()->addDay());
+    }
+
     /** The message's own random gap, rolled once and kept so retries don't re-roll toward the low end. */
     public function gapFor(DeliveryMessage $message): int
     {
