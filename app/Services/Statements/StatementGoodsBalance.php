@@ -15,6 +15,7 @@ use App\Services\Reporting\PosReturnCosts;
 use App\Services\Reporting\SalesReportService;
 use App\Support\Pos\BusinessDate;
 use App\Support\Quantity;
+use App\Support\StockRepairs;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -92,7 +93,7 @@ final class StatementGoodsBalance
 
         $lines = array_fill_keys([
             'opening_shelf', 'opening_with_pickers', 'received', 'transfers_in', 'added_by_hand',
-            'transfers_out', 'written_off', 'with_pickers_end', 'on_shelf_end', 'found_by_counts',
+            'transfers_out', 'written_off', 'with_pickers_end', 'on_shelf_end', 'found_by_counts', 'record_repairs',
         ], 0.0);
 
         $uncosted = 0;
@@ -122,6 +123,8 @@ final class StatementGoodsBalance
                 'with_pickers_end' => $pickers['end'][$productId] ?? 0,
                 'on_shelf_end' => $end,
                 'found_by_counts' => $m['found_by_counts'] ?? 0,
+                // Out positive: what repairs took off the records (not a count).
+                'record_repairs' => -1 * (float) ($m['repairs'] ?? 0),
             ];
 
             if (array_filter($units, fn ($qty) => $qty != 0) === [] && ! isset($moves[$productId])) {
@@ -160,7 +163,7 @@ final class StatementGoodsBalance
             + $lines['transfers_in'] + $lines['added_by_hand'], 2);
 
         $accounted = round($sold['cogs'] + $sold['no_cost'] + $sold['price_changes'] + $lines['transfers_out']
-            + $lines['written_off'] + $lines['with_pickers_end'] + $lines['on_shelf_end'], 2);
+            + $lines['written_off'] + $lines['record_repairs'] + $lines['with_pickers_end'] + $lines['on_shelf_end'], 2);
 
         $difference = round($responsible - $accounted, 2);
 
@@ -199,6 +202,9 @@ final class StatementGoodsBalance
                 'cost_price_changes' => $sold['price_changes'],
                 'transfers_out' => $lines['transfers_out'],
                 'written_off' => $lines['written_off'],
+                // Record repairs: fixing the records, not a count. Positive
+                // when they took stock off the books, negative when they added.
+                'record_repairs' => $lines['record_repairs'],
                 'with_pickers_end' => $lines['with_pickers_end'],
                 'on_shelf_end' => $lines['on_shelf_end'],
                 'total' => $accounted,
@@ -289,6 +295,7 @@ final class StatementGoodsBalance
         $corrections = InventoryLedger::query()
             ->where('store_id', $store->id)
             ->whereIn('transaction_type', self::COUNT)
+            ->where(fn ($q) => StockRepairs::except($q))
             ->where(fn ($q) => $between($q, 'occurred_at'))
             ->get(['product_id', 'occurred_at'])
             ->map(fn (InventoryLedger $row) => ['product_id' => (int) $row->product_id, 'day' => BusinessDate::of($row->occurred_at)]);
@@ -308,9 +315,10 @@ final class StatementGoodsBalance
             ->where('store_id', $store->id)
             ->whereNotIn('transaction_type', InventoryLedger::RESERVATION_ONLY_TYPES)
             ->whereBetween('occurred_at', [$window->from, $window->to])
-            ->groupBy('product_id', 'transaction_type', DB::raw('CASE WHEN audit_session_id IS NULL THEN 0 ELSE 1 END'))
+            ->groupBy('product_id', 'transaction_type', DB::raw('CASE WHEN audit_session_id IS NULL THEN 0 ELSE 1 END'), DB::raw(StockRepairs::sqlFlag()))
             ->selectRaw('product_id, transaction_type')
             ->selectRaw('CASE WHEN audit_session_id IS NULL THEN 0 ELSE 1 END as from_count')
+            ->selectRaw(StockRepairs::sqlFlag().' as is_repair')
             ->selectRaw('SUM(CASE WHEN quantity_change > 0 THEN quantity_change ELSE 0 END) as qty_in')
             ->selectRaw('SUM(CASE WHEN quantity_change < 0 THEN quantity_change ELSE 0 END) as qty_out')
             ->toBase()
@@ -325,6 +333,8 @@ final class StatementGoodsBalance
             $type = (string) $row->transaction_type;
 
             match (true) {
+                // A record repair, new type or old: never found by a count.
+                (int) $row->is_repair === 1 => $this->add($moves, $id, 'repairs', $in - $out),
                 $type === 'restock' => $this->add($moves, $id, 'received', $in - $out),
                 $type === 'store_transfer' => [$this->add($moves, $id, 'transfers_in', $in), $this->add($moves, $id, 'transfers_out', $out)],
                 in_array($type, self::COUNT, true) => $this->add($moves, $id, 'found_by_counts', $in - $out),

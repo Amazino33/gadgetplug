@@ -166,8 +166,11 @@
                 @if ($goods['accounted']['written_off'] != 0)
                     <tr><td>Written off (damaged, expired, lost by pickers, by hand)</td><td class="num">{{ $money($goods['accounted']['written_off']) }}</td></tr>
                 @endif
+                @if (($goods['accounted']['record_repairs'] ?? 0) != 0)
+                    <tr><td>Record repairs (fixing records, not a count)</td><td class="num">{{ $money($goods['accounted']['record_repairs']) }}</td></tr>
+                @endif
                 <tr><td>Outside with pickers (open pickings) at the end</td><td class="num">{{ $money($goods['accounted']['with_pickers_end']) }}</td></tr>
-                <tr><td>On the shelf at the end (approved counts)</td><td class="num">{{ $money($goods['accounted']['on_shelf_end']) }}</td></tr>
+                <tr><td>On the shelf at the end (books, after the counts)</td><td class="num">{{ $money($goods['accounted']['on_shelf_end']) }}</td></tr>
                 <tr class="sum"><td>Accounted for</td><td class="num">{{ $money($goods['accounted']['total']) }}</td></tr>
                 <tr class="result">
                     @if (! $missingKnown)
@@ -195,6 +198,9 @@
                 @endswitch
                 @if ($goods['window']['extended'])
                     No approved count in {{ $meta['period']['label'] }}; the first after it was on {{ $date($goods['window']['to_date']) }}, so the goods run to that day.
+                @endif
+                @if (in_array($goods['coverage'], ['counted', 'partial'], true))
+                    Missing goods are what the counts found on the day each product was counted. Anything missing after a product's last count is not known until it is counted again.
                 @endif
                 @if (abs($goods['records_gap']) > 0.009)
                     {{ $money($goods['records_gap']) }} of this is not from a count: sale, picking and stock records that do not match.
@@ -412,6 +418,9 @@
     <tr class="row"><td>Sales synced over an hour late</td><td class="num">{{ $flags['late_syncs']['count'] }}</td></tr>
     <tr class="row"><td>Stock adjusted by hand</td><td class="num">{{ $flags['manual_adjustments']['count'] }} ({{ $qty($flags['manual_adjustments']['units']) }} units)</td></tr>
     <tr class="row"><td>Old Inventory Count corrections (approved by nobody: {{ $flags['legacy_count_adjustments']['approved_by_nobody'] }})</td><td class="num">{{ $flags['legacy_count_adjustments']['count'] }} ({{ $qty($flags['legacy_count_adjustments']['units']) }} units)</td></tr>
+    @isset ($flags['record_repairs'])
+        <tr class="row"><td>Record repairs (fixing records, not a count)</td><td class="num">{{ $flags['record_repairs']['count'] }} ({{ $qty($flags['record_repairs']['units']) }} units)</td></tr>
+    @endisset
     <tr class="row"><td>Picker part-payments not yet counted as cash</td><td class="num">{{ $flags['unfinished_picker_payments']['count'] }} · {{ $money($flags['unfinished_picker_payments']['total']) }}</td></tr>
 </table>
 
@@ -433,8 +442,8 @@
     </tbody></table>
 @endif
 
-@foreach (['manual_adjustments' => 'Stock adjusted by hand', 'legacy_count_adjustments' => 'Old Inventory Count corrections'] as $key => $title)
-    @if ($flags[$key]['items'] !== [])
+@foreach (['manual_adjustments' => 'Stock adjusted by hand', 'legacy_count_adjustments' => 'Old Inventory Count corrections', 'record_repairs' => 'Record repairs (not counts)'] as $key => $title)
+    @if (($flags[$key]['items'] ?? []) !== [])
         <h2>{{ $title }}</h2>
         <table class="small"><thead><tr><th>Day</th><th>Product</th><th>By</th><th>Note</th><th class="num">Units</th></tr></thead><tbody>
             @foreach ($flags[$key]['items'] as $m)

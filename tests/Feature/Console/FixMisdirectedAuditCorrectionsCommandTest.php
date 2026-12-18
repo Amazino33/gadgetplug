@@ -94,7 +94,9 @@ it('reverses the wrong store and applies the count where it was actually taken',
         ->and(stockAt($c['product'], $c['phones']))->toBe(5);
 
     expect(InventoryLedger::where('product_id', $c['product']->id)->where('reference', "Reversal — Audit #{$c['audit']->id}")->exists())->toBeTrue()
-        ->and(InventoryLedger::where('product_id', $c['product']->id)->where('reference', "Corrected — Audit #{$c['audit']->id}")->exists())->toBeTrue();
+        ->and(InventoryLedger::where('product_id', $c['product']->id)->where('reference', "Corrected — Audit #{$c['audit']->id}")->exists())->toBeTrue()
+        // A repair is its own type, never a count correction.
+        ->and(InventoryLedger::where('product_id', $c['product']->id)->where('reference', 'like', '%— Audit #%')->pluck('transaction_type')->unique()->all())->toBe(['stock_repair']);
 });
 
 it('resolves vendor and branch by name as well as id', function () {

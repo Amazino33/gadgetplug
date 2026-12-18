@@ -72,9 +72,11 @@ class StoreAccountCloseBalance
      * Both types are here because this codebase counts stock two different ways:
      * 'count_adjustment' comes from a settlement stock count, 'audit_correction'
      * from the two-person blind count on the Inventory Count page. They are the
-     * same kind of event and must be treated the same.
+     * same kind of event and must be treated the same. A data repair
+     * ('stock_repair', from 2026-12-18; before that it was written as
+     * 'audit_correction') fixes the records and is not goods moving either.
      */
-    private const CORRECTION_TYPES = ['count_adjustment', 'audit_correction'];
+    private const CORRECTION_TYPES = ['count_adjustment', 'audit_correction', 'stock_repair'];
 
     public function __construct(private readonly StoreReconciliation $reconciliation) {}
 

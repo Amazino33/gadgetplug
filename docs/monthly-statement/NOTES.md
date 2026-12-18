@@ -191,6 +191,25 @@ together, in one step, only when the owner says so.
   started with a code (counter or staff) opens only `stock-take.*` routes; the panel redirects to
   Stock Take, other JSON is refused.
 
+## Pulled forward from 5b (2026-12-18): record repairs, and when the counts were
+
+- Checked on production (Itel Home, November): one count day, 14 Nov, 50 corrections, all
+  "Audit Override" (old Inventory Count discrepancies a manager decided), net −36 units; the
+  other ~100 of the 151 counted products matched. No repair rows.
+- **Record repairs have their own type** `stock_repair` (MySQL enum migration
+  2026_12_18_100000; `inventory:fix-misdirected-audit` and `products:restore-overwritten`
+  write it). Older repairs stay `audit_correction` (ledger never edited) and are recognised by
+  reference: "Reversal — Audit #", "Corrected — Audit #", "Restore from overwrite — count #"
+  (`App\Support\StockRepairs`). Neither kind is "found by a count": the goods box shows
+  "Record repairs (fixing records, not a count)" on its own line, red flags list them apart from
+  the old count's corrections, the stock section files them under Other, and they are no
+  evidence that a product was counted. Account Close keeps treating them as corrections (not
+  goods moving), as before. Builder VERSION 3.
+- **The box says when the counts were.** "On the shelf at the end (books, after the counts)";
+  the count dates on screen as on the PDF; and "Missing goods are what the counts found on the
+  day each product was counted. Anything missing after a product's last count is not known
+  until it is counted again."
+
 ## For Phase 5b
 
 - Remove the "3×" hint from the task pack (`StockTakePack::ceiling`).
@@ -204,8 +223,7 @@ together, in one step, only when the owner says so.
   lowest priority; per-vendor daily ceiling set by the owner; owner told on a second lock-out
   in a day.
 - One-click "count these products" from Data health (only where Stock Take is on).
-- Repair runs: their own ledger type; old repair rows recognised by reference text and left out
-  of "found by a count".
+- (Repair runs: done early, 2026-12-18 — see above.)
 
 ## For Phase 5 (Stock Take for Zeelink)
 

@@ -158,7 +158,7 @@ class FixMisdirectedAuditCorrectionsCommand extends Command
                         app(AdjustStockAction::class)->execute(
                             productId: $audit->product_id,
                             quantityChanged: $p['reverse_delta'],
-                            transactionType: 'audit_correction',
+                            transactionType: \App\Support\StockRepairs::TYPE,
                             reference: "Reversal — Audit #{$audit->id}",
                             description: 'Undoing a correction that landed on the wrong store — see inventory:fix-misdirected-audit.',
                             auditSessionId: $audit->id,
@@ -170,7 +170,7 @@ class FixMisdirectedAuditCorrectionsCommand extends Command
                         app(AdjustStockAction::class)->execute(
                             productId: $audit->product_id,
                             quantityChanged: $p['correct_delta'],
-                            transactionType: 'audit_correction',
+                            transactionType: \App\Support\StockRepairs::TYPE,
                             reference: "Corrected — Audit #{$audit->id}",
                             description: "Applied to the branch actually counted. System expected {$audit->system_quantity}, count found {$audit->countedQuantity()}.",
                             auditSessionId: $audit->id,

@@ -44,7 +44,7 @@ final class ProductHistory
         'barcodes'    => 'Barcodes & units',
     ];
 
-    private const CORRECTION_TYPES = ['audit_correction', 'stock_adjustment', 'count_adjustment'];
+    private const CORRECTION_TYPES = ['audit_correction', 'stock_adjustment', 'count_adjustment', 'stock_repair'];
 
     private const LEDGER_LABELS = [
         'online_sale'          => 'Sold online',
@@ -53,6 +53,7 @@ final class ProductHistory
         'pos_return'           => 'Returned at the till',
         'restock'              => 'Stock received',
         'audit_correction'     => 'Audit correction',
+        'stock_repair'         => 'Record repair (not a count)',
         'refund'               => 'Refunded',
         'reserved'             => 'Held for an online order',
         'dispatched'           => 'Sent out for an online order',

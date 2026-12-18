@@ -53,6 +53,7 @@ class InventoryLedgerResource extends Resource
         'pos_return' => 'Shop Return',
         'restock' => 'Restock',
         'audit_correction' => 'Audit Correction',
+        'stock_repair' => 'Record Repair',
         'refund' => 'Refund',
         'reserved' => 'Reserved',
         'dispatched' => 'Dispatched',

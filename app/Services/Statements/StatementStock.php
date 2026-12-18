@@ -10,6 +10,7 @@ use App\Models\Product;
 use App\Models\Store;
 use App\Support\Pos\BusinessDate;
 use App\Support\Quantity;
+use App\Support\StockRepairs;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -44,6 +45,8 @@ final class StatementStock
         'count_adjustment' => 'adjusted_count',
         'audit_correction' => 'adjusted_legacy_count',
         'stock_adjustment' => 'adjusted_manual',
+        // Fixing the records, not a count or a hand adjustment.
+        'stock_repair' => 'other',
     ];
 
     public const COLUMNS = [
@@ -148,9 +151,10 @@ final class StatementStock
             ->where('store_id', $store->id)
             ->whereNotIn('transaction_type', InventoryLedger::RESERVATION_ONLY_TYPES)
             ->whereBetween('occurred_at', [$period->from, $period->to])
-            ->groupBy('product_id', 'transaction_type', DB::raw('CASE WHEN audit_session_id IS NULL THEN 0 ELSE 1 END'))
+            ->groupBy('product_id', 'transaction_type', DB::raw('CASE WHEN audit_session_id IS NULL THEN 0 ELSE 1 END'), DB::raw(StockRepairs::sqlFlag()))
             ->selectRaw('product_id, transaction_type')
             ->selectRaw('CASE WHEN audit_session_id IS NULL THEN 0 ELSE 1 END as from_count')
+            ->selectRaw(StockRepairs::sqlFlag().' as is_repair')
             ->selectRaw('SUM(CASE WHEN quantity_change > 0 THEN quantity_change ELSE 0 END) as qty_in')
             ->selectRaw('SUM(CASE WHEN quantity_change < 0 THEN quantity_change ELSE 0 END) as qty_out')
             ->toBase()
@@ -170,7 +174,9 @@ final class StatementStock
                 continue;
             }
 
-            $column = self::COLUMN[$row->transaction_type] ?? 'other';
+            // A record repair (new type, or an old one written as a count
+            // correction) is not a count: it goes under Other.
+            $column = (int) $row->is_repair === 1 ? 'other' : (self::COLUMN[$row->transaction_type] ?? 'other');
 
             // A stock take's damaged/expired write-off is a stock_adjustment
             // tied to the approved count's audit line: it belongs with the

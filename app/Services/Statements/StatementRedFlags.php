@@ -13,6 +13,7 @@ use App\Models\PosSaleReversal;
 use App\Models\Store;
 use App\Support\Pos\BusinessDate;
 use App\Support\Quantity;
+use App\Support\StockRepairs;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -41,6 +42,7 @@ final class StatementRedFlags
             'late_syncs' => $this->lateSyncs($store, $period),
             'manual_adjustments' => $this->manualAdjustments($store, $period),
             'legacy_count_adjustments' => $this->legacyCountAdjustments($store, $period),
+            'record_repairs' => $this->recordRepairs($store, $period),
             'unfinished_picker_payments' => $this->unfinishedPickerPayments($store, $period),
         ];
     }
@@ -164,7 +166,8 @@ final class StatementRedFlags
      */
     public function legacyCountAdjustments(Store $store, StatementPeriod $period): array
     {
-        $flag = $this->ledgerFlag($store, $period, fn ($query) => $query->where('transaction_type', 'audit_correction'));
+        // Record repairs once written as count corrections are not counts.
+        $flag = $this->ledgerFlag($store, $period, fn ($query) => StockRepairs::except($query->where('transaction_type', 'audit_correction')));
 
         $flag['items'] = array_map(fn (array $item) => $item + [
             'approved_by_nobody' => str_starts_with((string) $item['reference'], 'Inventory Count #'),
@@ -172,6 +175,15 @@ final class StatementRedFlags
         $flag['approved_by_nobody'] = count(array_filter($flag['items'], fn ($item) => $item['approved_by_nobody']));
 
         return $flag;
+    }
+
+    /**
+     * Stock changed by a data-repair command: fixing the records, not a count
+     * ('stock_repair', or an older one written as a count correction).
+     */
+    public function recordRepairs(Store $store, StatementPeriod $period): array
+    {
+        return $this->ledgerFlag($store, $period, fn ($query) => StockRepairs::only($query));
     }
 
     /**

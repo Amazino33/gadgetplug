@@ -274,3 +274,74 @@ test('customer debt is shown apart, as owed, not as missing', function () {
     $html = view('statements.monthly-pdf', ['s' => $s, 'doc' => ['status' => 'draft']])->render();
     expect($html)->toContain('Owed by customers')->toContain('owed, not missing');
 });
+
+// ── Record repairs are not counts (pulled forward from Phase 5b) ────────────
+
+function fbLedger(array $ctx, Product $product, float $qty, string $type, string $reference, string $atUtc): void
+{
+    app(AdjustStockAction::class)->execute(
+        productId: $product->id,
+        quantityChanged: $qty,
+        transactionType: $type,
+        userId: $ctx['owner']->id,
+        reference: $reference,
+        store: $ctx['store'],
+        allowNegative: true,
+        occurredAt: Carbon::parse($atUtc, 'UTC'),
+    );
+}
+
+test('record repairs, new type or old, are never found by a count: they get their own line', function () {
+    $ctx = fbShop();
+    $counted = fbProduct($ctx, 'Counted');
+    $repaired = fbProduct($ctx, 'Repaired');
+    fbMove($ctx, $counted, 5, 'restock', '2026-10-15 10:00');
+    fbMove($ctx, $repaired, 5, 'restock', '2026-10-15 10:00');
+
+    // A real count: 1 missing.
+    fbCount($ctx, $counted, 5, 4, '2026-11-14 12:00');
+    // Two repairs on another product: an old one written as a count
+    // correction, and one under the new type.
+    fbLedger($ctx, $repaired, -2, 'audit_correction', 'Reversal — Audit #99', '2026-11-16 10:00');
+    fbLedger($ctx, $repaired, -1, 'stock_repair', 'Restore from overwrite — count #7', '2026-11-17 10:00');
+
+    $s = app(MonthlyStatementBuilder::class)->build($ctx['store'], StatementPeriod::month('2026-11'));
+    $goods = $s['final_balance']['goods'];
+
+    expect($goods['missing'])->toBe(70000.0)                        // only the count
+        ->and($goods['found_by_counts'])->toBe(70000.0)
+        ->and($goods['accounted']['record_repairs'])->toBe(210000.0)  // 3 × 70,000 off the records
+        ->and($goods['records_gap'])->toBe(0.0)
+        ->and($goods['counts']['products_counted'])->toBe(1);        // a repair is no count
+
+    // Red flags: the old count's list no longer holds the repair; repairs have their own.
+    expect($s['red_flags']['legacy_count_adjustments']['count'])->toBe(1)
+        ->and($s['red_flags']['record_repairs']['count'])->toBe(2);
+
+    $html = view('statements.monthly-pdf', ['s' => $s, 'doc' => ['status' => 'draft']])->render();
+    expect($html)->toContain('Record repairs (fixing records, not a count)')
+        ->toContain('Anything missing after a product\'s last count is not known until it is counted again.')
+        ->toContain('On the shelf at the end (books, after the counts)');
+});
+
+test('the screen says when the counts were made', function () {
+    $ctx = fbShop();
+    $phone = fbProduct($ctx);
+    fbMove($ctx, $phone, 4, 'restock', '2026-10-15 10:00');
+    fbCount($ctx, $phone, 4, 3, '2026-11-14 12:00');
+
+    $s = app(MonthlyStatementBuilder::class)->build($ctx['store'], StatementPeriod::month('2026-11'));
+    $html = view('filament.vendor.statements.monthly-draft', ['s' => $s])->render();
+
+    expect($html)->toContain('counted 14 Nov 2026')
+        ->toContain("Anything missing after a product's last count is not known until it is counted again.");
+});
+
+test('a statement frozen before record repairs existed still prints', function () {
+    $ctx = fbShop();
+    $s = app(MonthlyStatementBuilder::class)->build($ctx['store'], StatementPeriod::month('2026-11'));
+    unset($s['red_flags']['record_repairs'], $s['final_balance']['goods']['accounted']['record_repairs']);
+
+    expect(view('statements.monthly-pdf', ['s' => $s, 'doc' => ['status' => 'draft']])->render())->toContain('Final balance')
+        ->and(view('filament.vendor.statements.monthly-draft', ['s' => $s])->render())->toContain('Final balance');
+});

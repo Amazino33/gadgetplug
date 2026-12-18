@@ -47,6 +47,7 @@ final class StockTakeStory
         'stock_adjustment'     => 'Stock adjusted',
         'audit_correction'     => 'Count correction',
         'count_adjustment'     => 'Stock take correction',
+        'stock_repair'         => 'Record repair (not a count)',
         'picking_out'          => 'Given out on credit',
         'picking_return'       => 'Brought back',
     ];

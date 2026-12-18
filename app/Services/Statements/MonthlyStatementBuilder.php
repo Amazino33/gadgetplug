@@ -25,8 +25,13 @@ use App\Support\Pos\BusinessDate;
  */
 final class MonthlyStatementBuilder
 {
-    /** 2: book_lines, final_balance and provisional added (Phase 4). */
-    public const VERSION = 2;
+    /**
+     * 2: book_lines, final_balance and provisional added (Phase 4).
+     * 3: record repairs apart from counts (red_flags.record_repairs,
+     *    final_balance.goods.accounted.record_repairs). Copies frozen at 2
+     *    lack them; the views print them without.
+     */
+    public const VERSION = 3;
 
     public function __construct(
         private readonly StoreReconciliation $reconciliation,

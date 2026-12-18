@@ -80,8 +80,11 @@
                     @if ($goods['accounted']['written_off'] != 0)
                         <div class="{{ $row }}"><dt>Written off</dt><dd class="font-mono">{{ $money($goods['accounted']['written_off']) }}</dd></div>
                     @endif
+                    @if (($goods['accounted']['record_repairs'] ?? 0) != 0)
+                        <div class="{{ $row }}"><dt>Record repairs (fixing records, not a count)</dt><dd class="font-mono">{{ $money($goods['accounted']['record_repairs']) }}</dd></div>
+                    @endif
                     <div class="{{ $row }}"><dt>Outside with pickers at the end</dt><dd class="font-mono">{{ $money($goods['accounted']['with_pickers_end']) }}</dd></div>
-                    <div class="{{ $row }}"><dt>On the shelf at the end (approved counts)</dt><dd class="font-mono">{{ $money($goods['accounted']['on_shelf_end']) }}</dd></div>
+                    <div class="{{ $row }}"><dt>On the shelf at the end (books, after the counts)</dt><dd class="font-mono">{{ $money($goods['accounted']['on_shelf_end']) }}</dd></div>
                     <div class="{{ $sumRow }}"><dt>Accounted for</dt><dd class="font-mono">{{ $money($goods['accounted']['total']) }}</dd></div>
                     @if (! $missingKnown)
                         <div class="{{ $resultRow }} text-danger-600 dark:text-danger-400"><dt>Not counted yet: missing goods unknown</dt></div>
@@ -92,10 +95,15 @@
                     @endif
                 </dl>
                 <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+                    @php
+                        $countDays = $goods['counts']['first_day']
+                            ? $dateFmt($goods['counts']['first_day']).($goods['counts']['last_day'] !== $goods['counts']['first_day'] ? ' – '.$dateFmt($goods['counts']['last_day']) : '')
+                            : null;
+                    @endphp
                     @if ($goods['coverage'] === 'counted')
-                        Approved counts covered all {{ $goods['counts']['products_holding_stock'] }} product(s) holding stock.
+                        Approved counts covered all {{ $goods['counts']['products_holding_stock'] }} product(s) holding stock (counted {{ $countDays }}).
                     @elseif ($goods['coverage'] === 'partial')
-                        Only the {{ $goods['counts']['products_counted'] }} product(s) counted. {{ $goods['not_counted']['products'] }} holding stock were not counted ({{ $money($goods['not_counted']['value']) }} on the books): missing among them unknown.
+                        Only the {{ $goods['counts']['products_counted'] }} product(s) counted ({{ $countDays }}). {{ $goods['not_counted']['products'] }} holding stock were not counted ({{ $money($goods['not_counted']['value']) }} on the books): missing among them unknown.
                     @elseif ($goods['coverage'] === 'not_counted')
                         No approved count at this branch in the period or since. Only approved counts are used.
                     @else
@@ -103,6 +111,9 @@
                     @endif
                     @if ($goods['window']['extended'])
                         No approved count in {{ $meta['period']['label'] }}; the first after it was on {{ $dateFmt($goods['window']['to_date']) }}, so the goods run to that day.
+                    @endif
+                    @if (in_array($goods['coverage'], ['counted', 'partial'], true))
+                        Missing goods are what the counts found on the day each product was counted. Anything missing after a product's last count is not known until it is counted again.
                     @endif
                     @if (abs($goods['records_gap']) > 0.009)
                         {{ $money($goods['records_gap']) }} of this is not from a count: sale, picking and stock records that do not match.
@@ -246,6 +257,9 @@
             <div class="flex justify-between"><dt>Sales synced over an hour late</dt><dd class="font-mono">{{ $flags['late_syncs']['count'] }}</dd></div>
             <div class="flex justify-between"><dt>Stock adjusted by hand</dt><dd class="font-mono">{{ $flags['manual_adjustments']['count'] }} ({{ $qty($flags['manual_adjustments']['units']) }} units)</dd></div>
             <div class="flex justify-between"><dt>Old Inventory Count corrections (approved by nobody: {{ $flags['legacy_count_adjustments']['approved_by_nobody'] }})</dt><dd class="font-mono">{{ $flags['legacy_count_adjustments']['count'] }} ({{ $qty($flags['legacy_count_adjustments']['units']) }} units)</dd></div>
+            @isset ($flags['record_repairs'])
+                <div class="flex justify-between"><dt>Record repairs (fixing records, not a count)</dt><dd class="font-mono">{{ $flags['record_repairs']['count'] }} ({{ $qty($flags['record_repairs']['units']) }} units)</dd></div>
+            @endisset
             <div class="flex justify-between"><dt>Picker part-payments not yet counted as cash</dt><dd class="font-mono">{{ $flags['unfinished_picker_payments']['count'] }} · {{ $money($flags['unfinished_picker_payments']['total']) }}</dd></div>
         </dl>
 
@@ -267,8 +281,8 @@
             </tbody></table>
         @endif
 
-        @foreach (['manual_adjustments' => 'Stock adjusted by hand', 'legacy_count_adjustments' => 'Old Inventory Count corrections'] as $key => $title)
-            @if ($flags[$key]['items'] !== [])
+        @foreach (['manual_adjustments' => 'Stock adjusted by hand', 'legacy_count_adjustments' => 'Old Inventory Count corrections', 'record_repairs' => 'Record repairs (not counts)'] as $key => $title)
+            @if (($flags[$key]['items'] ?? []) !== [])
                 <h4 class="mt-4 text-xs font-semibold uppercase text-gray-500">{{ $title }}</h4>
                 <table class="mt-1 w-full"><thead><tr><th class="{{ $th }}">Day</th><th class="{{ $th }}">Product</th><th class="{{ $th }}">By</th><th class="{{ $th }}">Note</th><th class="{{ $th }} text-right">Units</th></tr></thead><tbody>
                     @foreach ($flags[$key]['items'] as $m)

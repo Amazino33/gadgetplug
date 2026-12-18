@@ -239,7 +239,7 @@ class RestoreOverwrittenProductsCommand extends Command
             app(AdjustStockAction::class)->execute(
                 productId: $product->id,
                 quantityChanged: $delta,
-                transactionType: 'audit_correction',
+                transactionType: \App\Support\StockRepairs::TYPE,
                 reference: "Restore from overwrite — count #{$countSessionId}",
                 description: "Corrected to the count taken at this store, after the product's identity was restored.",
                 auditSessionId: $line->id,
