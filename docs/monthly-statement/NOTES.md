@@ -268,6 +268,10 @@ Branch `feat/stock-take-5b` (from main 2cf92985). Migrations 2026_12_19_110000 (
     (Count settings; 0 = none). Owner number = notification settings' owner WhatsApp, else the
     owner's phone. Links are plain (normal sign-in); no money figures except the adjustments
     total.
+- **Suite run 2026-12-19 (01:20 Lagos, `pest --parallel --processes=4`, another project's suite
+  running alongside):** 24 failed, 3 skipped, 4,085 passed: the same 24 baseline failures, none
+  new. New tests: `tests/Feature/StockTake/ApprovalsAndRemindersTest.php` (17). Stock Take JS
+  tests 98 passed.
 - `WHATSAPP_WARMUP` (owner to send the production value): not read by this code; the stock take
   messages ride the existing throttle, warm-up cap and P3 window like every other P3 message.
 
