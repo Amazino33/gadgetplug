@@ -421,6 +421,9 @@
     @isset ($flags['record_repairs'])
         <tr class="row"><td>Record repairs (fixing records, not a count)</td><td class="num">{{ $flags['record_repairs']['count'] }} ({{ $qty($flags['record_repairs']['units']) }} units)</td></tr>
     @endisset
+    @isset ($flags['own_count_approvals'])
+        <tr class="row"><td>Counts approved by the person who counted them</td><td class="num">{{ $flags['own_count_approvals']['count'] }} ({{ $qty($flags['own_count_approvals']['units']) }} units)</td></tr>
+    @endisset
     <tr class="row"><td>Picker part-payments not yet counted as cash</td><td class="num">{{ $flags['unfinished_picker_payments']['count'] }} · {{ $money($flags['unfinished_picker_payments']['total']) }}</td></tr>
 </table>
 
@@ -442,7 +445,7 @@
     </tbody></table>
 @endif
 
-@foreach (['manual_adjustments' => 'Stock adjusted by hand', 'legacy_count_adjustments' => 'Old Inventory Count corrections', 'record_repairs' => 'Record repairs (not counts)'] as $key => $title)
+@foreach (['manual_adjustments' => 'Stock adjusted by hand', 'legacy_count_adjustments' => 'Old Inventory Count corrections', 'record_repairs' => 'Record repairs (not counts)', 'own_count_approvals' => 'Counts approved by the person who counted them'] as $key => $title)
     @if (($flags[$key]['items'] ?? []) !== [])
         <h2>{{ $title }}</h2>
         <table class="small"><thead><tr><th>Day</th><th>Product</th><th>By</th><th>Note</th><th class="num">Units</th></tr></thead><tbody>

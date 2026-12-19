@@ -11,6 +11,7 @@ use App\Models\PosSale;
 use App\Models\PosSaleItem;
 use App\Models\PosSaleReversal;
 use App\Models\Store;
+use App\Models\StockTakeResult;
 use App\Support\Pos\BusinessDate;
 use App\Support\Quantity;
 use App\Support\StockRepairs;
@@ -43,6 +44,7 @@ final class StatementRedFlags
             'manual_adjustments' => $this->manualAdjustments($store, $period),
             'legacy_count_adjustments' => $this->legacyCountAdjustments($store, $period),
             'record_repairs' => $this->recordRepairs($store, $period),
+            'own_count_approvals' => $this->ownCountApprovals($store, $period),
             'unfinished_picker_payments' => $this->unfinishedPickerPayments($store, $period),
         ];
     }
@@ -193,6 +195,39 @@ final class StatementRedFlags
      * Who took it and how are known only for payments recorded since
      * 2026-12-13; older ones show as unknown.
      */
+    /**
+     * Stock take counts approved by someone who counted them. Only the owner
+     * may, with a note (Phase 5b); each is listed with that note.
+     */
+    public function ownCountApprovals(Store $store, StatementPeriod $period): array
+    {
+        $query = fn () => StockTakeResult::query()
+            ->where('store_id', $store->id)
+            ->where('status', StockTakeResult::STATUS_APPROVED)
+            ->where('decided_own_count', true)
+            ->whereBetween('approved_at', [$period->from, $period->to]);
+
+        $rows = $query()
+            ->with(['product:id,name', 'approver:id,name'])
+            ->orderBy('approved_at')
+            ->limit(self::LIST_LIMIT)
+            ->get();
+
+        return [
+            'count' => $query()->count(),
+            'units' => Quantity::of((float) $query()->sum('applied_adjustment_qty')),
+            'items' => $rows->map(fn (StockTakeResult $row) => [
+                'date' => BusinessDate::of($row->approved_at),
+                'product' => $row->product?->name,
+                'quantity' => Quantity::of($row->applied_adjustment_qty ?? 0),
+                'value' => $row->unit_cost !== null ? round((float) ($row->applied_adjustment_qty ?? 0) * (float) $row->unit_cost, 2) : null,
+                'by' => $row->approver?->name,
+                'description' => 'Approved own count: '.($row->override_note ?? ''),
+                'reason' => 'approved own count',
+            ])->all(),
+        ];
+    }
+
     public function unfinishedPickerPayments(Store $store, StatementPeriod $period): array
     {
         $items = [];

@@ -11,7 +11,7 @@
         @include('filament.vendor.statements.finalised-copies')
 
         <div class="mt-6">
-            @include('filament.vendor.statements.monthly-draft', ['s' => $statement])
+            @include('filament.vendor.statements.monthly-draft', ['s' => $statement, 'countFromHealth' => $this->countFromHealth()])
         </div>
     @endif
 </x-filament-panels::page>

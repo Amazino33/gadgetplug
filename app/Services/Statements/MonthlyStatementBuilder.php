@@ -30,8 +30,11 @@ final class MonthlyStatementBuilder
      * 3: record repairs apart from counts (red_flags.record_repairs,
      *    final_balance.goods.accounted.record_repairs). Copies frozen at 2
      *    lack them; the views print them without.
+     * 4: counts approved by the person who counted them
+     *    (red_flags.own_count_approvals, Phase 5b); data health names products
+     *    an approved count confirmed (health unexplained_stock.confirmed).
      */
-    public const VERSION = 3;
+    public const VERSION = 4;
 
     public function __construct(
         private readonly StoreReconciliation $reconciliation,

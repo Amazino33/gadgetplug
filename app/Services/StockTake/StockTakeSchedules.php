@@ -259,6 +259,56 @@ final class StockTakeSchedules
      * no count or recount still with anyone, nothing waiting for a decision,
      * and at least one task handed in.
      */
+    /**
+     * Count these products now, once (Data health's "Count these products").
+     * The same as a schedule coming due, with no schedule behind it: the
+     * branch's open count takes them in, or a new one-off count opens for
+     * them (closed by hand, like any one-off), as tasks for the branch.
+     *
+     * @param  Collection<int, int>|array<int, int>  $productIds
+     * @return array{stock_take: StockTake, products_added: int, tasks: Collection<int, StockTakeTask>}
+     */
+    public function countNow(\App\Models\Store $store, User $by, Collection|array $productIds, string $name, int $windowDays = 7): array
+    {
+        $products = collect($productIds)->map(fn ($id) => (int) $id)->unique()->values();
+        $today = BusinessDate::today();
+        $endsOn = CarbonImmutable::parse($today)->addDays(max(1, $windowDays) - 1)->toDateString();
+
+        // Never saved: it carries the settings a scheduled run would read.
+        $settings = new StockTakeSchedule([
+            'vendor_id' => $store->vendor_id,
+            'store_id' => $store->id,
+            'name' => $name,
+            'scope' => StockTakeSchedule::SCOPE_PRODUCTS,
+            'window_days' => $windowDays,
+            'task_size' => StockTakeSchedule::DEFAULT_TASK_SIZE,
+            'high_value_first' => true,
+            'created_by' => $by->id,
+        ]);
+
+        [$stockTake, $toAdd, $tasks] = DB::transaction(function () use ($store, $settings, $products, $today, $endsOn) {
+            $open = StockTake::query()->where('store_id', $store->id)->open()->lockForUpdate()->first();
+            $stockTake = $open ?? $this->openFor($settings, $today, $endsOn, $products);
+
+            if ($open) {
+                $this->widen($open, $settings, $products, $endsOn);
+            }
+
+            $toAdd = $products
+                ->diff(StockTakeScope::done($stockTake))
+                ->diff($this->onOpenTasks($stockTake))
+                ->values();
+
+            return [$stockTake, $toAdd, $this->makeTasks($settings, $stockTake, $toAdd, $endsOn)];
+        });
+
+        if ($tasks->isNotEmpty()) {
+            app(StockTakeTaskNotices::class)->created($stockTake, $tasks);
+        }
+
+        return ['stock_take' => $stockTake->fresh(), 'products_added' => $toAdd->count(), 'tasks' => $tasks];
+    }
+
     public function closeIfFinished(StockTake $stockTake): bool
     {
         if (! $stockTake->isOpen() || $stockTake->schedule_id === null) {

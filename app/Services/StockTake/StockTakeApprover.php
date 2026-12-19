@@ -13,6 +13,7 @@ use App\Models\StockTakeResult;
 use App\Models\StockTakeTask;
 use App\Models\User;
 use App\Services\Inventory\StockAtTime;
+use App\Services\Inventory\UnrecordedStock;
 use App\Services\Inventory\StoreStock;
 use App\Support\Quantity;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -49,8 +50,9 @@ final class StockTakeApprover
     public function approve(User $by, StockTakeResult $result, ?string $note = null): StockTakeResult
     {
         $this->mustDecide($by, $result, $note);
+        $own = StockTakeAccess::countedBy($by, $result);
 
-        $approved = DB::transaction(function () use ($by, $result, $note) {
+        $approved = DB::transaction(function () use ($by, $result, $note, $own) {
             $result = StockTakeResult::query()->whereKey($result->id)->lockForUpdate()->firstOrFail();
             $this->mustBeApprovable($result);
 
@@ -151,6 +153,10 @@ final class StockTakeApprover
                 'applied_adjustment_qty' => $change,
                 'inventory_ledger_id'    => $ledger?->id,
                 'audit_session_id'       => $line->id,
+                'decided_own_count'      => $own,
+                // After the corrections: they move the shelf and the records
+                // alike, so this is the gap the count has just confirmed.
+                'unexplained_qty'        => UnrecordedStock::for($product->id, (int) $result->store_id),
             ]);
 
             $this->mapWhereFound($result);
@@ -168,8 +174,9 @@ final class StockTakeApprover
     public function reject(User $by, StockTakeResult $result, ?string $note = null): void
     {
         $this->mustDecide($by, $result, $note);
+        $own = StockTakeAccess::countedBy($by, $result);
 
-        DB::transaction(function () use ($by, $result, $note) {
+        DB::transaction(function () use ($by, $result, $note, $own) {
             $result = StockTakeResult::query()->whereKey($result->id)->lockForUpdate()->firstOrFail();
             $this->mustBeApprovable($result);
 
@@ -178,6 +185,7 @@ final class StockTakeApprover
                 'approved_by'   => $by->id,
                 'approved_at'   => now(),
                 'override_note' => $note !== null && trim($note) !== '' ? trim($note) : null,
+                'decided_own_count' => $own,
             ]);
         });
 
@@ -200,8 +208,10 @@ final class StockTakeApprover
         }
 
         foreach ($results as $result) {
-            if (! StockTakeAccess::canManage($by, (int) $result->vendor_id, (int) $result->store_id)) {
-                throw new AuthorizationException('You cannot run stock takes at this branch.');
+            if (! StockTakeAccess::canAct($by, (int) $result->vendor_id, (int) $result->store_id)) {
+                throw new AuthorizationException(StockTakeAccess::viewOnly($by, (int) $result->vendor_id)
+                    ? StockTakeAccess::VIEW_ONLY
+                    : 'You cannot run stock takes at this branch.');
             }
 
             if ($result->status !== StockTakeResult::STATUS_PENDING) {
@@ -502,10 +512,8 @@ final class StockTakeApprover
     /** @throws AuthorizationException|ValidationException */
     private function mustDecide(User $by, StockTakeResult $result, ?string $note): void
     {
-        if (! StockTakeAccess::canDecide($by, $result)) {
-            throw new AuthorizationException(StockTakeAccess::countedBy($by, $result)
-                ? 'You counted this product, so someone else must decide on it.'
-                : 'You cannot decide on stock take results at this branch.');
+        if ($why = StockTakeAccess::whyCannotDecide($by, $result)) {
+            throw new AuthorizationException($why);
         }
 
         if (StockTakeAccess::needsOverrideNote($by, $result) && ($note === null || trim($note) === '')) {

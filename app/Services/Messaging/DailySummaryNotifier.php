@@ -7,6 +7,7 @@ use App\Models\MessageTemplate;
 use App\Models\Vendor;
 use App\Models\VendorNotificationSetting;
 use App\Services\Reporting\VendorDailySummary;
+use App\Services\StockTake\StockTakeMessages;
 use Carbon\CarbonInterface;
 
 // Sends the owner's daily trading summary over WhatsApp.
@@ -35,11 +36,15 @@ class DailySummaryNotifier
 
         $data = $this->summary->build($vendor, $date);
 
+        // Stock count adjustments approved that day (Phase 5b): a count and a
+        // net total, with the link to the history. Enough to report on its own.
+        $adjustments = $vendor->hasStockTake() ? StockTakeMessages::adjustmentsOn($vendor, $date->toDateString()) : null;
+
         // A day with no trading, no spending and no purchasing has nothing to
         // report. Sending "₦0.00" six times teaches the owner to ignore the
         // message, which costs more than the missing day. --force overrides so a
         // test send still proves the number works on a quiet day.
-        if ($data['is_empty'] && ! $force) {
+        if ($data['is_empty'] && $adjustments === null && ! $force) {
             return null;
         }
 
@@ -60,14 +65,39 @@ class DailySummaryNotifier
             'channel' => $template->channel,
             'to_number' => $settings->owner_whatsapp,
             'body' => app(TemplateRenderer::class)->render(
-                $template->body,
-                $this->context($data),
+                self::withAdjustmentsSlot($template->body),
+                $this->context($data) + [
+                    'stock_adjustments' => $adjustments ? "\n\n*Stock counts*\n".$adjustments['line'] : '',
+                ],
             ),
             'status' => 'queued',
             'template_key' => self::TEMPLATE_KEY,
         ]);
 
         return $this->messaging->dispatch($message);
+    }
+
+    /**
+     * A template from before Phase 5b (or one the shop reworded) has no
+     * {{stock_adjustments}}: the line goes in after the procurement block,
+     * else before the sign-off, else at the end.
+     */
+    public static function withAdjustmentsSlot(string $body): string
+    {
+        if (str_contains($body, '{{stock_adjustments}}')) {
+            return $body;
+        }
+
+        if (str_contains($body, '{{procurement_block}}')) {
+            return str_replace('{{procurement_block}}', '{{procurement_block}}{{stock_adjustments}}', $body);
+        }
+
+        $signOff = "\n\n— GadgetPlug";
+        $at = strrpos($body, $signOff);
+
+        return $at === false
+            ? $body.'{{stock_adjustments}}'
+            : substr($body, 0, $at).'{{stock_adjustments}}'.substr($body, $at);
     }
 
     /**

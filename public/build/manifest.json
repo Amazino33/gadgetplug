@@ -40,7 +40,7 @@
     ]
   },
   "resources/css/filament/admin/theme.css": {
-    "file": "assets/theme-ER-3nrJ_.css",
+    "file": "assets/theme-CVEcwfzp.css",
     "src": "resources/css/filament/admin/theme.css",
     "isEntry": true,
     "name": "theme",
@@ -49,7 +49,7 @@
     ]
   },
   "resources/css/filament/vendor/theme.css": {
-    "file": "assets/theme-ts-claMA.css",
+    "file": "assets/theme-k9a9uJ_G.css",
     "src": "resources/css/filament/vendor/theme.css"
   },
   "resources/fonts/poppins/poppins-500.woff2": {
@@ -86,7 +86,7 @@
     ]
   },
   "resources/js/pos/main.jsx": {
-    "file": "assets/main-DDRSX9AG.js",
+    "file": "assets/main-BiNIDUVy.js",
     "name": "main",
     "src": "resources/js/pos/main.jsx",
     "isEntry": true,
@@ -137,7 +137,7 @@
     "isEntry": true
   },
   "resources/js/stock-take-manager/main.jsx": {
-    "file": "assets/main-Dp43U6gK.js",
+    "file": "assets/main-C9FVv3Jb.js",
     "name": "main",
     "src": "resources/js/stock-take-manager/main.jsx",
     "isEntry": true,

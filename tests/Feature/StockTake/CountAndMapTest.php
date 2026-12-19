@@ -168,16 +168,20 @@ test('only a Quick count, by its own counter, can add an aisle', function () {
     expect(Aisle::where('name', 'Fridge')->exists())->toBeFalse();
 });
 
-test('the pack carries a blind ceiling per product for the "is that right?" check, never the stock itself', function () {
+test('the pack carries a blind ceiling per product for the "is that right?" check that owes nothing to the stock', function () {
     $ctx  = stockTakeContext();
     $milk = stProduct($ctx, 'Milk', 10);
+    $bread = stProduct($ctx, 'Bread', 900);
     $task = cmQuick($ctx);
 
     $pack = $this->actingAs($ctx['keeperA'])->getJson(cmUrl($ctx, $task, '/pack'))->json();
     $row  = collect($pack['products'])->firstWhere(0, $milk->id);
 
-    expect($row[7])->toBe(50)          // about 3 × 10, rounded up to a round number
+    // The same for 10 on the books as for 900: nothing about the stock in it.
+    expect($row[7])->toBe(100)
+        ->and(collect($pack['products'])->firstWhere(0, $bread->id)[7])->toBe(100)
         ->and($row)->not->toContain(10.0)
-        ->and(\App\Services\StockTake\StockTakePack::ceiling(1700, []))->toBe(10000)
-        ->and(\App\Services\StockTake\StockTakePack::ceiling(0, [[1, 'Crate', 24], [2, 'Piece', 1]]))->toBe(50);
+        ->and(\App\Services\StockTake\StockTakePack::ceiling([]))->toBe(100)
+        ->and(\App\Services\StockTake\StockTakePack::ceiling([[1, 'Crate', 24], [2, 'Piece', 1]]))->toBe(500)
+        ->and(\App\Services\StockTake\StockTakePack::ceiling([[1, 'Carton', 120], [2, 'Piece', 1]]))->toBe(2000);
 });

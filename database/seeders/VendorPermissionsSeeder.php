@@ -148,6 +148,9 @@ class VendorPermissionsSeeder extends Seeder
             // Count schedules (Phase 5): what each branch counts, how often and
             // in how many days. Its own page, so its own permission.
             'manage_count_schedules',
+            // The history of approved count adjustments (Phase 5b). The
+            // owner's; on no default role.
+            'view_approved_adjustments',
             // What they can see (App\Support\Visibility).
             'view_profit', 'view_sales_totals', 'view_stock_value', 'view_other_branches',
             'perform_stock_takes',

@@ -8,9 +8,15 @@ use App\Filament\Concerns\HandlesStatementCopies;
 use App\Models\Store;
 use App\Services\ActiveStore;
 use App\Services\Statements\MonthlyStatementBuilder;
+use App\Services\Statements\StatementHealthChecks;
 use App\Services\Statements\StatementPeriod;
+use App\Filament\Vendor\Resources\StockTakes\StockTakeResource;
+use App\Services\StockTake\StockTakeAccess;
+use App\Services\StockTake\StockTakeSchedules;
 use App\Support\Pos\BusinessDate;
 use BackedEnum;
+use Filament\Actions\Action;
+use Filament\Notifications\Notification;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Concerns\InteractsWithForms;
@@ -198,6 +204,67 @@ class MonthlyStatement extends Page
         }
 
         return $this->built;
+    }
+
+    /**
+     * Data health's "Count these products" (Phase 5b), on the stock with no
+     * movement record: 'count' for someone who runs stock takes at the
+     * branch, 'turn_on' where the shop has Stock Take off, null otherwise
+     * (nothing to count, or not theirs to start).
+     */
+    public function countFromHealth(): ?string
+    {
+        $store = $this->store();
+        $user = auth()->user();
+        $check = collect($this->statement()['health'] ?? [])->firstWhere('key', 'unexplained_stock');
+
+        if (! $store || ! $user || ! $check || (int) $check['count'] === 0) {
+            return null;
+        }
+
+        if (! $store->vendor?->hasStockTake()) {
+            return 'turn_on';
+        }
+
+        return StockTakeAccess::canAct($user, (int) $store->vendor_id, (int) $store->id) ? 'count' : null;
+    }
+
+    public function countUnexplained(): void
+    {
+        $store = $this->store();
+
+        if (! $store || $this->countFromHealth() !== 'count') {
+            Notification::make()->title('Not done')->body('You cannot start a count at this branch.')->danger()->send();
+
+            return;
+        }
+
+        $ids = app(StatementHealthChecks::class)->unexplainedProductIds($store);
+
+        if ($ids === []) {
+            Notification::make()->title('Nothing to count')->body('Every product here is explained or confirmed already.')->success()->send();
+
+            return;
+        }
+
+        $done = app(StockTakeSchedules::class)->countNow($store, auth()->user(), $ids, 'Stock with no record');
+        $stockTake = $done['stock_take'];
+
+        Notification::make()
+            ->title($done['products_added'] > 0
+                ? "{$done['products_added']} product(s) added to {$stockTake->name}"
+                : 'Already being counted')
+            ->body($done['products_added'] > 0
+                ? 'Anyone who counts at '.$store->name.' can pick them up. As each count is approved, the warning clears for that product.'
+                : 'Every one of them is already counted or on a task in '.$stockTake->name.'.')
+            ->actions([
+                Action::make('open')->label('Open the count')->url(StockTakeResource::openUrl($stockTake)),
+            ])
+            ->success()
+            ->send();
+
+        $this->built = null;
+        $this->builtKey = null;
     }
 
     /** A finalised copy or a link of this business, at a branch this user may see. */

@@ -210,20 +210,66 @@ together, in one step, only when the owner says so.
   day each product was counted. Anything missing after a product's last count is not known
   until it is counted again."
 
-## For Phase 5b
+## Phase 5b (who decides counts, history, reminders, one-click count) — built 2026-12-19, not pushed
 
-- Remove the "3×" hint from the task pack (`StockTakePack::ceiling`).
-- Approval: managers + owner; owner may approve own count with a required note, shown as
-  "approved own count" in the history and as a red flag on the monthly statement; managers
-  never; super admin view only. "Above ₦X needs the owner" setting (off by default).
-- Owner's Approved adjustments history; approved-adjustments line in the daily summary (own
-  message only when the summary is off).
-- WhatsApp: behind schedule → staff active at the branch that day (else all staff contacts);
-  overdue → approvers/owner; results waiting → approvers; max one per branch per day per type;
-  lowest priority; per-vendor daily ceiling set by the owner; owner told on a second lock-out
-  in a day.
-- One-click "count these products" from Data health (only where Stock Take is on).
-- (Repair runs: done early, 2026-12-18 — see above.)
+Branch `feat/stock-take-5b` (from main 2cf92985). Migrations 2026_12_19_110000 (results
+`decided_own_count`, `unexplained_qty`; vendors `stock_take_owner_above`,
+`stock_take_whatsapp_daily_limit` default 20; table `stock_take_reminders`) and
+2026_12_19_110100 (permission `view_approved_adjustments`, on no default role). Builder VERSION 4.
+
+- **Blind-count hint gone.** `StockTakePack::ceiling(array $units)`: 100, or ten of the biggest
+  pack, rounded up to 1/2/5 × 10ⁿ. Nothing about the stock (it was about 3× the stock). The pack's
+  products cache no longer turns over hourly.
+- **Who decides** (`StockTakeAccess::whyCannotDecide`, used by the approver, the classic page
+  and the manager app):
+  - managers (`manage_stock_takes`) and the owner, at branches they reach;
+  - never a count you made, except the owner, with a required note; the result is marked
+    `decided_own_count` ("approved own count" in the history and the manager app);
+  - "Differences above ₦X need the owner" (`vendors.stock_take_owner_above`, off when empty;
+    Stock Takes → Count settings, owner only). The value compared is |gap| + damaged + expired,
+    at the count’s cost; a product with no cost price is never held back. Applies to approve and
+    reject (sending to a recount stays with managers on the classic page);
+  - the platform admin is view only (`StockTakeAccess::viewOnly`/`canAct`): no approve, reject,
+    recount or bulk approve; they still see everything, and the late-sale re-check (a books
+    repair, not a decision) stays open to them.
+- **Red flag**: "Counts approved by the person who counted them" (`red_flags.own_count_approvals`,
+  by approval day), with the note, on screen and PDF; older frozen copies print without it.
+- **Approved adjustments** (Inventory → Approved adjustments, `ApprovedAdjustmentResource`):
+  every approved result; product, branch, difference, value, written off, counted by,
+  recounted by, approved by (+ "approved own count"), note; filters branch, dates, own count,
+  shortfall/overage. Owner, super admin, or `view_approved_adjustments` (branch-scoped).
+  Shown only where Stock Take is on.
+- **Daily summary line**: `{{stock_adjustments}}` in the summary template ("N stock count
+  adjustment(s) approved, net shortfall/overage ₦X" + link to the history). Templates without
+  the slot get it before "— GadgetPlug" at render time (no `messages:sync-templates` needed).
+  A day with only approvals still sends. Summary switched off → `stock_take_adjustments` on its
+  own to the owner, from 09:00 the next day, once.
+- **Data health, confirmed by a count**: an approved count records the gap between the shelf and
+  the movement records (`unexplained_qty`, `App\Services\Inventory\UnrecordedStock`). A count
+  cannot invent the missing history (the approval moves shelf and records alike), but it confirms
+  the shelf: while the gap is unchanged the product is "confirmed by an approved count", not a
+  warning (so it no longer makes a statement PROVISIONAL). If the gap changes later, it is a
+  warning again. Approvals before 5b recorded nothing, so their products need one new count.
+- **"Count these products"** on the statement's Data health (stock with no movement record):
+  for someone who may act at the branch (`canAct`); "Turn on Stock Take to count from here."
+  where it is off. `StockTakeSchedules::countNow`: like a schedule coming due, without a
+  schedule: feeds the branch's open count (skipping products counted or on an open task) or opens
+  a one-off count (not self-closing), branch tasks of 25, dearest first, 7 days.
+- **WhatsApp** (`StockTakeMessages`, `php artisan stock-take:send-reminders`, hourly at :20;
+  nothing before 09:00 Lagos; P3 except the lock-out alert, P2):
+  - behind today's target, from 17:00 → staff active at the branch today (store_user
+    `last_active_at` today, or rang a sale there), else every staff contact there;
+  - overdue → approvers (owner + branch managers);
+  - results waiting → approvers, again after 3 days if still waiting, or sooner when newer
+    results arrive;
+  - second lock-out of a person in a Lagos day (staff codes and counters) → owner, once;
+  - at most one per branch (per person / per day for the adjustments message) per type per day
+    (`stock_take_reminders`, unique), and the shop's daily ceiling across all Stock Take messages
+    (Count settings; 0 = none). Owner number = notification settings' owner WhatsApp, else the
+    owner's phone. Links are plain (normal sign-in); no money figures except the adjustments
+    total.
+- `WHATSAPP_WARMUP` (owner to send the production value): not read by this code; the stock take
+  messages ride the existing throttle, warm-up cap and P3 window like every other P3 message.
 
 ## For Phase 5 (Stock Take for Zeelink)
 

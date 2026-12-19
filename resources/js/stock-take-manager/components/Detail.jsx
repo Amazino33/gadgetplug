@@ -158,9 +158,10 @@ function Key({ children }) {
 
 /** Why there are no buttons, said plainly. */
 function whyNot(row) {
-    if (row.status === 'approved') return `Approved${row.approver ? ` by ${row.approver}` : ''} — stock corrected.`;
+    if (row.status === 'approved') return `Approved${row.approver ? ` by ${row.approver}` : ''}${row.ownCount ? ' (approved own count)' : ''} — stock corrected.`;
     if (row.status === 'rejected') return `Rejected${row.approver ? ` by ${row.approver}` : ''} — stock left as it was.`;
     if (row.status === 'sent_to_recount') return 'Being recounted. It can be decided once the recount is handed in.';
+    if (row.whyNot) return row.whyNot;
     if (row.countedByMe) return 'You counted this, so someone else decides it.';
     return 'You cannot decide this one.';
 }

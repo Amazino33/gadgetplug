@@ -111,7 +111,7 @@ final class StockTakeBoard
             ->select([
                 'r.id', 'r.product_id', 'r.stock_take_task_id', 'r.status', 'r.needs_recount', 'r.recount_of_id',
                 'r.recheck_needed_at', 'r.counted_at', 'r.total_counted_base', 'r.damaged_qty_base', 'r.expired_qty_base',
-                'r.system_qty_at_count', 'r.applied_system_qty', 'r.variance_qty', 'r.applied_adjustment_qty', 'r.unit_cost',
+                'r.system_qty_at_count', 'r.applied_system_qty', 'r.variance_qty', 'r.applied_adjustment_qty', 'r.unit_cost', 'r.decided_own_count',
                 'p.name as product_name', 'p.base_unit', 'cu.name as counter_name', 'au.name as approver_name', 'rt.status as recount_task_status',
             ]);
 
@@ -142,7 +142,12 @@ final class StockTakeBoard
 
         $money = $this->money($stockTake);
         $manage = StockTakeAccess::canManage($this->user, (int) $stockTake->vendor_id, (int) $stockTake->store_id);
-        $owner = $this->user->isSuperAdmin() || (bool) $stockTake->vendor?->isOwner($this->user);
+        // The owner may decide a count they made (with a note) and anything
+        // above the shop's "needs the owner" amount; the platform admin only
+        // watches.
+        $owner = StockTakeAccess::isOwner($this->user, (int) $stockTake->vendor_id);
+        $viewOnly = StockTakeAccess::viewOnly($this->user, (int) $stockTake->vendor_id);
+        $ownerAbove = $stockTake->vendor?->stock_take_owner_above;
         $me = (int) $this->user->id;
 
         $countedByMe = function ($r) use ($entries, $all, $recountOf, $me) {
@@ -164,7 +169,7 @@ final class StockTakeBoard
         };
 
         return $results
-            ->map(function ($r) use ($entries, $aisles, $all, $recountOf, $money, $manage, $owner, $countedByMe) {
+            ->map(function ($r) use ($entries, $aisles, $all, $recountOf, $money, $manage, $owner, $viewOnly, $ownerAbove, $countedByMe) {
                 $mine = $entries->get($r->stock_take_task_id . ':' . $r->product_id) ?? collect();
                 $other = $r->recount_of_id ? $all->get($r->recount_of_id) : $recountOf->get($r->id);
                 $mineCounted = $countedByMe($r);
@@ -172,7 +177,17 @@ final class StockTakeBoard
                 $open = $r->status === StockTakeResult::STATUS_PENDING
                     || ($r->status === StockTakeResult::STATUS_SENT_TO_RECOUNT && $r->recount_task_status !== null
                         && ! in_array($r->recount_task_status, StockTakeTask::OPEN_STATUSES, true));
-                $canDecide = $open && $manage && (! $mineCounted || $owner);
+                $worth = $r->unit_cost === null ? null
+                    : round((abs((float) $r->variance_qty) + (float) $r->damaged_qty_base + (float) $r->expired_qty_base) * (float) $r->unit_cost, 2);
+                $ownersCall = $ownerAbove !== null && $worth !== null && $worth > (float) $ownerAbove;
+                $whyNot = match (true) {
+                    ! $manage => null,
+                    $viewOnly => StockTakeAccess::VIEW_ONLY,
+                    $mineCounted && ! $owner => 'You counted this, so someone else decides it.',
+                    $ownersCall && ! $owner => 'Worth more than ₦'.number_format((float) $ownerAbove, 2).': the owner decides this one.',
+                    default => null,
+                };
+                $canDecide = $open && $manage && $whyNot === null;
                 $gap = $r->applied_adjustment_qty ?? $r->variance_qty;
 
                 return [
@@ -213,7 +228,9 @@ final class StockTakeBoard
                     'approver'   => $r->approver_name,
                     'canDecide'  => $canDecide,
                     'needsNote'  => $canDecide && $mineCounted,
-                    'canRecount' => $r->status === StockTakeResult::STATUS_PENDING && $manage,
+                    'canRecount' => $r->status === StockTakeResult::STATUS_PENDING && $manage && ! $viewOnly,
+                    'whyNot'     => $whyNot,
+                    'ownCount'   => (bool) ($r->decided_own_count ?? false),
                     'countedByMe' => $mineCounted,
                 ];
             })

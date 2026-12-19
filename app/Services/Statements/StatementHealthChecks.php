@@ -11,6 +11,7 @@ use App\Models\PosSyncRejection;
 use App\Models\PosTillSyncState;
 use App\Models\Product;
 use App\Models\Store;
+use App\Services\Inventory\UnrecordedStock;
 use App\Support\Pos\BusinessDate;
 use App\Support\Quantity;
 use Illuminate\Support\Facades\DB;
@@ -65,8 +66,58 @@ final class StatementHealthChecks
      * Usually stock entered before history was kept (a product created with
      * stock, the August branch migration); only a change in it over time means
      * something moved stock without a record.
+     *
+     * A product whose shelf an approved count has confirmed since, with the
+     * gap unchanged, is no longer a warning (UnrecordedStock); it is named as
+     * confirmed. "Count these products" on the statement makes that count.
      */
     public function unexplainedStock(Store $store): array
+    {
+        $rows = $this->unexplainedRows($store);
+        $confirmed = UnrecordedStock::confirmed($store->id);
+
+        [$settled, $open] = $rows->partition(fn (array $row) => $confirmed->has($row['product_id'])
+            && abs((float) $row['unexplained'] - $confirmed[$row['product_id']]) < 0.0005);
+
+        $open = $open->values();
+        $also = $settled->isEmpty() ? '' : " {$settled->count()} more were confirmed by an approved count.";
+
+        $check = $this->result(
+            'unexplained_stock',
+            $open->isEmpty()
+                ? ($settled->isEmpty()
+                    ? 'Every product\'s stock is fully explained by its movement history.'
+                    : "Every product's stock is explained by its movement history or confirmed by an approved count ({$settled->count()} confirmed).")
+                : "{$open->count()} product(s) hold stock with no movement record behind it (".Quantity::format($open->sum('unexplained'))." units in all). Usually stock entered before history was kept.".$also,
+            $open->count(),
+            'warning',
+            $open->all(),
+        );
+
+        $check['confirmed'] = $settled->count();
+
+        return $check;
+    }
+
+    /**
+     * The products "Count these products" counts: those the warning lists.
+     *
+     * @return list<int>
+     */
+    public function unexplainedProductIds(Store $store): array
+    {
+        $confirmed = UnrecordedStock::confirmed($store->id);
+
+        return $this->unexplainedRows($store)
+            ->reject(fn (array $row) => $confirmed->has($row['product_id'])
+                && abs((float) $row['unexplained'] - $confirmed[$row['product_id']]) < 0.0005)
+            ->pluck('product_id')
+            ->values()
+            ->all();
+    }
+
+    /** @return \Illuminate\Support\Collection<int, array<string, mixed>> */
+    private function unexplainedRows(Store $store): \Illuminate\Support\Collection
     {
         $recorded = InventoryLedger::query()
             ->where('store_id', $store->id)
@@ -75,7 +126,7 @@ final class StatementHealthChecks
             ->selectRaw('product_id, SUM(quantity_change) as net')
             ->pluck('net', 'product_id');
 
-        $rows = DB::table('product_store_stock')
+        return DB::table('product_store_stock')
             ->join('products', 'products.id', '=', 'product_store_stock.product_id')
             ->where('product_store_stock.store_id', $store->id)
             ->where('products.is_service', false)
@@ -90,16 +141,6 @@ final class StatementHealthChecks
             ->filter(fn (array $row) => abs((float) $row['unexplained']) > 0.0005)
             ->sortByDesc(fn (array $row) => abs((float) $row['unexplained']))
             ->values();
-
-        return $this->result(
-            'unexplained_stock',
-            $rows->isEmpty()
-                ? 'Every product\'s stock is fully explained by its movement history.'
-                : "{$rows->count()} product(s) hold stock with no movement record behind it (".Quantity::format($rows->sum('unexplained'))." units in all). Usually stock entered before history was kept.",
-            $rows->count(),
-            'warning',
-            $rows->all(),
-        );
     }
 
     /** Products that started the period below zero: sold before stock was recorded, or a missing delivery. */

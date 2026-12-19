@@ -23,6 +23,7 @@ use App\Services\ActiveStore;
  * anything, is not locked out of its own stock take.
  *
  *   manage_stock_takes   plan, assign, approve, reject, recount, close
+ *                        (the platform admin: everything but the decisions)
  *   perform_stock_takes  carry out tasks assigned to you
  *   map_aisles           record which products sit in which aisle
  */
@@ -120,16 +121,88 @@ final class StockTakeAccess
     }
 
     /**
-     * Decide on a result. Never one you counted yourself — except the owner,
-     * who must then give a note (checked where the approval is made).
+     * Decide on a result (approve or reject). Managers and the owner, at a
+     * branch they reach. Never one you counted yourself, except the owner,
+     * who must then give a note (checked where the decision is made). When
+     * the shop has set "differences above ₦X need the owner", a bigger one is
+     * the owner's alone. The platform admin sees everything and decides
+     * nothing, as with cash.
      */
     public static function canDecide(User $user, StockTakeResult $result): bool
     {
-        if (! self::canManage($user, (int) $result->vendor_id, (int) $result->store_id)) {
-            return false;
+        return self::whyCannotDecide($user, $result) === null;
+    }
+
+    /** Why this person may not decide on the result, in a sentence; null when they may. */
+    public static function whyCannotDecide(User $user, StockTakeResult $result): ?string
+    {
+        $vendorId = (int) $result->vendor_id;
+
+        if (! self::canManage($user, $vendorId, (int) $result->store_id)) {
+            return 'You cannot decide on stock take results at this branch.';
         }
 
-        return ! self::countedBy($user, $result) || self::isOwner($user, (int) $result->vendor_id);
+        if (self::viewOnly($user, $vendorId)) {
+            return self::VIEW_ONLY;
+        }
+
+        $owner = self::isOwner($user, $vendorId);
+
+        if (! $owner && self::countedBy($user, $result)) {
+            return 'You counted this product, so someone else must decide on it.';
+        }
+
+        if (! $owner && self::needsOwner($result)) {
+            return 'Worth more than '.self::naira((float) $result->vendor?->stock_take_owner_above).': the owner decides this one.';
+        }
+
+        return null;
+    }
+
+    public const VIEW_ONLY = 'GadgetPlug can see counts but not decide on them. The shop decides.';
+
+    /**
+     * Send results to a recount, or approve a batch: running the decisions,
+     * which the platform admin may watch but not do.
+     */
+    public static function canAct(User $user, int $vendorId, int $storeId): bool
+    {
+        return self::canManage($user, $vendorId, $storeId) && ! self::viewOnly($user, $vendorId);
+    }
+
+    /** The platform admin, in a shop that is not theirs: view only. */
+    public static function viewOnly(User $user, int $vendorId): bool
+    {
+        return $user->isSuperAdmin() && ! self::isOwner($user, $vendorId);
+    }
+
+    /**
+     * Whether the shop's "differences above ₦X need the owner" setting holds
+     * this result back for the owner. Off (null) by default. A product with no
+     * cost price has no value to compare, so it is not held back.
+     */
+    public static function needsOwner(StockTakeResult $result): bool
+    {
+        $limit = $result->vendor?->stock_take_owner_above;
+        $value = self::differenceValue($result);
+
+        return $limit !== null && $value !== null && $value > (float) $limit;
+    }
+
+    /**
+     * What deciding the result moves, at the count's cost: the gap found,
+     * either way, plus anything found damaged or expired (written off on
+     * approval). Null when the product has no cost price.
+     */
+    public static function differenceValue(StockTakeResult $result): ?float
+    {
+        if ($result->unit_cost === null) {
+            return null;
+        }
+
+        $units = abs((float) $result->variance_qty) + (float) ($result->damaged_qty_base ?? 0) + (float) ($result->expired_qty_base ?? 0);
+
+        return round($units * (float) $result->unit_cost, 2);
     }
 
     /** Whether deciding on this result needs the owner's override note. */
@@ -193,8 +266,13 @@ final class StockTakeAccess
         return $user->isSuperAdmin() || $user->hasVendorPermission($vendorId, $permission);
     }
 
-    private static function isOwner(User $user, int $vendorId): bool
+    public static function isOwner(User $user, int $vendorId): bool
     {
         return $user->ownedVendors()->where('id', $vendorId)->exists();
+    }
+
+    private static function naira(float $amount): string
+    {
+        return '₦'.number_format($amount, 2);
     }
 }

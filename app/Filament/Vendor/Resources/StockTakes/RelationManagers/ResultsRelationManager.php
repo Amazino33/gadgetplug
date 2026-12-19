@@ -195,14 +195,14 @@ class ResultsRelationManager extends RelationManager
                     ->color('success')
                     ->requiresConfirmation()
                     ->modalDescription(fn () => 'Approves every result waiting that is within the thresholds: '
-                        . $this->unflaggedCount() . ' now. Results you counted yourself are left for someone else.')
-                    ->visible(fn () => $this->unflaggedCount() > 0)
+                        . $this->unflaggedCount() . ' now. Results you counted yourself, and any the owner must decide, are left.')
+                    ->visible(fn () => $this->canAct() && $this->unflaggedCount() > 0)
                     ->action(function () {
                         $done = app(StockTakeApprover::class)->approveAllUnflagged(auth()->user(), $this->getOwnerRecord()->id);
 
                         Notification::make()
                             ->title("{$done['approved']} approved")
-                            ->body($done['left'] > 0 ? "{$done['left']} left for someone who did not count them." : null)
+                            ->body($done['left'] > 0 ? "{$done['left']} left: counted by you, or for the owner to decide." : null)
                             ->success()
                             ->send();
                         $this->dispatch('stock-take-updated');
@@ -255,7 +255,7 @@ class ResultsRelationManager extends RelationManager
                     ->icon('heroicon-o-arrow-path')
                     ->color('warning')
                     ->visible(fn (StockTakeResult $r) => $r->status === StockTakeResult::STATUS_PENDING
-                        && StockTakeAccess::canManage(auth()->user(), (int) $r->vendor_id, (int) $r->store_id))
+                        && StockTakeAccess::canAct(auth()->user(), (int) $r->vendor_id, (int) $r->store_id))
                     ->schema(fn (StockTakeResult $r) => $this->recountFields(collect([$r])))
                     ->action(fn (StockTakeResult $r, array $data) => $this->sendToRecount(collect([$r]), $data)),
 
@@ -282,9 +282,10 @@ class ResultsRelationManager extends RelationManager
                     ->color('success')
                     ->requiresConfirmation()
                     ->modalHeading(fn (?Collection $records) => 'Approve ' . ($records?->count() ?? 0) . ' selected?')
-                    ->modalDescription('Each one corrects stock by its gap at the moment of counting, worked out again now: sales made since are kept. Any you counted yourself are left for someone else.')
+                    ->modalDescription('Each one corrects stock by its gap at the moment of counting, worked out again now: sales made since are kept. Any you counted yourself, and any the owner must decide, are left.')
                     ->modalSubmitActionLabel('Approve')
                     ->action(fn (Collection $records) => $this->decideSelected($records, true))
+                    ->visible(fn () => $this->canAct())
                     ->deselectRecordsAfterCompletion(),
 
                 BulkAction::make('reject_selected')
@@ -293,9 +294,10 @@ class ResultsRelationManager extends RelationManager
                     ->color('gray')
                     ->requiresConfirmation()
                     ->modalHeading(fn (?Collection $records) => 'Reject ' . ($records?->count() ?? 0) . ' selected?')
-                    ->modalDescription('Stock is left as it is. The counts stay on record. Any you counted yourself are left for someone else.')
+                    ->modalDescription('Stock is left as it is. The counts stay on record. Any you counted yourself, and any the owner must decide, are left.')
                     ->modalSubmitActionLabel('Reject')
                     ->action(fn (Collection $records) => $this->decideSelected($records, false))
+                    ->visible(fn () => $this->canAct())
                     ->deselectRecordsAfterCompletion(),
 
                 BulkAction::make('recount_selected')
@@ -303,6 +305,7 @@ class ResultsRelationManager extends RelationManager
                     ->icon('heroicon-o-arrow-path')
                     ->schema(fn (?Collection $records) => $this->recountFields($records ?? collect()))
                     ->action(fn (Collection $records, array $data) => $this->sendToRecount($records, $data))
+                    ->visible(fn () => $this->canAct())
                     ->deselectRecordsAfterCompletion(),
             ]);
     }
@@ -426,6 +429,14 @@ class ResultsRelationManager extends RelationManager
             ->pending()
             ->where('needs_recount', false)
             ->count();
+    }
+
+    /** Decide, recount, approve in bulk: not for the platform admin, who only watches. */
+    private function canAct(): bool
+    {
+        $stockTake = $this->getOwnerRecord();
+
+        return StockTakeAccess::canAct(auth()->user(), (int) $stockTake->vendor_id, (int) $stockTake->store_id);
     }
 
     private function recountFields(Collection $results): array

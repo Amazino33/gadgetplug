@@ -147,6 +147,10 @@ final class StockTakeCodes
 
             $this->logWrong($store, $row->user, $locks ? 'locked out' : 'staff');
 
+            if ($locks) {
+                app(StockTakeMessages::class)->lockedOutSafely($store->vendor, $store, $row->user);
+            }
+
             throw ValidationException::withMessages(['code' => self::WRONG]);
         }
 

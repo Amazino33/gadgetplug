@@ -59,18 +59,14 @@ final class StockTakePack
      */
     public function products(Vendor $vendor, ?int $storeId = null): array
     {
-        $stock = $storeId
-            ? DB::table('product_store_stock')->where('store_id', $storeId)->pluck('quantity', 'product_id')
-            : null;
-
         return $this->catalogue->receivable($vendor)
             ->with(['media'])
             ->orderBy('id')
             ->get(['products.id', 'products.name', 'products.sku', 'products.barcode', 'products.base_unit'])
-            ->map(function (Product $p) use ($stock) {
+            ->map(function (Product $p) use ($storeId) {
                 $row = $this->product($p);
-                if ($stock !== null) {
-                    $row[] = self::ceiling((float) ($stock[$p->id] ?? 0), $row[5]);
+                if ($storeId !== null) {
+                    $row[] = self::ceiling($row[5]);
                 }
 
                 return $row;
@@ -82,29 +78,29 @@ final class StockTakePack
     /**
      * The products part of a pack, which is most of its cost (2,000 products
      * with their units, barcodes and pictures take a second or two to read).
-     * Kept until a product, unit, barcode or picture changes — and for an hour
-     * at most, since the "is that right?" ceilings follow stock loosely — so
-     * the second counter, or the same phone downloading again, gets it at once.
+     * Kept until a product, unit, barcode or picture changes, so the second
+     * counter, or the same phone downloading again, gets it at once.
      */
     public function cachedProducts(Vendor $vendor, int $storeId): array
     {
-        $key = "stock-take.pack-products.{$vendor->id}.{$storeId}." . $this->productsVersion($vendor) . '.' . now()->format('YmdH');
+        $key = "stock-take.pack-products.{$vendor->id}.{$storeId}." . $this->productsVersion($vendor);
 
         return Cache::remember($key, now()->addMinutes(70), fn () => $this->products($vendor, $storeId));
     }
 
     /**
      * Above this, the phone asks "Save 4,800 pieces?" before saving — the
-     * extra-zero typo. Blind: never the stock itself, only about three times
-     * it (or two of the biggest pack), rounded up to 1, 2 or 5 × 10ⁿ, and it
-     * is never shown; a count above it is simply confirmed.
+     * extra-zero typo. It owes nothing to the stock (until Phase 5b it was
+     * about three times it, which hinted at the expected number): 100, or ten
+     * of the biggest pack, rounded up to 1, 2 or 5 × 10ⁿ. It is never shown,
+     * and a count above it is simply confirmed.
      *
      * @param  array<int, array{0:int,1:string,2:int}>  $units  [id, name, factor], biggest first
      */
-    public static function ceiling(float $stock, array $units): int
+    public static function ceiling(array $units): int
     {
         $pack  = (int) ($units[0][2] ?? 1);
-        $limit = max(20, 3 * max(0, $stock), 2 * $pack);
+        $limit = max(100, 10 * $pack);
         $power = 10 ** (int) floor(log10($limit));
 
         foreach ([1, 2, 5, 10] as $step) {

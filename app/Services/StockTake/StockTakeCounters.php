@@ -153,9 +153,25 @@ class StockTakeCounters
         if (! Hash::check($code, $counter->code_hash)) {
             $failed = $counter->failed_attempts + 1;
 
-            $counter->update($failed >= self::MAX_ATTEMPTS
+            $locks = $failed >= self::MAX_ATTEMPTS;
+
+            $counter->update($locks
                 ? ['failed_attempts' => 0, 'locked_until' => now()->addMinutes(self::LOCK_MINUTES)]
                 : ['failed_attempts' => $failed]);
+
+            if ($locks) {
+                activity('stock_take_sign_in')
+                    ->withProperties([
+                        'vendor_id' => $vendor->id,
+                        'store_id' => null,
+                        'user_id' => $counter->user->id,
+                        'kind' => 'locked out',
+                        'ip' => request()->ip(),
+                    ])
+                    ->log('Locked out after wrong counting codes: '.$counter->user->name);
+
+                app(StockTakeMessages::class)->lockedOutSafely($vendor, null, $counter->user);
+            }
 
             throw ValidationException::withMessages(['code' => self::WRONG]);
         }

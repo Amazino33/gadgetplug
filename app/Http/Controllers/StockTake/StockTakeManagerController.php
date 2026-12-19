@@ -119,7 +119,7 @@ class StockTakeManagerController extends Controller
 
         return $this->fresh($request, $st, $results, [
             'message' => "{$done['done']} {$verb}",
-            'detail'  => $done['left'] > 0 ? "{$done['left']} left: counted by you, or no longer waiting." : null,
+            'detail'  => $done['left'] > 0 ? "{$done['left']} left: counted by you, for the owner to decide, or no longer waiting." : null,
             'ok'      => $done['done'] > 0,
         ]);
     }
@@ -134,7 +134,7 @@ class StockTakeManagerController extends Controller
 
         return $this->fresh($request, $st, $this->results($st, $ids), [
             'message' => "{$done['approved']} approved",
-            'detail'  => $done['left'] > 0 ? "{$done['left']} left for someone who did not count them." : null,
+            'detail'  => $done['left'] > 0 ? "{$done['left']} left: counted by you, or for the owner to decide." : null,
             'ok'      => $done['approved'] > 0,
         ]);
     }

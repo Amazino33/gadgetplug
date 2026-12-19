@@ -119,6 +119,13 @@ return Application::configure(basePath: dirname(__DIR__))
             ->hourly()
             ->withoutOverlapping();
 
+        // Stock Take WhatsApp reminders (Phase 5b): at most one per branch
+        // per type per Lagos day, so hourly is safe. After the schedules, so
+        // a count made this hour is seen.
+        $schedule->command('stock-take:send-reminders')
+            ->hourlyAt(20)
+            ->withoutOverlapping();
+
         // Packed but not handed over: a reminder to admin dispatch, not the
         // storekeeper. The command keeps its own interval between reminders.
         $schedule->command('dispatch:remind-packed')

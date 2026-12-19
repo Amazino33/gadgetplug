@@ -242,6 +242,15 @@
             @foreach ($s['health'] as $check)
                 <li class="{{ $severityClass[$check['severity']] ?? '' }}">
                     {{ $check['severity'] === 'ok' ? '✓' : '!' }} {{ $check['label'] }}
+                    @if ($check['key'] === 'unexplained_stock' && ($countFromHealth ?? null) === 'count')
+                        <button type="button" wire:click="countUnexplained" wire:loading.attr="disabled"
+                            wire:confirm="Add these products to a count at this branch? Anyone who counts here can pick them up."
+                            class="ml-2 rounded-md bg-primary-600 px-2 py-0.5 text-xs font-semibold text-white hover:bg-primary-500 disabled:opacity-50">
+                            Count these products
+                        </button>
+                    @elseif ($check['key'] === 'unexplained_stock' && ($countFromHealth ?? null) === 'turn_on')
+                        <span class="ml-2 text-xs text-gray-500 dark:text-gray-400">Turn on Stock Take to count from here.</span>
+                    @endif
                 </li>
             @endforeach
         </ul>
@@ -259,6 +268,9 @@
             <div class="flex justify-between"><dt>Old Inventory Count corrections (approved by nobody: {{ $flags['legacy_count_adjustments']['approved_by_nobody'] }})</dt><dd class="font-mono">{{ $flags['legacy_count_adjustments']['count'] }} ({{ $qty($flags['legacy_count_adjustments']['units']) }} units)</dd></div>
             @isset ($flags['record_repairs'])
                 <div class="flex justify-between"><dt>Record repairs (fixing records, not a count)</dt><dd class="font-mono">{{ $flags['record_repairs']['count'] }} ({{ $qty($flags['record_repairs']['units']) }} units)</dd></div>
+            @endisset
+            @isset ($flags['own_count_approvals'])
+                <div class="flex justify-between {{ $flags['own_count_approvals']['count'] > 0 ? 'text-danger-600 dark:text-danger-400' : '' }}"><dt>Counts approved by the person who counted them</dt><dd class="font-mono">{{ $flags['own_count_approvals']['count'] }} ({{ $qty($flags['own_count_approvals']['units']) }} units)</dd></div>
             @endisset
             <div class="flex justify-between"><dt>Picker part-payments not yet counted as cash</dt><dd class="font-mono">{{ $flags['unfinished_picker_payments']['count'] }} · {{ $money($flags['unfinished_picker_payments']['total']) }}</dd></div>
         </dl>
@@ -281,7 +293,7 @@
             </tbody></table>
         @endif
 
-        @foreach (['manual_adjustments' => 'Stock adjusted by hand', 'legacy_count_adjustments' => 'Old Inventory Count corrections', 'record_repairs' => 'Record repairs (not counts)'] as $key => $title)
+        @foreach (['manual_adjustments' => 'Stock adjusted by hand', 'legacy_count_adjustments' => 'Old Inventory Count corrections', 'record_repairs' => 'Record repairs (not counts)', 'own_count_approvals' => 'Counts approved by the person who counted them'] as $key => $title)
             @if (($flags[$key]['items'] ?? []) !== [])
                 <h4 class="mt-4 text-xs font-semibold uppercase text-gray-500">{{ $title }}</h4>
                 <table class="mt-1 w-full"><thead><tr><th class="{{ $th }}">Day</th><th class="{{ $th }}">Product</th><th class="{{ $th }}">By</th><th class="{{ $th }}">Note</th><th class="{{ $th }} text-right">Units</th></tr></thead><tbody>

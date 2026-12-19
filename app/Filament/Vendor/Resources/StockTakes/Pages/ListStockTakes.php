@@ -47,6 +47,43 @@ class ListStockTakes extends ListRecords
                     $this->redirect(StockTakeResource::openUrl($stockTake));
                 }),
 
+            // Phase 5b: the owner's settings for deciding counts and for the
+            // WhatsApp reminders. The owner's alone (not the platform admin,
+            // who only watches counts).
+            Action::make('count_settings')
+                ->label('Count settings')
+                ->icon('heroicon-o-cog-6-tooth')
+                ->color('gray')
+                ->visible(fn () => (bool) filament()->getTenant()?->isOwner(auth()->user()))
+                ->modalHeading('Count settings')
+                ->fillForm(fn () => [
+                    'stock_take_owner_above' => filament()->getTenant()->stock_take_owner_above,
+                    'stock_take_whatsapp_daily_limit' => filament()->getTenant()->stock_take_whatsapp_daily_limit ?? 20,
+                ])
+                ->schema([
+                    \Filament\Forms\Components\TextInput::make('stock_take_owner_above')
+                        ->label('Differences above this need the owner (₦)')
+                        ->helperText('Leave empty to let managers decide any difference. With an amount, a count whose difference is worth more (at cost) waits for you.')
+                        ->numeric()
+                        ->minValue(0)
+                        ->prefix('₦'),
+                    \Filament\Forms\Components\TextInput::make('stock_take_whatsapp_daily_limit')
+                        ->label('Most Stock Take WhatsApp messages a day')
+                        ->helperText('Reminders, overdue and waiting-results messages, lock-out alerts: all of them together, for the whole shop. 0 sends none.')
+                        ->integer()
+                        ->required()
+                        ->minValue(0)
+                        ->maxValue(500),
+                ])
+                ->action(function (array $data) {
+                    filament()->getTenant()->update([
+                        'stock_take_owner_above' => filled($data['stock_take_owner_above'] ?? null) ? round((float) $data['stock_take_owner_above'], 2) : null,
+                        'stock_take_whatsapp_daily_limit' => (int) $data['stock_take_whatsapp_daily_limit'],
+                    ]);
+
+                    Notification::make()->title('Count settings saved')->success()->send();
+                }),
+
             // The shop's switch: stock takes open in the app (default) or on
             // the classic page. Instant, so the classic page can be brought
             // back at once if the app misbehaves.

@@ -79,6 +79,14 @@ return [
         'storekeeper_unremitted_cash' => 3,
         'vendor_daily_summary' => 3,
         'dispatch_packed_reminder' => 3,
+
+        // Stock Take (Phase 5b): reminders are the lowest lane, behind order
+        // messages; a counting-code lock-out is an alert to the owner (P2).
+        'stock_take_behind' => 3,
+        'stock_take_overdue' => 3,
+        'stock_take_results_waiting' => 3,
+        'stock_take_adjustments' => 3,
+        'stock_take_lockout' => 2,
     ],
 
     // Admin dispatch: packed orders not handed over for this long are listed

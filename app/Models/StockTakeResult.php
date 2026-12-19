@@ -40,6 +40,8 @@ class StockTakeResult extends Model
         'unit_cost'              => 'float',
         'variance_value'         => 'float',
         'needs_recount'          => 'boolean',
+        'decided_own_count'      => 'boolean',
+        'unexplained_qty'        => AsQuantity::class,
         'counted_at'             => 'datetime',
         'approved_at'            => 'datetime',
         'recheck_needed_at'      => 'datetime',
@@ -66,6 +68,9 @@ class StockTakeResult extends Model
         'recheck_needed_at',
         // The write-off of what was found damaged or expired, made on approval.
         'writeoff_ledger_id', 'writeoff_value',
+        // Phase 5b: decided by someone who counted it (the owner, with a note),
+        // and the stock with no record the approval confirmed on the shelf.
+        'decided_own_count', 'unexplained_qty',
     ];
 
     protected static function booted(): void
