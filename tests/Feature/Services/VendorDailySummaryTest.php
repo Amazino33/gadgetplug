@@ -4,6 +4,10 @@ use App\Models\Category;
 use App\Models\DeliveryMessage;
 use App\Models\Expense;
 use App\Models\MessageTemplate;
+use App\Models\PosCustomer;
+use App\Models\PosCustomerLedgerEntry;
+use App\Models\PosDebtPayment;
+use App\Models\PosReturn;
 use App\Models\PosSale;
 use App\Models\PosSaleItem;
 use App\Models\PosSalePayment;
@@ -282,13 +286,18 @@ test('the sent summary contains store lines, tender split, profit and spend', fu
         ->and($message->order_id)->toBeNull()
         ->and($message->status)->toBe('sent');
 
+    // Branch figures are money taken (incl. VAT): 30,000 + 7.5% = 32,250.
     expect($message->body)
         ->toContain('Daily Summary')
-        ->toContain('Main Branch: ₦30,000.00')
-        ->toContain('Ikot Branch: ₦10,000.00')
-        ->toContain('Cash: ₦32,250.00')
-        ->toContain('Card: ₦10,750.00')
+        ->toContain('*Main Branch*: ₦32,250.00 (1 sale)')
+        ->toContain('💵 Cash ₦32,250.00 · 💳 POS ₦0.00')
+        ->toContain('*Ikot Branch*: ₦10,750.00 (1 sale)')
+        ->toContain('💵 Cash ₦0.00 · 💳 POS ₦10,750.00')
+        ->toContain('💵 Cash: ₦32,250.00')
+        ->toContain('💳 POS: ₦10,750.00')
+        ->toContain('*Total: ₦43,000.00*')
         ->toContain('Advertising: ₦5,000.00')
+        ->not->toContain('item(s)')
         ->not->toContain('{{');
 });
 
@@ -453,4 +462,188 @@ test('running the command twice does not send twice', function () {
     expect(DeliveryMessage::where('recipient_type', 'owner')->count())->toBe(1);
 
     Carbon::setTestNow();
+});
+
+// --- Cash and POS per branch (December 2026 layout) --------------------
+
+function summaryDebtRepayment(array $data, int $storeId, float $amount, string $method, Carbon $day): PosDebtPayment
+{
+    $customer = PosCustomer::firstOrCreate(
+        ['vendor_id' => $data['vendor']->id, 'phone' => '08031234567'],
+        ['name' => 'Ada Obi'],
+    );
+
+    return PosDebtPayment::create([
+        'pos_customer_id' => $customer->id,
+        'vendor_id' => $data['vendor']->id,
+        'store_id' => $storeId,
+        'collected_by' => $data['owner']->id,
+        'pos_customer_ledger_entry_id' => PosCustomerLedgerEntry::create([
+            'pos_customer_id' => $customer->id, 'vendor_id' => $data['vendor']->id,
+            'direction' => 'payment', 'amount' => -$amount, 'occurred_at' => $day->toDateString(),
+        ])->id,
+        'method' => $method,
+        'amount' => $amount,
+        'collected_at' => $day->toDateString(),
+    ]);
+}
+
+function summaryBranch(array $summary, string $name): array
+{
+    return collect($summary['takings']['branches'])->firstWhere('name', $name);
+}
+
+test('each branch shows Cash and POS, with card and transfer both counted as POS', function () {
+    $data = setUpSummaryVendor();
+    $at = Carbon::yesterday()->setTime(11, 0);
+
+    makeSummaryPosSale($data, $data['main']->id, 10000, 'cash', $at);
+    makeSummaryPosSale($data, $data['main']->id, 20000, 'card', $at);
+    makeSummaryPosSale($data, $data['main']->id, 40000, 'bank_transfer', $at);
+
+    $main = summaryBranch(summaryFor($data), 'Main Branch');
+
+    expect($main['cash'])->toBe(10750.0)
+        ->and($main['pos'])->toBe(64500.0)
+        ->and($main['total'])->toBe(75250.0)
+        ->and($main['sales'])->toBe(3);
+});
+
+test('a split sale puts each part under Cash or POS', function () {
+    $data = setUpSummaryVendor();
+
+    makeSummaryPosSale($data, $data['main']->id, 20000, 'split', Carbon::yesterday()->setTime(12, 0), [
+        'cash' => 6500,
+        'bank_transfer' => 15000,
+    ]);
+
+    $main = summaryBranch(summaryFor($data), 'Main Branch');
+
+    expect($main['cash'])->toBe(6500.0)
+        ->and($main['pos'])->toBe(15000.0);
+});
+
+test('a sale on credit is shown as credit given, not as money taken', function () {
+    $data = setUpSummaryVendor();
+
+    makeSummaryPosSale($data, $data['main']->id, 10000, 'debt', Carbon::yesterday()->setTime(12, 0), ['debt' => 10750]);
+
+    $summary = summaryFor($data);
+    $main = summaryBranch($summary, 'Main Branch');
+
+    expect($main['credit'])->toBe(10750.0)
+        ->and($main['total'])->toBe(0.0)
+        ->and($summary['takings']['all']['credit'])->toBe(10750.0);
+
+    $message = app(DailySummaryNotifier::class)->send($data['vendor'], Carbon::yesterday());
+    expect($message->body)->toContain('📝 Credit given ₦10,750.00')->toContain('📝 Credit given: ₦10,750.00');
+});
+
+test('debt paid back is its own line and does not swell the day\'s cash sales', function () {
+    $data = setUpSummaryVendor();
+    makeSummaryPosSale($data, $data['main']->id, 10000, 'cash', Carbon::yesterday()->setTime(11, 0));
+    summaryDebtRepayment($data, $data['main']->id, 4000, 'cash', Carbon::yesterday());
+    summaryDebtRepayment($data, $data['main']->id, 6000, 'bank_transfer', Carbon::yesterday());
+
+    $main = summaryBranch(summaryFor($data), 'Main Branch');
+
+    expect($main['cash'])->toBe(10750.0)
+        ->and($main['debt_cash'])->toBe(4000.0)
+        ->and($main['debt_pos'])->toBe(6000.0);
+
+    $message = app(DailySummaryNotifier::class)->send($data['vendor'], Carbon::yesterday());
+    expect($message->body)->toContain('💰 Debt paid back ₦10,000.00 (Cash ₦4,000.00 · POS ₦6,000.00)');
+});
+
+test('a day with only debt paid back still sends', function () {
+    $data = setUpSummaryVendor();
+    summaryDebtRepayment($data, $data['main']->id, 4000, 'cash', Carbon::yesterday());
+
+    expect(summaryFor($data)['is_empty'])->toBeFalse();
+});
+
+test('money refunded that day comes off the way it went back out', function () {
+    $data = setUpSummaryVendor();
+    $sale = makeSummaryPosSale($data, $data['main']->id, 20000, 'card', Carbon::yesterday()->subDays(2)->setTime(11, 0));
+    makeSummaryPosSale($data, $data['main']->id, 10000, 'cash', Carbon::yesterday()->setTime(11, 0));
+
+    $return = PosReturn::create([
+        'reference' => 'RET-'.uniqid(), 'vendor_id' => $data['vendor']->id, 'original_sale_id' => $sale->id,
+        'cashier_id' => $data['owner']->id, 'return_items' => [], 'refund_amount' => 5000, 'refund_method' => 'card',
+    ]);
+    $return->forceFill(['created_at' => Carbon::yesterday()->setTime(15, 0)])->save();
+
+    $main = summaryBranch(summaryFor($data), 'Main Branch');
+
+    expect($main['pos'])->toBe(-5000.0)
+        ->and($main['cash'])->toBe(10750.0)
+        ->and($main['refunds'])->toBe(5000.0);
+});
+
+test('the total is compared with the same weekday last week', function () {
+    $data = setUpSummaryVendor();
+    makeSummaryPosSale($data, $data['main']->id, 20000, 'cash', Carbon::yesterday()->subWeek()->setTime(11, 0));
+    makeSummaryPosSale($data, $data['main']->id, 30000, 'cash', Carbon::yesterday()->setTime(11, 0));
+
+    $message = app(DailySummaryNotifier::class)->send($data['vendor'], Carbon::yesterday());
+
+    // 32,250 against 21,500: half as much again.
+    expect($message->body)->toContain('▲ 50% vs last '.Carbon::yesterday()->format('D').' (₦21,500.00)');
+});
+
+test('there is no comparison line when last week sold nothing', function () {
+    $data = setUpSummaryVendor();
+    makeSummaryPosSale($data, $data['main']->id, 30000, 'cash', Carbon::yesterday()->setTime(11, 0));
+
+    $message = app(DailySummaryNotifier::class)->send($data['vendor'], Carbon::yesterday());
+
+    expect($message->body)->not->toContain('vs last')->not->toContain('▲');
+});
+
+test('the top sellers are listed by amount', function () {
+    $data = setUpSummaryVendor();
+    $at = Carbon::yesterday()->setTime(11, 0);
+    makeSummaryPosSale($data, $data['main']->id, 10000, 'cash', $at);
+
+    $phone = Product::create([
+        'vendor_id' => $data['vendor']->id, 'category_id' => $data['product']->category_id,
+        'name' => 'Itel A70', 'price' => 50000, 'cost_price' => 40000, 'stock_quantity' => 5, 'status' => 'published',
+    ]);
+    $sale = makeSummaryPosSale($data, $data['main']->id, 50000, 'card', $at);
+    $sale->items()->update(['product_id' => $phone->id, 'product_name' => 'Itel A70', 'quantity' => 1, 'total' => 50000]);
+
+    $top = summaryFor($data)['top_products'];
+
+    expect(array_column($top, 'name'))->toBe(['Itel A70', 'Power Bank'])
+        ->and($top[0]['amount'])->toBe(50000.0);
+
+    $message = app(DailySummaryNotifier::class)->send($data['vendor'], Carbon::yesterday());
+    expect($message->body)->toContain("*Top sellers*\n1. Itel A70: 1 sold, ₦50,000.00\n2. Power Bank: 1 sold, ₦10,000.00");
+});
+
+test('empty sections are left out of the message', function () {
+    $data = setUpSummaryVendor();
+    makeSummaryPosSale($data, $data['main']->id, 30000, 'cash', Carbon::yesterday()->setTime(11, 0));
+
+    $body = app(DailySummaryNotifier::class)->send($data['vendor'], Carbon::yesterday())->body;
+
+    expect($body)
+        ->not->toContain('Expenses recorded')
+        ->not->toContain('Procurement recorded')
+        ->not->toContain('Credit given')
+        ->not->toContain('Debt paid back')
+        ->not->toContain('Refunded')
+        ->not->toContain("\n\n\n");
+});
+
+test('the migration moves every shop onto the new text, customised or not, and keeps it switched on or off', function () {
+    $data = setUpSummaryVendor();
+    $template = MessageTemplate::where('vendor_id', $data['vendor']->id)->where('key', 'vendor_daily_summary')->first();
+    $template->update(['body' => 'My own words: {{store_lines}}', 'is_active' => false]);
+
+    (require database_path('migrations/2026_12_19_100000_daily_summary_cash_and_pos_layout.php'))->up();
+
+    $fresh = $template->fresh();
+    expect($fresh->body)->toBe(MessageTemplateSeeder::DAILY_SUMMARY_BODY)
+        ->and($fresh->is_active)->toBeFalse();
 });

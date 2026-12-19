@@ -24,12 +24,10 @@ function renamePosTotalMigration(): object
 beforeEach(function () {
     $this->vendor = Vendor::create(['user_id' => User::factory()->create()->id, 'name' => 'Summary Store']);
     MessageTemplateSeeder::forVendor($this->vendor);
-});
 
-test('a new vendor gets the shop total wording', function () {
-    expect(summaryTemplateFor($this->vendor)->body)
-        ->toContain('• Shop total: {{pos_taken}}')
-        ->not->toContain('POS total');
+    // The October 2026 text, as shops had it then. The current default no
+    // longer has a "Shop total" line (December 2026: Cash and POS per branch).
+    summaryTemplateFor($this->vendor)->update(['body' => "📊 *Daily Summary — {{summary_date}}*\n{{store_name}}\n\n*Money taken (incl. VAT)*\n• Cash: {{cash_taken}}\n• Card: {{card_taken}}\n• Transfer: {{transfer_taken}}\n• Shop total: {{pos_taken}}\n\n— GadgetPlug"]);
 });
 
 test('an existing summary has only that line changed, and the vendor edits survive', function () {

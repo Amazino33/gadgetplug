@@ -33,7 +33,10 @@ use Illuminate\Support\Facades\DB;
 // page is worse than no WhatsApp figure at all.
 class VendorDailySummary
 {
-    public function __construct(private FinancialReportService $financials) {}
+    public function __construct(
+        private FinancialReportService $financials,
+        private DailyTakings $takings,
+    ) {}
 
     /**
      * @return array<string, mixed>
@@ -51,6 +54,7 @@ class VendorDailySummary
         $pnl = $this->financials->report($vendor->id, $from, $to);
         $expenses = $this->expensesRecorded($vendor->id, $date);
         $procurement = $this->procurementRecorded($vendor->id, $date);
+        $takings = $this->takings->forDay($vendor, $date);
 
         // Online lines can reach revenue recognition without a store allocation
         // (see StoreSalesQuery::onlineTotals), so branches can legitimately sum
@@ -70,11 +74,21 @@ class VendorDailySummary
             'pnl' => $pnl,
             'expenses' => $expenses,
             'procurement' => $procurement,
-            // Nothing sold, nothing spent, nothing bought. Lets the caller skip a
-            // message whose only content would be zero repeated six times.
+            // Per branch: Cash, POS (card + transfer), online, credit given,
+            // debt paid back and refunds; see DailyTakings.
+            'takings' => $takings,
+            // The same weekday a week earlier, for "▲ 12% vs last Thu".
+            'last_week' => [
+                'date' => $date->copy()->subWeek(),
+                'total' => $this->takings->totalFor($vendor, $date->copy()->subWeek()),
+            ],
+            'top_products' => $this->takings->topProducts($vendor, $date),
+            // Nothing sold, nothing spent, nothing bought, no debt paid back.
+            // Lets the caller skip a message whose only content would be zeros.
             'is_empty' => $vendorTotals['orders'] === 0
                 && $expenses['total'] <= 0
-                && $procurement['count'] === 0,
+                && $procurement['count'] === 0
+                && $takings['all']['debt_cash'] + $takings['all']['debt_pos'] <= 0,
         ];
     }
 

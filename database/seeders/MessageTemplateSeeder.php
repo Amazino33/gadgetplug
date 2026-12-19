@@ -8,6 +8,12 @@ use Illuminate\Database\Seeder;
 
 class MessageTemplateSeeder extends Seeder
 {
+    /**
+     * The owner's daily summary (December 2026 layout). The migration that
+     * moved every shop onto it keeps its own frozen copy of this text.
+     */
+    public const DAILY_SUMMARY_BODY = "📊 *Daily Summary — {{summary_date}}*\n{{store_name}}\n\n*Sales by branch*\n{{branch_lines}}\n\n*All branches*\n💵 Cash: {{cash_total}}\n💳 POS: {{pos_total}}{{online_total_line}}\n*Total: {{grand_total}}*{{comparison_line}}{{credit_block}}{{top_products_block}}\n\n*Profit*\n• Revenue (excl. VAT): {{revenue}}\n• Cost of goods: {{product_cost}}\n• Net profit: {{net_profit}}{{profit_note}}{{expenses_block}}{{procurement_block}}\n\n_Cash and POS include VAT. POS is card and transfer._\n\n— GadgetPlug";
+
     public function run(): void
     {
         Vendor::all()->each(fn (Vendor $vendor) => self::forVendor($vendor));
@@ -97,7 +103,9 @@ class MessageTemplateSeeder extends Seeder
                 'key' => 'vendor_daily_summary',
                 'recipient_type' => 'owner',
                 'channel' => 'whatsapp',
-                'body' => "📊 *Daily Summary — {{summary_date}}*\n{{store_name}}\n\n*Sales by store*\n{{store_lines}}\n\n*Money taken (incl. VAT)*\n• Cash: {{cash_taken}}\n• Card: {{card_taken}}\n• Transfer: {{transfer_taken}}\n• Shop total: {{pos_taken}}\n\n*Profit*\n• Revenue (excl. VAT): {{revenue}}\n• Cost of goods: {{product_cost}}\n• Net profit: {{net_profit}}{{profit_note}}\n\n*Expenses recorded*\n{{expense_lines}}\n• Total: {{expenses_total}}\n\n*Procurement recorded*\n• {{procurement_count}} purchase(s), {{procurement_total}}\n• Paid: {{procurement_paid}} · Outstanding: {{procurement_owing}}\n\n— GadgetPlug",
+                // Money per branch as Cash and POS (card + transfer); the blocks
+                // in {{...}} are empty on days they have nothing to say.
+                'body' => self::DAILY_SUMMARY_BODY,
             ],
             [
                 'key' => 'customer_delivery_code',
