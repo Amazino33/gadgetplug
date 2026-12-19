@@ -272,6 +272,13 @@ Branch `feat/stock-take-5b` (from main 2cf92985). Migrations 2026_12_19_110000 (
   running alongside):** 24 failed, 3 skipped, 4,085 passed: the same 24 baseline failures, none
   new. New tests: `tests/Feature/StockTake/ApprovalsAndRemindersTest.php` (17). Stock Take JS
   tests 98 passed.
+- **Rebased onto main 3143e02d (new daily summary layout) and run again 2026-12-19 05:31 Lagos
+  (`pest --parallel`):** 26 failed = the 24 baseline + `VendorDailySummaryTest` > "the migration
+  moves every shop onto the new text" (fixed: the default summary text is left exactly as main's
+  migration writes it; the stock counts line goes in after `{{procurement_block}}` at render time)
+  + `Procurement\ProcurementReviewScreenTest` > "a corrected card shows both figures…" (passes
+  alone, 9/9: a parallel-run flake, not touched by 5b). Both summary test files pass after the fix
+  (39 + 18).
 - `WHATSAPP_WARMUP` (owner to send the production value): not read by this code; the stock take
   messages ride the existing throttle, warm-up cap and P3 window like every other P3 message.
 

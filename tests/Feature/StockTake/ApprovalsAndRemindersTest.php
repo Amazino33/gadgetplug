@@ -480,3 +480,10 @@ test('with the daily summary off, the owner gets the approved adjustments on the
         ->and($sent[0]->body)->toContain('Stock counts — Fri 18 Dec 2026')
         ->and($sent[0]->body)->toContain('net shortfall ₦2,000.00');
 });
+
+test('in the December summary layout the stock counts line goes right after the procurement block', function () {
+    $body = DailySummaryNotifier::withAdjustmentsSlot(MessageTemplateSeeder::DAILY_SUMMARY_BODY);
+
+    expect($body)->toContain('{{procurement_block}}{{stock_adjustments}}')
+        ->and(substr_count($body, '{{stock_adjustments}}'))->toBe(1);
+});
