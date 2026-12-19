@@ -1,5 +1,10 @@
+import { useEffect } from 'react';
 import { fmt } from '../lib/format';
 import { describeVariance, varianceAgainst } from '../lib/cashUp';
+import { adoptServerReopen } from '../lib/shift';
+
+/** How often a finished day asks whether a manager has reopened it. */
+export const REOPEN_CHECK_MS = 30_000;
 
 /**
  * The day is finished.
@@ -13,7 +18,30 @@ import { describeVariance, varianceAgainst } from '../lib/cashUp';
  * stand rather than wondering. Once the server has answered, the figures here
  * quietly become the server's — the screen says which it is showing.
  */
-export default function ShiftClosed({ shift, user, onLogout }) {
+export default function ShiftClosed({ shift, user, vendorId, onLogout }) {
+    // A manager can put a day cashed up by mistake back to trading. The server
+    // cannot reach this device, so it asks: on arrival, every half minute, and
+    // the moment it is back online or in front of someone. Once it reopens the
+    // row here, the live shift flips and the till is selling again.
+    useEffect(() => {
+        if (!vendorId || shift.close_synced !== 1) return undefined;
+
+        let stopped = false;
+        const check = () => { if (!stopped) adoptServerReopen(shift, vendorId).catch(() => {}); };
+
+        check();
+        const timer = setInterval(check, REOPEN_CHECK_MS);
+        window.addEventListener('online', check);
+        window.addEventListener('focus', check);
+
+        return () => {
+            stopped = true;
+            clearInterval(timer);
+            window.removeEventListener('online', check);
+            window.removeEventListener('focus', check);
+        };
+    }, [shift, vendorId]);
+
     // The server's word once it has given it; this device's arithmetic until
     // then. Never both, and never silently one pretending to be the other.
     const confirmed = shift.close_synced === 1 && shift.expected_cash !== null;
@@ -82,7 +110,8 @@ export default function ShiftClosed({ shift, user, onLogout }) {
                 </button>
 
                 <p className="mt-4 text-[11px] text-gray-400 dark:text-gray-500">
-                    Your next shift starts tomorrow.
+                    Ended by mistake? Ask your manager to reopen today from End of Day Record.
+                    This screen goes back to selling by itself when they do.
                 </p>
             </div>
         </div>

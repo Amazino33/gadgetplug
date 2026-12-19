@@ -50,6 +50,7 @@ class PosSession extends Model
         'opened_at' => 'datetime',
         'closed_at' => 'datetime',
         'reviewed_at' => 'datetime',
+        'reopened_at' => 'datetime',
     ];
 
     /** Trading. Counting has not happened yet. */
@@ -223,6 +224,34 @@ class PosSession extends Model
         return round($this->resolvedCashVariance() + $this->resolvedTerminalVariance(), 2);
     }
 
+    /**
+     * Why this day cannot be put back to trading, or null when it can.
+     *
+     * The conditions ReopenCashUpAction holds to, kept here so the button and
+     * the action can never disagree about them. See that action for why each
+     * one is there.
+     */
+    public function reopenBlocker(): ?string
+    {
+        if ($this->isApproved()) {
+            return 'This day has been approved, so it cannot be reopened.';
+        }
+
+        if (! $this->isPendingReview()) {
+            return 'This day has not been cashed up, so there is nothing to reopen.';
+        }
+
+        if (! BusinessDate::isToday($this->business_date)) {
+            return 'Only today can be reopened. A past day stays as it was counted.';
+        }
+
+        if ($this->rectifications()->exists()) {
+            return 'A difference on this day has already been explained, so it cannot be reopened.';
+        }
+
+        return null;
+    }
+
     /** Only a manager rectifies, and only while the day is awaiting review. */
     public function acceptsRectifications(): bool
     {
@@ -283,6 +312,11 @@ class PosSession extends Model
     public function reviewer(): BelongsTo
     {
         return $this->belongsTo(User::class, 'reviewed_by');
+    }
+
+    public function reopener(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'reopened_by');
     }
 
     public function sales(): HasMany

@@ -4,6 +4,7 @@ namespace App\Filament\Vendor\Resources\CashUps\Pages;
 
 use App\Actions\CashUp\ApproveCashUpAction;
 use App\Actions\CashUp\RecordRectificationAction;
+use App\Actions\CashUp\ReopenCashUpAction;
 use App\Filament\Vendor\Resources\CashUps\CashUpResource;
 use App\Filament\Vendor\Resources\CashUps\Widgets\MissingEndOfDaysWidget;
 use App\Models\CashUpRectification;
@@ -120,6 +121,18 @@ class ListCashUps extends ListRecords
                         Tables\Columns\TextColumn::make('store.name')
                             ->icon('heroicon-m-building-storefront')
                             ->visible(fn () => ActiveStore::currentId() === null),
+
+                        // Empty, and so not shown, on a day nobody reopened.
+                        Tables\Columns\TextColumn::make('reopen_reason')
+                            ->icon('heroicon-m-arrow-uturn-left')
+                            ->color('warning')
+                            ->size('sm')
+                            ->formatStateUsing(fn (?string $state, PosSession $r) => sprintf(
+                                'Reopened by %s at %s: %s',
+                                $r->reopener?->name ?? 'a manager',
+                                $r->reopened_at?->timezone(BusinessDate::timezone())->format('g:ia') ?? '?',
+                                $state,
+                            )),
                     ])->space(1),
 
                     Tables\Columns\Layout\Stack::make([
@@ -193,6 +206,7 @@ class ListCashUps extends ListRecords
                     ->iconPosition('after'),
 
                 $this->approveAction(),
+                $this->reopenAction(),
             ])
             ->emptyStateHeading('No End of Day records yet')
             ->emptyStateDescription('When a cashier counts their drawer at the till, the day appears here for review.');
@@ -339,6 +353,59 @@ class ListCashUps extends ListRecords
                 }
 
                 Notification::make()->title('Approved')->success()->send();
+            });
+    }
+
+    /**
+     * Putting today back to trading after the till was cashed up by mistake.
+     *
+     * Offered only where it can work — today, waiting for review, nothing
+     * explained yet, not your own day — so a manager is never shown a button
+     * that can only refuse them.
+     */
+    private function reopenAction(): Action
+    {
+        return Action::make('reopen')
+            ->label('Reopen day')
+            ->icon('heroicon-o-arrow-uturn-left')
+            ->color('gray')
+            ->button()
+            ->outlined()
+            ->visible(fn (PosSession $record) => auth()->user()->can('reopen', $record))
+            ->authorize(fn (PosSession $record) => auth()->user()->can('reopen', $record))
+            ->requiresConfirmation()
+            ->modalIcon('heroicon-o-arrow-uturn-left')
+            ->modalHeading(fn (PosSession $record) => 'Reopen '.$record->cashier->name.'’s day?')
+            ->modalDescription(fn (PosSession $record) => new HtmlString(
+                'Their till goes back to selling with the same opening float, and they cash up again at the end of the day. '
+                .'The count they submitted (cash <strong>₦'.number_format((float) $record->counted_cash, 2).'</strong>, '
+                .'terminal <strong>₦'.number_format((float) $record->counted_terminal, 2).'</strong>) is set aside '
+                .'and kept in the activity log with your name and reason.'
+            ))
+            ->modalSubmitActionLabel('Reopen day')
+            ->schema([
+                Textarea::make('reason')
+                    ->label('Why is this day being reopened?')
+                    ->placeholder('e.g. Ended the day by mistake at 2pm')
+                    ->rows(2)
+                    ->required()
+                    ->minLength(3)
+                    ->maxLength(500),
+            ])
+            ->action(function (PosSession $record, array $data) {
+                try {
+                    app(ReopenCashUpAction::class)->execute($record, auth()->user(), (string) $data['reason']);
+                } catch (Throwable $e) {
+                    Notification::make()->title($e->getMessage())->danger()->send();
+
+                    return;
+                }
+
+                Notification::make()
+                    ->title('Day reopened')
+                    ->body($record->cashier->name.'’s till goes back to selling within a minute, or as soon as they sign in.')
+                    ->success()
+                    ->send();
             });
     }
 

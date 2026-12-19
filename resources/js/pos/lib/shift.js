@@ -266,6 +266,77 @@ export async function closeShift(shiftId, { countedCash, countedTerminal, notes 
     return { ...shift, ...patch };
 }
 
+/**
+ * Whether a manager has put this finished day back to trading, and if so,
+ * reopen it here too.
+ *
+ * Asked by the closed-day screen. Only a close the server has already taken
+ * can have been reopened: before that, the server's copy of the day is open
+ * simply because the count has not arrived, and reopening on that would throw
+ * the count away.
+ *
+ * Returns true when the day was reopened on this device.
+ */
+export async function adoptServerReopen(shift, vendorId) {
+    if (!shift || shift.status === STATUS_OPEN) return false;
+    if (shift.close_synced !== 1 || !shift.server_id) return false;
+
+    let data;
+
+    try {
+        ({ data } = await api.get('/sessions/active', { params: { vendor_id: vendorId } }));
+    } catch {
+        return false;
+    }
+
+    const session = data?.session ?? null;
+
+    if (!session || session.id !== shift.server_id || session.status !== STATUS_OPEN) return false;
+    if (data.business_date && data.business_date !== shift.business_date) return false;
+
+    await reopenShift(shift.id, session);
+    cacheSession({ session });
+
+    return true;
+}
+
+/**
+ * Put a finished day back to trading on this device, as the server already has.
+ *
+ * Everything the close wrote is cleared, its key included, so the next close is
+ * a fresh count rather than a replay of the one the manager set aside. The open
+ * stays as it was: same float, same server session.
+ */
+export async function reopenShift(shiftId, session = null) {
+    await db.shifts.update(shiftId, {
+        status:           STATUS_OPEN,
+        counted_cash:     null,
+        counted_terminal: null,
+        closed_at:        null,
+        notes:            null,
+        close_key:        null,
+        close_synced:     0,
+
+        expected_cash:     null,
+        expected_terminal: null,
+        cash_variance:     null,
+        terminal_variance: null,
+        breakdown:         null,
+
+        local_expected_cash:     null,
+        local_expected_terminal: null,
+        local_breakdown:         null,
+
+        sync_status:     null,
+        sync_message:    null,
+        sync_attempts:   0,
+        next_attempt_at: null,
+
+        reopened_at:   session?.reopened_at ?? new Date().toISOString(),
+        reopen_reason: session?.reopen_reason ?? null,
+    });
+}
+
 /** Fold in what the server said once it has answered. */
 export async function applyServerShift(shiftId, session, breakdown = null) {
     if (!session) return 0;

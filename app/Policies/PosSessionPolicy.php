@@ -67,6 +67,22 @@ class PosSessionPolicy
     }
 
     /**
+     * Putting a day that was cashed up by mistake back to trading.
+     *
+     * Never your own, like approval — except for a super admin, who stands
+     * outside the shop. See ReopenCashUpAction for the rest of the rules.
+     */
+    public function reopen(User $user, PosSession $session): bool
+    {
+        if ((int) $session->cashier_id === $user->id && ! $user->isSuperAdmin()) {
+            return false;
+        }
+
+        return $session->reopenBlocker() === null
+            && $this->reviews($user, (int) $session->vendor_id);
+    }
+
+    /**
      * A cash-up is opened and closed at the till, by the cashier, and never
      * created or edited from the panel. Allowing it here would let a manager
      * write a count that nobody counted.

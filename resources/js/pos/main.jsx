@@ -111,7 +111,7 @@ function App() {
     // mean anything, and a till that kept selling afterwards would have counted
     // a drawer that was still moving.
     if (shift.status !== STATUS_OPEN) {
-        return <ShiftClosed shift={shift} user={user} onLogout={handleLogout} />;
+        return <ShiftClosed shift={shift} user={user} vendorId={vendorId} onLogout={handleLogout} />;
     }
 
     return (
