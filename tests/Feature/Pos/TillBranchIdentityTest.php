@@ -311,3 +311,63 @@ describe('an unclear branch is refused', function () {
         expect($ids)->toContain($product->id);
     });
 });
+
+// Zeelink, 21/12/2026: a cashier signed in to Zeelink Phones searched for
+// earphones homed at Zeelink Accesories, saw "No product matches" and the
+// product was created three times. The till now says where it is.
+describe('a product at another branch is named, not just missing', function () {
+    it('lists matches homed at other branches, with branch names', function () {
+        [$vendor, , $phones, $oraimo] = tbiVendor();
+        $there = tbiProduct($vendor, $oraimo, 0);
+        $there->update(['name' => 'B5 frezzil earphone']);
+        $here = tbiProduct($vendor, $phones, 5);
+        $here->update(['name' => 'B5 frezzil earphone (phones copy)']);
+
+        Sanctum::actingAs(tbiMember($vendor, [$phones, $oraimo]), ['pos', 'pos-store:'.$phones->id]);
+
+        $response = $this->getJson("/api/pos/products/elsewhere?vendor_id={$vendor->id}&q=frezzil")->assertOk();
+
+        expect($response->json('here'))->toBe('Phones')
+            ->and($response->json('products'))->toBe([
+                ['id' => $there->id, 'name' => 'B5 frezzil earphone', 'branch' => 'Oraimo'],
+            ]);
+    });
+
+    it('leaves out drafts and products hidden from the till', function () {
+        [$vendor, , $phones, $oraimo] = tbiVendor();
+        tbiProduct($vendor, $oraimo, 3)->update(['name' => 'Draft earphone', 'status' => 'draft']);
+        tbiProduct($vendor, $oraimo, 3)->update(['name' => 'Hidden earphone', 'show_in_pos' => false]);
+
+        Sanctum::actingAs(tbiMember($vendor, [$phones]), ['pos', 'pos-store:'.$phones->id]);
+
+        $this->getJson("/api/pos/products/elsewhere?vendor_id={$vendor->id}&q=earphone")
+            ->assertOk()
+            ->assertJson(['products' => []]);
+    });
+
+    it('never reaches into another shop', function () {
+        [$vendor, , $phones] = tbiVendor();
+        [$otherVendor, , , $otherOraimo] = tbiVendor();
+        tbiProduct($otherVendor, $otherOraimo, 3)->update(['name' => 'Foreign earphone']);
+
+        Sanctum::actingAs(tbiMember($vendor, [$phones]), ['pos', 'pos-store:'.$phones->id]);
+
+        $this->getJson("/api/pos/products/elsewhere?vendor_id={$vendor->id}&q=earphone")
+            ->assertOk()
+            ->assertJson(['products' => []]);
+    });
+
+    it('names both branches when a scanned code is homed elsewhere', function () {
+        [$vendor, , $phones, $oraimo] = tbiVendor();
+        $product = tbiProduct($vendor, $oraimo, 3);
+        $product->update(['barcode' => '6900000000123']);
+
+        Sanctum::actingAs(tbiMember($vendor, [$phones, $oraimo]), ['pos', 'pos-store:'.$phones->id]);
+
+        $reason = $this->getJson("/api/pos/products/why-not-sellable?vendor_id={$vendor->id}&code=6900000000123")
+            ->assertOk()
+            ->json('reason');
+
+        expect($reason)->toContain('it is at Oraimo')->toContain('signed in to Phones');
+    });
+});

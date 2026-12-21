@@ -1,10 +1,4 @@
 {
-  "../gadgetplug/node_modules/@zxing/browser/esm/index.js": {
-    "file": "assets/index-B2ZkNDM-.js",
-    "name": "index",
-    "src": "../gadgetplug/node_modules/@zxing/browser/esm/index.js",
-    "isDynamicEntry": true
-  },
   "_CameraScanner-DRGGuZgB.js": {
     "file": "assets/CameraScanner-DRGGuZgB.js",
     "name": "CameraScanner",
@@ -12,7 +6,7 @@
       "_index-DHed1tRg.js"
     ],
     "dynamicImports": [
-      "../gadgetplug/node_modules/@zxing/browser/esm/index.js"
+      "node_modules/@zxing/browser/esm/index.js"
     ]
   },
   "_ModalShell-DOVgKkoF.js": {
@@ -29,6 +23,12 @@
   "_index-DHed1tRg.js": {
     "file": "assets/index-DHed1tRg.js",
     "name": "index"
+  },
+  "node_modules/@zxing/browser/esm/index.js": {
+    "file": "assets/index-B2ZkNDM-.js",
+    "name": "index",
+    "src": "node_modules/@zxing/browser/esm/index.js",
+    "isDynamicEntry": true
   },
   "resources/css/app.css": {
     "file": "assets/app-CHJw-JQb.css",
@@ -86,7 +86,7 @@
     ]
   },
   "resources/js/pos/main.jsx": {
-    "file": "assets/main-DKMiB09a.js",
+    "file": "assets/main-DlchThsb.js",
     "name": "main",
     "src": "resources/js/pos/main.jsx",
     "isEntry": true,
@@ -159,7 +159,7 @@
       "_CameraScanner-DRGGuZgB.js"
     ],
     "dynamicImports": [
-      "../gadgetplug/node_modules/@zxing/browser/esm/index.js"
+      "node_modules/@zxing/browser/esm/index.js"
     ],
     "css": [
       "assets/main-DoSOKQJe.css"

@@ -63,6 +63,8 @@ const SearchBar = forwardRef(function SearchBar({
     const [activeIndex, setActiveIndex] = useState(-1);
     const [scanMiss, setScanMiss]       = useState('');
     const [scanMissWhy, setScanMissWhy] = useState(null);
+    // { q, here, products: [{ id, name, branch }] } — see findElsewhere.
+    const [elsewhere, setElsewhere]     = useState(null);
     const inputRef              = useRef(null);
     const debounceRef           = useRef(null);
     const rootRef               = useRef(null);
@@ -236,6 +238,37 @@ const SearchBar = forwardRef(function SearchBar({
         if (inputRef.current && inputRef.current.value.trim() !== q) return;
 
         setResults(steadyMerge(resultsRef.current, data, q, unprunable));
+
+        // Nothing here at all: it may live at another branch. A cashier signed
+        // in to the wrong one saw only "No product matches" and created the
+        // product again — so say where it is.
+        if (data.length === 0 && local.length === 0 && q.length >= 2) {
+            const found = await findElsewhere(q);
+
+            if (!found || !latestSearch.isCurrent(token)) return;
+            if (inputRef.current && inputRef.current.value.trim() !== q) return;
+
+            setElsewhere(found);
+        }
+    };
+
+    /**
+     * Products matching `q` at this shop's other branches, or null. Online
+     * only, and only after a search found nothing here.
+     */
+    const findElsewhere = async (q) => {
+        try {
+            const { data } = await api.get('/products/elsewhere', {
+                params: { vendor_id: vendorId, q },
+                timeout: 5000,
+            });
+
+            return Array.isArray(data?.products) && data.products.length
+                ? { q, here: data.here, products: data.products }
+                : null;
+        } catch {
+            return null;
+        }
     };
 
     // Everything Enter does ends here: the box empty and ready for the next
@@ -506,7 +539,18 @@ const SearchBar = forwardRef(function SearchBar({
 
             {open && results.length === 0 && query.trim() && (
                 <div className="absolute top-full left-0 right-0 mt-1 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl shadow-lg z-50 px-4 py-3">
-                    <p className="text-xs text-gray-400 dark:text-gray-500">No product matches "{query.trim()}".</p>
+                    <p className="text-xs text-gray-400 dark:text-gray-500">No product matches "{query.trim()}"{elsewhere?.q === query.trim() && elsewhere.here ? ` at ${elsewhere.here}` : ''}.</p>
+                    {elsewhere?.q === query.trim() && (
+                        <div role="status" className="mt-2 text-xs text-amber-700 dark:text-amber-400">
+                            <p className="font-semibold">Found at another branch:</p>
+                            <ul className="mt-1 space-y-0.5">
+                                {elsewhere.products.map((p) => (
+                                    <li key={p.id}>{p.name} — <span className="font-semibold">{p.branch}</span></li>
+                                ))}
+                            </ul>
+                            <p className="mt-1">This till is signed in to {elsewhere.here ?? 'a different branch'}. To sell these, sign out and choose their branch — don't create the product again.</p>
+                        </div>
+                    )}
                 </div>
             )}
 

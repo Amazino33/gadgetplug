@@ -271,6 +271,34 @@ class ProductForm
      * Nothing inside Advanced is required without a default, so the form can
      * always be saved without ever opening it.
      */
+    /** Only the owner picks a product's branch; see the store_id field. */
+    private static function canChooseHomeStore(): bool
+    {
+        return auth()->user()?->can('create', Store::class) ?? false;
+    }
+
+    private static function hasSeveralStores(): bool
+    {
+        $vendor = filament()->getTenant();
+
+        return $vendor !== null && Store::where('vendor_id', $vendor->id)->count() > 1;
+    }
+
+    /** Where this product lives — or, while creating, where it is about to. */
+    private static function homeStoreNotice(?Product $record): HtmlString
+    {
+        if ($record !== null) {
+            return new HtmlString('<strong>'.e(Store::whereKey($record->store_id)->value('name') ?? '—').'</strong>');
+        }
+
+        $name = e(Store::whereKey(ActiveStore::currentId())->value('name') ?? '—');
+
+        return new HtmlString(
+            "This product will be added to <strong>{$name}</strong>, and will show only on {$name}'s till. "
+            .'For another branch, switch branch at the top of the panel first.'
+        );
+    }
+
     public static function configure(Schema $schema): Schema
     {
         return $schema
@@ -371,8 +399,19 @@ class ProductForm
                             ->default(fn () => ActiveStore::currentId())
                             ->required()
                             ->native(true)
-                            ->helperText('Which branch stocks this. Moving it later moves its stock too.')
-                            ->visible(fn () => auth()->user()?->can('create', Store::class) ?? false),
+                            ->helperText('Which branch stocks this. It shows only on that branch\'s till. Moving it later moves its stock too.')
+                            ->visible(fn () => self::canChooseHomeStore()),
+
+                        // Everyone else gets the product homed in the branch
+                        // they are working in (CreateProduct), and used to get
+                        // it with no sign of which. Zeelink, 21/12/2026: staff
+                        // working in the default branch without knowing it
+                        // added earphones there, the Zeelink Phones till never
+                        // showed them, and they were added three times.
+                        Placeholder::make('home_store_display')
+                            ->label('Branch')
+                            ->content(fn ($record): HtmlString => self::homeStoreNotice($record))
+                            ->visible(fn () => ! self::canChooseHomeStore() && self::hasSeveralStores()),
                     ]),
 
                 // Row 3: the two halves of every margin, side by side. Both are

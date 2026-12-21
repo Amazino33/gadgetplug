@@ -34,6 +34,8 @@ Route::prefix('pos')->middleware(NoStoreApiResponse::class)->group(function () {
         // Only what changed since the till last asked (timer and refresh button).
         Route::get('products/changes', [PosProductController::class, 'changes']);
         Route::get('products/why-not-sellable', [PosProductController::class, 'whyNotSellable']);
+        // A name search that found nothing here: is it at another branch?
+        Route::get('products/elsewhere', [PosProductController::class, 'elsewhere']);
         Route::post('products/{productId}/default-unit', [PosProductController::class, 'setDefaultUnit'])->whereNumber('productId');
         // A word a cashier searched with before picking this product.
         Route::post('products/{productId}/search-shortcut', [PosProductController::class, 'learnSearch'])->whereNumber('productId');

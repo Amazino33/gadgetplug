@@ -237,7 +237,7 @@ class PosProductController extends Controller
         $reason = match (true) {
             ! $live => 'it is not published (it is a draft, archived or scheduled). Set its Status to Published.',
             ! $product->show_in_pos => '"Show in POS" is turned off on the product.',
-            (int) $product->store_id !== $storeId => 'it belongs to another branch.',
+            (int) $product->store_id !== $storeId => $this->otherBranchReason((int) $product->store_id, $storeId),
             $onShelf <= 0 && ! NegativeStock::allowed($product, $vendor, $storeId) => 'it has no stock at this branch. Add stock with a count, a procurement or Stock Adjustment — or allow selling below zero.',
             default => null,
         };
@@ -246,6 +246,59 @@ class PosProductController extends Controller
             'found' => true,
             'name' => $product->name,
             'reason' => $reason,
+        ]);
+    }
+
+    /** Names both branches, so the cashier knows where to sign in instead. */
+    private function otherBranchReason(int $homeId, int $tillId): string
+    {
+        $names = Store::whereIn('id', [$homeId, $tillId])->pluck('name', 'id');
+        $home = $names[$homeId] ?? 'another branch';
+        $till = $names[$tillId] ?? 'this branch';
+
+        return "it is at {$home}, and this till is signed in to {$till}. Sign out and choose {$home} to sell it.";
+    }
+
+    /**
+     * Products matching a name search that live at another of this shop's
+     * branches, for a search that found nothing here.
+     *
+     * A product homed at one branch never appears on another branch's till,
+     * and a cashier signed in to the wrong branch saw only "No product
+     * matches" — then created the product again, and again. Names and branch
+     * names only: no prices or stock from a branch this till does not sell for.
+     */
+    public function elsewhere(Request $request): JsonResponse
+    {
+        $request->validate([
+            'vendor_id' => 'required|integer',
+            'q' => 'required|string|min:2|max:100',
+        ]);
+
+        $vendorId = (int) $request->vendor_id;
+        $storeId = TillStore::resolve($request->user(), $vendorId);
+        $q = trim($request->q);
+
+        $products = Product::visibleInPos()
+            ->where('products.vendor_id', $vendorId)
+            ->where('products.store_id', '!=', $storeId)
+            ->where(fn ($query) => $query
+                ->where('barcode', $q)
+                ->orWhere('sku', $q)
+                ->orWhere(fn ($words) => ProductSearch::apply($words, $q, ['products.name', 'products.sku', 'products.brand', 'products.search_keywords'])))
+            ->orderBy('products.name')
+            ->limit(5)
+            ->get(['products.id', 'products.name', 'products.store_id']);
+
+        $branches = Store::whereIn('id', $products->pluck('store_id')->push($storeId)->unique())->pluck('name', 'id');
+
+        return response()->json([
+            'here' => $branches[$storeId] ?? null,
+            'products' => $products->map(fn (Product $p) => [
+                'id' => $p->id,
+                'name' => $p->name,
+                'branch' => $branches[$p->store_id] ?? null,
+            ])->values(),
         ]);
     }
 

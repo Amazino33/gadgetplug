@@ -452,6 +452,53 @@ describe('a scan the shop knows but cannot sell here', () => {
     });
 });
 
+describe('a name search for a product at another branch', () => {
+    // Zeelink, 21/12/2026: a cashier signed in to Zeelink Phones searched for
+    // earphones homed at Zeelink Accesories, saw "No product matches", and the
+    // product was created three times.
+    it('says which branch it is at and which one this till is signed in to', async () => {
+        const api = (await import('../lib/api')).default;
+        api.get.mockImplementation(async (url) => (url === '/products/elsewhere'
+            ? { data: { here: 'Zeelink Phones', products: [{ id: 9, name: 'B5 frezzil earphone', branch: 'Zeelink Accesories' }] } }
+            : { data: [] }));
+
+        render(<SearchBar vendorId={1} onSelect={vi.fn()} />);
+
+        await type('frezzil');
+
+        expect(await screen.findByText(/Found at another branch/)).toBeDefined();
+        expect(screen.getByText('Zeelink Accesories')).toBeDefined();
+        expect(screen.getByText(/No product matches "frezzil" at Zeelink Phones/)).toBeDefined();
+        expect(screen.getByText(/signed in to Zeelink Phones/)).toBeDefined();
+    });
+
+    it('says only "no product matches" when no branch has it either', async () => {
+        const api = (await import('../lib/api')).default;
+        api.get.mockImplementation(async (url) => (url === '/products/elsewhere'
+            ? { data: { here: 'Zeelink Phones', products: [] } }
+            : { data: [] }));
+
+        render(<SearchBar vendorId={1} onSelect={vi.fn()} />);
+
+        await type('nothing like this');
+
+        expect(await screen.findByText(/No product matches/)).toBeDefined();
+        await waitFor(() => expect(api.get).toHaveBeenCalledWith('/products/elsewhere', expect.anything()));
+        expect(screen.queryByText(/Found at another branch/)).toBeNull();
+    });
+
+    it('does not ask about other branches when something here matched', async () => {
+        const api = (await import('../lib/api')).default;
+        render(<SearchBar vendorId={1} onSelect={vi.fn()} />);
+
+        await type('samsung');
+
+        expect(await screen.findByText('Samsung 25W Charger')).toBeDefined();
+        await waitFor(() => expect(api.get).toHaveBeenCalledWith('/products/search', expect.anything()));
+        expect(api.get).not.toHaveBeenCalledWith('/products/elsewhere', expect.anything());
+    });
+});
+
 describe('the list follows the arrow keys', () => {
     it('scrolls the highlighted row into view', async () => {
         const scrolled = [];
