@@ -19,8 +19,9 @@ uses(RefreshDatabase::class);
 // Zeelink, 21/12/2026: staff added products while the panel was on the
 // default branch without knowing it. The products were homed there, the
 // Zeelink Phones till never showed them, and one was added three times.
-// Only the owner sees the Home store picker; everyone else now sees where
-// the product is going.
+// Staff now pick the branch when adding a product (from their own
+// branches), so a Refresh on that branch's till shows it — no logout.
+// Moving an existing product (and its stock) stays the owner's.
 
 function homeStoreVendor(bool $secondBranch = true): array
 {
@@ -61,9 +62,58 @@ function homeStoreActAs(array $ctx, User $user, ?Store $working = null): void
     }
 }
 
-test('staff who cannot pick the branch are told which one a new product goes to', function () {
+function homeStoreFields(string $name, array $extra = []): array
+{
+    return array_merge([
+        'name' => $name,
+        'category_id' => Category::create(['name' => 'Audio '.uniqid()])->id,
+        'price' => 2500,
+    ], $extra);
+}
+
+test('staff with several branches pick the branch, starting from the one they are working in', function () {
     $ctx = homeStoreVendor();
     $manager = homeStoreManager($ctx, [$ctx['main'], $ctx['phones']]);
+    homeStoreActAs($ctx, $manager, $ctx['main']);
+
+    Livewire::test(CreateProduct::class)
+        ->assertOk()
+        ->assertSee('Home store')
+        ->assertFormSet(['store_id' => $ctx['main']->id])
+        ->assertDontSee('This product will be added to');
+});
+
+test('a product is homed in the branch staff picked, not the one they were working in', function () {
+    $ctx = homeStoreVendor();
+    $manager = homeStoreManager($ctx, [$ctx['main'], $ctx['phones']]);
+    homeStoreActAs($ctx, $manager, $ctx['main']);
+
+    Livewire::test(CreateProduct::class)
+        ->fillForm(homeStoreFields('Picked Earphone', ['store_id' => $ctx['phones']->id]))
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    expect(Product::where('name', 'Picked Earphone')->value('store_id'))->toBe($ctx['phones']->id);
+});
+
+test('staff cannot home a product in a branch they are not assigned to', function () {
+    $ctx = homeStoreVendor();
+    $uyo = Store::create(['vendor_id' => $ctx['vendor']->id, 'name' => 'Uyo Branch']);
+    $manager = homeStoreManager($ctx, [$ctx['main'], $ctx['phones']]);
+    homeStoreActAs($ctx, $manager, $ctx['main']);
+
+    Livewire::test(CreateProduct::class)
+        ->assertDontSee('Uyo Branch')
+        ->fillForm(homeStoreFields('Sneaky Earphone', ['store_id' => $uyo->id]))
+        ->call('create')
+        ->assertHasFormErrors(['store_id']);
+
+    expect(Product::where('name', 'Sneaky Earphone')->exists())->toBeFalse();
+});
+
+test('staff with a single branch in a multi-branch shop are told where it goes', function () {
+    $ctx = homeStoreVendor();
+    $manager = homeStoreManager($ctx, [$ctx['phones']]);
     homeStoreActAs($ctx, $manager, $ctx['phones']);
 
     Livewire::test(CreateProduct::class)
@@ -71,46 +121,38 @@ test('staff who cannot pick the branch are told which one a new product goes to'
         ->assertSee('This product will be added to')
         ->assertSee('Phones Branch')
         ->assertDontSee('Home store');
-});
-
-test('the product is homed in the branch the notice named', function () {
-    $ctx = homeStoreVendor();
-    $manager = homeStoreManager($ctx, [$ctx['main'], $ctx['phones']]);
-    homeStoreActAs($ctx, $manager, $ctx['phones']);
 
     Livewire::test(CreateProduct::class)
-        ->fillForm([
-            'name' => 'Notice Earphone',
-            'category_id' => Category::create(['name' => 'Audio '.uniqid()])->id,
-            'price' => 2500,
-        ])
+        ->fillForm(homeStoreFields('Single Branch Earphone'))
         ->call('create')
         ->assertHasNoFormErrors();
 
-    expect(Product::where('name', 'Notice Earphone')->value('store_id'))->toBe($ctx['phones']->id);
+    expect(Product::where('name', 'Single Branch Earphone')->value('store_id'))->toBe($ctx['phones']->id);
 });
 
-test('the owner keeps the Home store picker and gets no duplicate notice', function () {
+test('the owner keeps the Home store picker with every branch', function () {
     $ctx = homeStoreVendor();
     homeStoreActAs($ctx, $ctx['owner']);
 
     Livewire::test(CreateProduct::class)
         ->assertOk()
         ->assertSee('Home store')
+        ->assertSee('Phones Branch')
         ->assertDontSee('This product will be added to');
 });
 
-test('a shop with a single branch shows no branch notice at all', function () {
+test('a shop with a single branch shows no branch choice or notice', function () {
     $ctx = homeStoreVendor(secondBranch: false);
     $manager = homeStoreManager($ctx, [$ctx['main']]);
     homeStoreActAs($ctx, $manager);
 
     Livewire::test(CreateProduct::class)
         ->assertOk()
+        ->assertDontSee('Home store')
         ->assertDontSee('This product will be added to');
 });
 
-test('editing shows the product\'s own branch, not the one being worked in', function () {
+test('editing: staff see the product\'s branch but cannot move it', function () {
     $ctx = homeStoreVendor();
     $manager = homeStoreManager($ctx, [$ctx['main'], $ctx['phones']]);
 
@@ -128,5 +170,6 @@ test('editing shows the product\'s own branch, not the one being worked in', fun
     Livewire::test(EditProduct::class, ['record' => $product->getRouteKey()])
         ->assertOk()
         ->assertSee('Phones Branch')
+        ->assertDontSee('Home store')
         ->assertDontSee('This product will be added to');
 });

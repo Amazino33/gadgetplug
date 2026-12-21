@@ -57,6 +57,17 @@ class CreateProduct extends CreateRecord
         // without one, since ProductObserver opens its stock row there.
         $data['store_id'] ??= ActiveStore::currentId();
 
+        // Staff choose from their own branches only. The form offers no other,
+        // but a tampered request could name one; it is refused here rather
+        // than trusted.
+        // Null (someone assigned to no branch) is left as before: the observer
+        // homes it in the default store.
+        if ($data['store_id'] !== null && ! array_key_exists((int) $data['store_id'], ProductForm::homeStoreOptions())) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'data.store_id' => 'You are not assigned to that branch.',
+            ]);
+        }
+
         return $data;
     }
 

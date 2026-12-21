@@ -271,10 +271,55 @@ class ProductForm
      * Nothing inside Advanced is required without a default, so the form can
      * always be saved without ever opening it.
      */
-    /** Only the owner picks a product's branch; see the store_id field. */
-    private static function canChooseHomeStore(): bool
+    /**
+     * The owner, who may home a product in any branch and move it later
+     * (moving carries its stock along).
+     */
+    public static function canChooseHomeStore(): bool
     {
         return auth()->user()?->can('create', Store::class) ?? false;
+    }
+
+    /**
+     * The branches this person may home a product in: every branch for the
+     * owner, otherwise only those they are assigned to.
+     *
+     * @return array<int, string>
+     */
+    public static function homeStoreOptions(): array
+    {
+        $vendor = filament()->getTenant();
+        $user = auth()->user();
+
+        if ($vendor === null || $user === null) {
+            return [];
+        }
+
+        if (self::canChooseHomeStore()) {
+            return Store::query()
+                ->where('vendor_id', $vendor->id)
+                ->orderByDesc('is_default')
+                ->orderBy('name')
+                ->pluck('name', 'id')
+                ->all();
+        }
+
+        return ActiveStore::accessibleFor($vendor, $user)->pluck('name', 'id')->all();
+    }
+
+    /**
+     * The owner always gets the picker. Staff get it only while adding a
+     * product and only with more than one branch to choose from — so a new
+     * product goes to the branch whose till will sell it without anyone
+     * switching branch first. Moving an existing product stays the owner's.
+     */
+    private static function showsHomeStorePicker(?Product $record): bool
+    {
+        if (self::canChooseHomeStore()) {
+            return true;
+        }
+
+        return $record === null && count(self::homeStoreOptions()) > 1;
     }
 
     private static function hasSeveralStores(): bool
@@ -391,16 +436,14 @@ class ProductForm
                         // CreateProduct fills the store they are working in.
                         Select::make('store_id')
                             ->label('Home store')
-                            ->options(fn () => Store::query()
-                                ->where('vendor_id', filament()->getTenant()->id)
-                                ->orderByDesc('is_default')
-                                ->orderBy('name')
-                                ->pluck('name', 'id'))
+                            ->options(fn () => self::homeStoreOptions())
                             ->default(fn () => ActiveStore::currentId())
                             ->required()
                             ->native(true)
-                            ->helperText('Which branch stocks this. It shows only on that branch\'s till. Moving it later moves its stock too.')
-                            ->visible(fn () => self::canChooseHomeStore()),
+                            ->helperText(fn (?Product $record) => $record === null
+                                ? 'It shows only on this branch\'s till.'
+                                : 'Which branch stocks this. It shows only on that branch\'s till. Moving it later moves its stock too.')
+                            ->visible(fn (?Product $record) => self::showsHomeStorePicker($record)),
 
                         // Everyone else gets the product homed in the branch
                         // they are working in (CreateProduct), and used to get
@@ -411,7 +454,7 @@ class ProductForm
                         Placeholder::make('home_store_display')
                             ->label('Branch')
                             ->content(fn ($record): HtmlString => self::homeStoreNotice($record))
-                            ->visible(fn () => ! self::canChooseHomeStore() && self::hasSeveralStores()),
+                            ->visible(fn (?Product $record) => ! self::showsHomeStorePicker($record) && self::hasSeveralStores()),
                     ]),
 
                 // Row 3: the two halves of every margin, side by side. Both are
