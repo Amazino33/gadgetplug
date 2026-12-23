@@ -47,3 +47,33 @@ export function setRunningEntry(url) {
 export function isNewerBuild(serverBuild) {
     return Boolean(serverBuild && runningEntry && serverBuild !== runningEntry);
 }
+
+/** The till bundle the server serves now, read off this page as the server sends it. */
+export async function serverTillEntry() {
+    const r = await fetch(window.location.href, { cache: 'no-store', credentials: 'same-origin', headers: { Accept: 'text/html' } });
+    if (!r.ok) return null;
+    const m = (await r.text()).match(/\/build\/assets\/(main-[A-Za-z0-9_-]+\.js)/);
+    return m ? m[1] : null;
+}
+
+const RELOADED_FOR = 'pos_reloaded_for';
+
+/**
+ * On the sign-in screen (nobody signed in, so no sale to disturb): load the
+ * newer till if the server has one. Online only, and once per new bundle, so
+ * a page still serving the old file can never make the till reload in a loop.
+ * Returns whether it reloaded.
+ */
+export async function reloadIfNewerTill(reload = () => window.location.reload()) {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+    try {
+        const entry = await serverTillEntry();
+        if (!isNewerBuild(entry)) return false;
+        if (sessionStorage.getItem(RELOADED_FOR) === entry) return false;
+        sessionStorage.setItem(RELOADED_FOR, entry);
+        reload();
+        return true;
+    } catch {
+        return false;
+    }
+}

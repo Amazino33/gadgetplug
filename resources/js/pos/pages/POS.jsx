@@ -1126,13 +1126,11 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
                     cashier: they choose the moment, and not mid-sale. */}
                 {updateReady && (
                     <div role="status" className="flex items-center gap-2 px-4 md:px-6 py-1.5 bg-blue-50 dark:bg-blue-950/40 border-b border-blue-100 dark:border-blue-900 text-[11px] text-blue-700 dark:text-blue-300 shrink-0">
-                        <span>A new version of the till is ready.</span>
-                        {cartEmpty ? (
+                        <span>A new version of the till is ready. It loads by itself at the next sign-in.</span>
+                        {cartEmpty && (
                             <button type="button" onClick={() => window.location.reload()} className="ml-auto font-semibold underline">
-                                Reload now
+                                Load it now
                             </button>
-                        ) : (
-                            <span className="ml-auto">Reload after this sale.</span>
                         )}
                     </div>
                 )}

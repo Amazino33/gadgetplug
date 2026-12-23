@@ -27,6 +27,10 @@ Volt::route('/', 'pages.product-catalog')
     ->middleware(RedirectVendorToDashboard::class)
     ->name('home');
 Route::redirect('/vendor', '/plug');
+
+// Which deploy is live: open panels check it and refresh themselves at a safe moment.
+Route::get('/app-version', fn () => response()->json(['v' => App\Support\AppVersion::current()])->header('Cache-Control', 'no-store'))
+    ->middleware('throttle:120,1')->name('app.version');
 Volt::route('/track', 'pages.track-order')->name('track-order');
 Route::get('/privacy-policy', [LegalPolicyController::class, 'privacy'])->name('privacy-policy');
 Route::get('/terms', [LegalPolicyController::class, 'terms'])->name('terms');

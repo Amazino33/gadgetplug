@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import api from '../lib/api';
 import { db } from '../lib/db';
 import { resetSearchIndex } from '../lib/searchIndex';
+import { reloadIfNewerTill } from '../lib/build';
 
 const DOTS = 4;
 const CONFIG = window.POS_CONFIG ?? {};
@@ -35,6 +36,18 @@ export default function Login({ onLogin }) {
     useEffect(() => {
         if (lockedVendorId) pinInputRef.current?.focus();
         else vendorInputRef.current?.focus();
+    }, []);
+
+    // A new version of the till goes live at the next sign-in, never mid-sale:
+    // on this screen nobody is selling, so a newer till loads here, when the
+    // screen opens (after a sign-out) and every 10 minutes while it waits,
+    // but not while someone is typing their PIN.
+    const pinRef = useRef('');
+    pinRef.current = pin;
+    useEffect(() => {
+        reloadIfNewerTill();
+        const timer = setInterval(() => { if (pinRef.current === '') reloadIfNewerTill(); }, 10 * 60 * 1000);
+        return () => clearInterval(timer);
     }, []);
 
     const press = (digit) => {
