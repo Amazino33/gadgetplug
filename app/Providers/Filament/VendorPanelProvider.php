@@ -36,6 +36,8 @@ class VendorPanelProvider extends PanelProvider
     {
         return $panel
             ->id('vendor')
+            // The site's offline helper: saved pages open with no network (public/sw.js).
+            ->renderHook(\Filament\View\PanelsRenderHook::BODY_END, fn () => view('filament.offline-worker'))
             ->path('plug')
             // Off for staff: no vendor resource declares searchable attributes, so
             // this box could only ever answer "No search results found" — worse

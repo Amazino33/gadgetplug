@@ -33,6 +33,8 @@ class StaffPanelProvider extends PanelProvider
     {
         return $panel
             ->id('staff')
+            // The site's offline helper: saved pages open with no network (public/sw.js).
+            ->renderHook(\Filament\View\PanelsRenderHook::BODY_END, fn () => view('filament.offline-worker'))
             ->path('staff')
             ->login()
             ->databaseNotifications()

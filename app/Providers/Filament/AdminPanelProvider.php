@@ -38,6 +38,8 @@ class AdminPanelProvider extends PanelProvider
         return $panel
             ->default()
             ->id('admin')
+            // The site's offline helper: saved pages open with no network (public/sw.js).
+            ->renderHook(\Filament\View\PanelsRenderHook::BODY_END, fn () => view('filament.offline-worker'))
             ->path('admin')
             ->login()
             // The bell: stale pay-on-delivery alerts (ReleaseStaleReservationsJob)
