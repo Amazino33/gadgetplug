@@ -38,6 +38,7 @@ class PosCustomerController extends Controller
             ->when($request->q, fn ($query, $q) => $query->where(fn ($either) => $either
                 ->where('name', 'like', "%{$q}%")
                 ->orWhere('phone', 'like', "%{$q}%")
+                ->orWhere('email', 'like', "%{$q}%")
             ))
             ->orderByDesc('total_spent')
             ->limit(30)

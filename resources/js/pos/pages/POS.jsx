@@ -24,7 +24,7 @@ import SuspendedSalesModal from '../components/SuspendedSalesModal';
 import BarcodeScanner from '../components/BarcodeScanner';
 import ActionGrid from '../components/ActionGrid';
 import PaymentModal from '../components/PaymentModal';
-import CustomerModal from '../components/CustomerModal';
+import CustomerPicker from '../components/CustomerPicker';
 import DiscountModal from '../components/DiscountModal';
 import QuantityModal from '../components/QuantityModal';
 import PriceModal from '../components/PriceModal';
@@ -1481,7 +1481,7 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
                 />
             )}
             {modal === 'customer' && (
-                <CustomerModal
+                <CustomerPicker
                     vendorId={vendorId}
                     current={customer}
                     onSelect={(c) => { setCustomer(c); setModal(null); }}

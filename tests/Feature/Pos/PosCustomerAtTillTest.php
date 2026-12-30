@@ -23,8 +23,8 @@ function customerAtTillContext(): array
     return [
         'owner' => $owner,
         'vendor' => $vendor,
-        'ada' => PosCustomer::create(['vendor_id' => $vendor->id, 'name' => 'Ada', 'phone' => '08031234567']),
-        'theirs' => PosCustomer::create(['vendor_id' => $rival->id, 'name' => 'Not Yours', 'phone' => '08031234999']),
+        'ada' => PosCustomer::create(['vendor_id' => $vendor->id, 'name' => 'Ada', 'phone' => '08031234567', 'email' => 'first@example.test']),
+        'theirs' => PosCustomer::create(['vendor_id' => $rival->id, 'name' => 'Not Yours', 'phone' => '08031234999', 'email' => 'second@example.test']),
     ];
 }
 
@@ -46,14 +46,14 @@ it('names the customer on a sale opened from Sales history, so its reprint does 
         ->assertJsonPath('data.1.customer', null);
 });
 
-it('searches customers by phone or name in this shop only', function (string $q, array $found) {
+it('searches customers by name, phone or email in this shop only', function (string $q, array $found) {
     $ctx = customerAtTillContext();
     Sanctum::actingAs($ctx['owner']);
 
     $names = $this->getJson('/api/pos/customers?vendor_id='.$ctx['vendor']->id.'&q='.$q)->assertOk()->json('*.name');
 
     expect($names)->toBe($found);
-})->with([['0803', ['Ada']], ['4999', []], ['ada', ['Ada']], ['Yours', []]]);
+})->with([['0803', ['Ada']], ['4999', []], ['ada', ['Ada']], ['Yours', []], ['example.test', ['Ada']]]);
 
 it("gives a customer's balance to their own shop's till only", function () {
     $ctx = customerAtTillContext();

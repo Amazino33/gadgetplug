@@ -31,7 +31,7 @@
     "name": "index"
   },
   "resources/css/app.css": {
-    "file": "assets/app-CHJw-JQb.css",
+    "file": "assets/app-Bksl2OoD.css",
     "src": "resources/css/app.css",
     "isEntry": true,
     "name": "app",
@@ -86,7 +86,7 @@
     ]
   },
   "resources/js/pos/main.jsx": {
-    "file": "assets/main-CP7Qm9Za.js",
+    "file": "assets/main-uMpgYoAi.js",
     "name": "main",
     "src": "resources/js/pos/main.jsx",
     "isEntry": true,
@@ -96,7 +96,7 @@
       "_ModalShell-DOVgKkoF.js"
     ],
     "css": [
-      "assets/main-BgLfpVFL.css"
+      "assets/main-DFfbMdhC.css"
     ],
     "assets": [
       "assets/poppins-500-C8OXljZJ.woff2",
@@ -117,7 +117,7 @@
     "isEntry": true
   },
   "resources/js/purchases/main.jsx": {
-    "file": "assets/main-CAt6pAWV.js",
+    "file": "assets/main-ClERtOQH.js",
     "name": "main",
     "src": "resources/js/purchases/main.jsx",
     "isEntry": true,
@@ -127,7 +127,7 @@
       "_CameraScanner-DRGGuZgB.js"
     ],
     "css": [
-      "assets/main-DzZlflmP.css"
+      "assets/main-CNx3SRSd.css"
     ]
   },
   "resources/js/pwa.js": {
