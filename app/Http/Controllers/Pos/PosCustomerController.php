@@ -34,10 +34,11 @@ class PosCustomerController extends Controller
 
         $customers = PosCustomer::query()
             ->where('vendor_id', $request->vendor_id)
-            ->when($request->q, fn ($query, $q) => $query
+            // Grouped, or the "or phone" would search every shop's customers.
+            ->when($request->q, fn ($query, $q) => $query->where(fn ($either) => $either
                 ->where('name', 'like', "%{$q}%")
                 ->orWhere('phone', 'like', "%{$q}%")
-            )
+            ))
             ->orderByDesc('total_spent')
             ->limit(30)
             ->get(['id', 'name', 'phone', 'email', 'total_spent', 'total_transactions']);

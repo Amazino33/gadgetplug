@@ -63,7 +63,9 @@ class PosSalesHistoryController extends Controller
         ];
 
         $page = $history->sales($vendorId, $user->id, $period->from, $period->to, $filters)
-            ->with(['items', 'payments'])
+            // The customer too: a reprint from here has to name them, as the
+            // first print did.
+            ->with(['items', 'payments', 'customer:id,name,phone'])
             ->orderByDesc('completed_at')
             ->orderByDesc('id')
             ->paginate(self::PER_PAGE);

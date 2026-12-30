@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useKeyboard } from '../hooks/useKeyboard';
 import { fmt } from '../lib/format';
+import api from '../lib/api';
 
 const METHODS = [
     { key: 'cash',          label: 'Cash',          color: '#068B03' },
@@ -38,12 +39,13 @@ export default function PaymentModal({ total, cart, customer, subtotal, discount
 
         let cancelled = false;
 
-        fetch(`/api/pos/customers/${customer.id}/outstanding`, {
-            headers: { Accept: 'application/json' },
-            credentials: 'same-origin',
-        })
-            .then(r => (r.ok ? r.json() : null))
-            .then(d => { if (!cancelled && d) setOutstanding(Number(d.outstanding) || 0); })
+        // Not the last customer's figure while this one's is on its way.
+        setOutstanding(null);
+
+        // Through api, which sends the till's sign-in: without it the server
+        // turned every one of these away and no balance ever showed.
+        api.get(`/customers/${customer.id}/outstanding`)
+            .then(({ data }) => { if (!cancelled) setOutstanding(Number(data.outstanding) || 0); })
             .catch(() => { /* offline: leave it unknown rather than guess */ });
 
         return () => { cancelled = true; };
