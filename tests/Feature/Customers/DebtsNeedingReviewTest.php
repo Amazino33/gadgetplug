@@ -272,6 +272,20 @@ it('finds a customer to assign to however the number is typed', function (string
     ['ada', ['Ada Obi']], ['bo', ['Bola']], ['0809', []],
 ]);
 
+it('sends the shop\'s own customers with the box, so searching them asks the server nothing', function () {
+    $ctx = brokenCreditSale();
+    PosCustomer::create(['vendor_id' => $ctx['vendor']->id, 'name' => 'No Phone']);
+    Filament::setTenant(null, isQuiet: true);
+    $rival = Vendor::create(['user_id' => User::factory()->create()->id, 'name' => 'Rival']);
+    PosCustomer::create(['vendor_id' => $rival->id, 'name' => 'Not Yours', 'phone' => '08030000001']);
+    onPanel($ctx['vendor'], $ctx['owner']);
+
+    Livewire::test(DebtsNeedingReview::class)
+        ->mountTableAction('assign', $ctx['debt'])
+        ->assertFormFieldExists('customer_id', 'mountedActionSchema0', fn ($field) => $field->getOptions() === [$ctx['customer']->id => 'Ada Obi · 08031234567']
+            && ! $field->hasDynamicSearchResults() && ! $field->hasDynamicOptions());
+});
+
 it('can be assigned once, to one of this shop\'s customers who has a phone', function () {
     $ctx = brokenCreditSale();
     $assign = app(\App\Actions\Pos\AssignDebtToCustomerAction::class);

@@ -15,6 +15,7 @@ use Filament\Notifications\Notification;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Filament\Widgets\TableWidget;
+use Illuminate\Support\Collection;
 use RuntimeException;
 
 /**
@@ -23,6 +24,17 @@ use RuntimeException;
  */
 class DebtsNeedingReview extends TableWidget
 {
+    /** Up to this many, the whole list goes with the box and is searched on the page. */
+    private const LISTED = 1000;
+
+    /** A number typed any usual way, turned into the 0803... it is saved as. */
+    private const TIDY_NUMBER = <<<'JS'
+        if (/^\+?\d[\d\s()-]*$/.test($event.target.value)) {
+            const saved = $event.target.value.replace(/[\s()-]/g, '').replace(/^(\+234|234(?=[789]))/, '0').replace(/^00+/, '0')
+            if (saved !== $event.target.value) $event.target.value = saved
+        }
+        JS;
+
     protected static bool $isDiscovered = false;
 
     protected string $view = 'filament.vendor.widgets.debts-needing-review';
@@ -78,22 +90,27 @@ class DebtsNeedingReview extends TableWidget
                         .(self::sent($record) ? '. Written at the till: '.self::sent($record).'.' : '.')
                         .' The debt moves to the customer you pick.')
                     ->modalSubmitActionLabel('Assign debt')
-                    ->schema([$this->customerField()])
+                    ->schema(fn () => [$this->customerField()])
                     ->action(fn (DebtToReview $record, array $data) => $this->assign($record, (int) $data['customer_id'])),
             ]);
     }
 
     private function customerField(): Select
     {
+        $listed = $this->customers()->orderBy('name')->limit(self::LISTED + 1)->get(['id', 'name', 'phone']);
+        $all = $listed->count() <= self::LISTED;
+
         return Select::make('customer_id')
             ->label('Customer')
             ->helperText('Search by name or phone, or press + to add someone new.')
             ->required()
             ->searchable()
-            ->getSearchResultsUsing(fn (string $search) => $this->customers()
-                ->matching($search)
-                ->orderBy('name')->limit(30)->get()
-                ->mapWithKeys(fn (PosCustomer $c) => [$c->id => self::label($c)])->all())
+            ->options(self::labels($listed))
+            ->extraAttributes(['x-on:input.capture' => self::TIDY_NUMBER])
+            // Asked of the server only by a shop with more than the page holds.
+            ->searchDebounce(300)
+            ->getSearchResultsUsing($all ? null : fn (string $search) => self::labels($this->customers()
+                ->matching($search)->orderBy('name')->limit(30)->get()))
             ->getOptionLabelUsing(fn ($value) => ($c = $this->customers()->find($value)) ? self::label($c) : null)
             ->createOptionForm([
                 TextInput::make('name')->required()->maxLength(100),
@@ -142,6 +159,12 @@ class DebtsNeedingReview extends TableWidget
     private function vendorId(): int
     {
         return (int) filament()->getTenant()->id;
+    }
+
+    /** @return array<int, string> */
+    private static function labels(Collection $customers): array
+    {
+        return $customers->mapWithKeys(fn (PosCustomer $c) => [$c->id => self::label($c)])->all();
     }
 
     private static function label(PosCustomer $customer): string
