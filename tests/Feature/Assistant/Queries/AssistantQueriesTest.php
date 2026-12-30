@@ -26,6 +26,7 @@ use App\Actions\Assistant\Queries\VendorPayoutsDueQuery;
 use App\Models\Affiliate;
 use App\Models\AffiliateCommission;
 use App\Models\Category;
+use App\Models\DebtToReview;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\OrderItemStoreAllocation;
@@ -411,6 +412,23 @@ test('CustomerDebtsQuery calculates outstanding balances and oldest debt date', 
         ->and($res['debtors'])->toBeArray()
         ->and($res['debtors'][0]['name'])->toBe('Debtor John')
         ->and($res['debtors'][0]['amount'])->toBe(500.0);
+});
+
+test('CustomerDebtsQuery says when money is owed with no customer named', function () {
+    [$user, $vendor, $store] = assistantQueriesVendor();
+    $ask = fn () => (new CustomerDebtsQuery)->execute(['store_id' => $store->id], now()->subDays(30), now());
+
+    expect($ask())->not->toHaveKey('debts_with_no_customer_named');
+
+    $sale = PosSale::create([
+        'reference' => 'POS-NONAME', 'vendor_id' => $vendor->id, 'store_id' => $store->id, 'cashier_id' => $user->id,
+        'subtotal' => 700, 'total' => 700, 'payment_method' => 'debt', 'amount_tendered' => 0, 'status' => 'completed', 'completed_at' => now(),
+    ]);
+    DebtToReview::create(['vendor_id' => $vendor->id, 'store_id' => $store->id, 'pos_sale_id' => $sale->id, 'amount' => 700]);
+
+    expect($ask()['total_owed'])->toBe(0.0)
+        ->and($ask()['debts_with_no_customer_named'])->toBe(1)
+        ->and($ask()['owed_with_no_customer_named'])->toBe(700.0);
 });
 
 test('CustomerDebtsQuery seeds debt for Emeka Eze and asserts debtor name', function () {

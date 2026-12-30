@@ -4,6 +4,7 @@
 
 use App\Actions\Inventory\AdjustStockAction;
 use App\Models\Category;
+use App\Models\DebtToReview;
 use App\Models\PosCustomer;
 use App\Models\PosCustomerLedgerEntry;
 use App\Models\PosSale;
@@ -233,6 +234,38 @@ test('debtors are aged by their oldest unpaid credit, payments clearing the olde
         ])
         ->and($debtors['movement']['new_credit'])->toBe(1000.0)
         ->and($debtors['movement']['repaid'])->toBe(2500.0);
+});
+
+test('a debt with no customer named yet is still owed, and a customer deleted since keeps their name', function () {
+    $ctx = p2Shop();
+    $customer = PosCustomer::create(['vendor_id' => $ctx['vendor']->id, 'name' => 'Ada Obi', 'phone' => '08031234567']);
+    PosCustomerLedgerEntry::create([
+        'pos_customer_id' => $customer->id, 'vendor_id' => $ctx['vendor']->id, 'direction' => 'charge',
+        'amount' => 3000, 'store_id' => $ctx['store']->id, 'occurred_at' => '2026-11-25', 'description' => 'fixture',
+    ]);
+    $customer->delete();
+
+    $unnamed = function (float $amount, string $at, array $over = []) use ($ctx) {
+        $sale = cashSale($ctx['vendor'], $ctx['store'], $ctx['cashier']->id, [
+            'total' => $amount, 'payment_method' => 'debt', 'amount_tendered' => 0, 'completed_at' => Carbon::parse($at),
+        ] + $over);
+        DebtToReview::create(['vendor_id' => $ctx['vendor']->id, 'store_id' => $ctx['store']->id, 'pos_sale_id' => $sale->id, 'amount' => $amount]);
+
+        return $sale;
+    };
+    $old = $unnamed(4000, '2026-10-10 10:00');   // 51 days old at 30 Nov
+    $unnamed(500, '2026-11-20 10:00');
+    $unnamed(9999, '2026-12-02 10:00');          // after the period
+    $unnamed(8888, '2026-11-21 10:00', ['status' => 'voided']);
+
+    $debtors = p2Build($ctx)['debtors'];
+
+    expect($debtors['total_outstanding'])->toBe(7500.0)
+        ->and($debtors['buckets'])->toBe(['0_30' => 3500.0, '31_60' => 4000.0, '61_90' => 0.0, 'over_90' => 0.0])
+        ->and(array_column($debtors['debtors'], 'outstanding'))->toBe([4000.0, 3000.0, 500.0])
+        ->and($debtors['debtors'][0]['name'])->toBe("No customer named ({$old->reference})")
+        ->and($debtors['debtors'][1]['name'])->toBe('Ada Obi')
+        ->and($debtors['movement']['new_credit'])->toBe(3500.0);
 });
 
 // ── H. Data health ──────────────────────────────────────────────────────────

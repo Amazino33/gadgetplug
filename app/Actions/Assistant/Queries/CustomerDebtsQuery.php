@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Actions\Assistant\Queries;
 
+use App\Models\DebtToReview;
 use App\Models\PosCustomer;
 use App\Models\Store;
 use App\Services\Pos\CustomerDebtService;
@@ -66,16 +67,24 @@ class CustomerDebtsQuery extends BaseAssistantQuery
             }
         }
 
-        if ($debtors->isEmpty()) {
+        // Sold on credit with nobody named: owed, but on no customer's balance.
+        $unnamed = DebtToReview::query()->whereIn('store_id', $storeIds)->open()->with('sale')->get();
+
+        if ($debtors->isEmpty() && $unnamed->isEmpty()) {
             return QueryResult::empty('no_debts');
         }
 
         $top = $debtors->sortByDesc('outstanding')->take(5);
-        $names = PosCustomer::whereIn('id', $top->keys()->all())->pluck('name', 'id');
+        $names = PosCustomer::withTrashed()->whereIn('id', $top->keys()->all())->pluck('name', 'id');
 
         return QueryResult::withData([
             ...self::naira('total_owed', $debtors->sum('outstanding')),
             'debtor_count' => $debtors->count(),
+            // Not in total_owed, the same as on the Customer Debts screen.
+            ...($unnamed->isEmpty() ? [] : [
+                'debts_with_no_customer_named' => $unnamed->count(),
+                ...self::naira('owed_with_no_customer_named', $unnamed->sum(fn (DebtToReview $d) => $d->owed())),
+            ]),
             // The oldest charge still open (after payments clear the oldest first).
             'oldest_debt_date' => $debtors->pluck('oldest_at')->filter()->min(),
             'oldest_debt_days' => (int) $debtors->max('days_oldest'),
