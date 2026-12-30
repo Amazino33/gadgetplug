@@ -5,7 +5,6 @@ import userEvent from '@testing-library/user-event';
 import api from '../lib/api';
 import { db } from '../lib/db';
 import ActionGrid from './ActionGrid';
-import ConfirmPaymentModal from './ConfirmPaymentModal';
 import RecordDebtModal from './RecordDebtModal';
 import SplitPaymentModal from './SplitPaymentModal';
 
@@ -41,50 +40,55 @@ const open = (Window, props = {}) => {
 const button = (name) => screen.getByRole('button', { name });
 const box = (name) => screen.getByLabelText(`${name} amount`);
 
-describe('Cash, POS and Transfer', () => {
-    it.each([['cash', 'Cash'], ['card', 'POS'], ['bank_transfer', 'Transfer']])('%s: shows the method and total, and completes on one confirm', async (method, label) => {
-        const { onComplete } = open(ConfirmPaymentModal, { method });
-        expect(screen.getByText(`${label} payment`)).toBeTruthy();
-        expect(screen.getByText('₦1,000.00')).toBeTruthy();
-        expect(screen.queryByText(/reference/i)).toBeNull();
+describe('Split payment', () => {
+    it('cash over the total is change, recorded as the cash given', async () => {
+        const { onComplete } = open(SplitPaymentModal);
+        await userEvent.click(screen.getByText('Cash'));
+        await userEvent.keyboard('800{Enter}');
+        expect(screen.getByText('Remaining').nextSibling.textContent).toBe('₦200.00');
         expect(onComplete).not.toHaveBeenCalled();
 
-        await userEvent.click(button('Complete sale'));
-        expect(onComplete).toHaveBeenCalledWith({ paymentMethod: method, amountTendered: 1000, payments: null });
-    });
-
-    it('works out change from the cash given, and will not take too little', async () => {
-        const { onComplete } = open(ConfirmPaymentModal, { method: 'cash' });
-        const given = screen.getByLabelText(/Cash given/);
-
-        await userEvent.type(given, '800{Enter}');
-        expect(screen.getByRole('status').textContent).toBe('Short by ₦200.00');
-        expect(onComplete).not.toHaveBeenCalled();
-
-        await userEvent.clear(given);
-        await userEvent.type(given, '1500');
-        expect(screen.getByRole('status').textContent).toBe('Change ₦500.00');
+        await userEvent.clear(box('Cash'));
+        await userEvent.type(box('Cash'), '1500');
+        expect(screen.getByText('Change to give').nextSibling.textContent).toBe('₦500.00');
         await userEvent.keyboard('{Enter}');
-        expect(onComplete).toHaveBeenCalledWith({ paymentMethod: 'cash', amountTendered: 1500, payments: null });
+        expect(onComplete).toHaveBeenCalledWith({ paymentMethod: 'cash', amountTendered: 1500, payments: null, buyer: null });
     });
 
-    it('does not take a scanned barcode for cash', async () => {
-        const { onComplete } = open(ConfirmPaymentModal, { method: 'cash' });
-        await userEvent.type(screen.getByLabelText(/Cash given/), '6151100030012{Enter}');
+    it('gives change from the cash part when the rest was paid another way', async () => {
+        const { onComplete } = open(SplitPaymentModal);
+        await userEvent.type(box('POS'), '600');
+        await userEvent.type(box('Cash'), '500');
+        expect(screen.getByText('Change to give').nextSibling.textContent).toBe('₦100.00');
+        await userEvent.click(button('Complete sale'));
+        expect(onComplete).toHaveBeenCalledWith({
+            paymentMethod: 'split', amountTendered: 1100, buyer: null,
+            payments: [{ method: 'cash', amount: 500 }, { method: 'card', amount: 600 }],
+        });
+    });
+
+    it.each([
+        ['more change than the cash given', { POS: '1200', Cash: '100' }],
+        ['a barcode scanned into the cash box', { Cash: '6151100030012' }],
+        ['change to somebody leaving a debt', { Debt: '600', Cash: '500' }],
+    ])('is too much, not change: %s', async (_, amounts) => {
+        const { onComplete } = open(SplitPaymentModal, { customer: person(1, 'Ada Obi', '08031234567') });
+        for (const [name, value] of Object.entries(amounts)) fireEvent.change(box(name), { target: { value } });
+        expect(screen.getByText('Too much by')).toBeTruthy();
+        fireEvent.keyDown(window, { key: 'Enter' });
         expect(onComplete).not.toHaveBeenCalled();
     });
 
-    it('Enter on Cancel cancels, and a held Enter does nothing', () => {
-        const { onComplete, onClose } = open(ConfirmPaymentModal, { method: 'card' });
+    it('Enter on Cancel cancels, and a held Enter does nothing', async () => {
+        const { onComplete, onClose } = open(SplitPaymentModal);
+        await userEvent.click(screen.getByText('POS'));
         fireEvent.keyDown(window, { key: 'Enter', repeat: true });
         button('Cancel').focus();
         fireEvent.keyDown(document.activeElement, { key: 'Enter' });
         expect(onClose).toHaveBeenCalledTimes(1);
         expect(onComplete).not.toHaveBeenCalled();
     });
-});
 
-describe('Split payment', () => {
     it('cash and POS, with no customer', async () => {
         const { onComplete } = open(SplitPaymentModal);
         const remaining = () => screen.getByText('Remaining').nextSibling.textContent;

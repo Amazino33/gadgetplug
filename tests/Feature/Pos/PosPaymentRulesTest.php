@@ -77,14 +77,21 @@ it('refuses payments that do not add up to the total', function (array $parts) {
     'over by more than cash'    => [['cash' => 1000, 'card' => 11000]],
 ]);
 
-it('still takes change from an older till, out of the cash part', function () {
+it('takes the change on a split out of the cash, and out of the drawer', function () {
     $ctx = debtTenderContext();
     Sanctum::actingAs($ctx['owner']);
 
     $this->postJson('/api/pos/sync', queuedSale($ctx, splitInto(['cash' => 5000, 'card' => 6000])))
         ->assertJsonPath('results.0.status', 'synced');
 
-    expect((float) PosSale::first()->change_given)->toBe(1000.0);
+    $day = app(CashUpExpectation::class)->compute(
+        vendorId: $ctx['vendor']->id, storeId: $ctx['store']->id, cashierId: $ctx['owner']->id,
+        businessDate: BusinessDate::of(PosSale::first()->completed_at), openingFloat: 0,
+    );
+
+    expect((float) PosSale::first()->change_given)->toBe(1000.0)
+        ->and($day->expectedCash)->toBe(4000.0)
+        ->and($day->expectedTerminal)->toBe(6000.0);
 });
 
 it('records a full debt offline to a new customer once, however often it syncs', function () {

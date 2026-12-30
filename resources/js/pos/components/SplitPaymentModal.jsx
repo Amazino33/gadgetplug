@@ -8,7 +8,7 @@ import ModalShell from './ModalShell';
 import { CancelButton, DebtBalance, onEnter, PayButton } from './PaymentParts';
 
 /**
- * One sale paid more than one way.
+ * One sale paid more than one way, or in cash that needs change.
  *
  * Tapping an empty method puts what is left on it, still open to change. The
  * customer is optional until some of it is a debt. Whoever is picked here goes
@@ -21,7 +21,7 @@ export default function SplitPaymentModal({ total, cart, vendorId, customer: att
     const [busy, setBusy] = useState(false);
     const inputs = useRef({});
 
-    const { remaining, hasDebt, needsCustomer, result } = readSplit(amounts, total, customer);
+    const { remaining, change, hasDebt, needsCustomer, result } = readSplit(amounts, total, customer);
     const set = (key, value) => setAmounts((now) => ({ ...now, [key]: value }));
 
     const tap = (key) => {
@@ -53,7 +53,7 @@ export default function SplitPaymentModal({ total, cart, vendorId, customer: att
         F6: () => setPicking(true),
     }, [amounts, customer, busy, total], { allowInInput: true });
 
-    const state = remaining === 0 ? 'text-[#068B03] dark:text-green-400' : remaining < 0 ? 'text-red-600 dark:text-red-400' : 'text-[#F97316]';
+    const state = remaining === 0 || change > 0 ? 'text-[#068B03] dark:text-green-400' : remaining < 0 ? 'text-red-600 dark:text-red-400' : 'text-[#F97316]';
 
     return (
         <>
@@ -70,7 +70,7 @@ export default function SplitPaymentModal({ total, cart, vendorId, customer: att
                         <p className="text-xl font-extrabold text-gray-900 dark:text-gray-100" style={{ fontFamily: 'Montserrat, sans-serif' }}>{fmt(total)}</p>
                     </div>
                     <div className="text-right" role="status">
-                        <p className="text-xs text-gray-500 dark:text-gray-400">{remaining < 0 ? 'Too much by' : 'Remaining'}</p>
+                        <p className="text-xs text-gray-500 dark:text-gray-400">{change > 0 ? 'Change to give' : remaining < 0 ? 'Too much by' : 'Remaining'}</p>
                         <p className={`text-xl font-extrabold ${state}`} style={{ fontFamily: 'Montserrat, sans-serif' }}>{fmt(Math.abs(remaining) / 100)}</p>
                     </div>
                 </div>
@@ -84,7 +84,10 @@ export default function SplitPaymentModal({ total, cart, vendorId, customer: att
                             <div key={m.key} data-method={m.key} onClick={() => tap(m.key)}
                                 className="flex cursor-pointer items-center gap-3 rounded-xl border-2 border-gray-200 px-3 py-1.5 dark:border-gray-700"
                                 style={on ? { borderColor: m.color } : undefined}>
-                                <span className="flex-1 text-sm font-bold text-gray-700 dark:text-gray-200" style={on ? { color: m.color } : undefined}>{m.label}</span>
+                                <span className="flex-1 text-sm font-bold text-gray-700 dark:text-gray-200" style={on ? { color: m.color } : undefined}>
+                                    {m.label}
+                                    {m.key === 'cash' && <span className="block text-[11px] font-normal text-gray-500 dark:text-gray-400">Type cash given to see change</span>}
+                                </span>
                                 <input ref={(el) => { inputs.current[m.key] = el; }} type="text" inputMode="decimal" autoComplete="off"
                                     aria-label={`${m.label} amount`} placeholder="0" value={amounts[m.key] ?? ''}
                                     onChange={(e) => set(m.key, cleanAmount(e.target.value))}
