@@ -1,10 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { fmt } from '../lib/format';
-import api from '../lib/api';
-import { db } from '../lib/db';
+import { useCustomerBalance } from '../hooks/useCustomerBalance';
+import { useTillCustomers } from '../hooks/useTillCustomers';
+import {
+    addCustomer, canOwe, customerKey, forSale, isNumber,
+    recentCustomers, searchCustomers, topSpenders, updateCustomer,
+} from '../lib/customers';
 
 const WALK_IN = 'walk-in';
-const sameAs = (a, b) => a === b || Boolean(a?.id && a.id === b?.id);
+const sameAs = (a, b) => a === b || Boolean(a && b && a !== WALK_IN && b !== WALK_IN
+    && (customerKey(a) === customerKey(b) || (a.client_ref && a.client_ref === b.client_ref)));
 /** Rows drawn at once. Typing narrows it long before anyone scrolls this far. */
 const LIST_MAX = 100;
 const EMPTY = { name: '', phone: '', email: '' };
@@ -13,117 +18,94 @@ const SEARCH_FIELDS = [
     { key: 'name', label: 'Name', type: 'text' },
     { key: 'phone', label: 'Phone number', type: 'tel' },
     { key: 'email', label: 'Email', type: 'email' },
+    // Loyalty card / customer code goes here once there are codes to find.
 ];
 
-/** The part of a number that is the same however it is written: 0803…, +234 803…, 234803… */
-const bare = (phone) => String(phone ?? '').replace(/\D/g, '').replace(/^(234|0)/, '');
-
-/** A number typed in the Name box, which has the caret first, is still a number. */
-const isNumber = (text) => /\d/.test(text) && !/[^\d\s+()-]/.test(text);
-
-const matches = (row, typed) => {
-    const has = (value, wanted) => String(value ?? '').toLowerCase().includes(wanted.trim().toLowerCase());
-    const phone = (wanted) => /\d/.test(wanted) && String(row.phone ?? '').replace(/\D/g, '').includes(bare(wanted));
-
-    return (has(row.name, typed.name) || (isNumber(typed.name) && phone(typed.name)))
-        && has(row.email, typed.email) && (!typed.phone.trim() || phone(typed.phone));
-};
-
-/** Not reached, as opposed to reached and refused. */
-const unreachable = (error) => !error?.response;
+const day = (value) => (value
+    ? new Date(value).toLocaleDateString('en-NG', { day: 'numeric', month: 'short', year: 'numeric' })
+    : null);
+const moment = (value) => new Date(value).toLocaleString('en-NG', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
 /**
  * Who the sale is for.
  *
  * Search on the left, whoever is picked on the right, and nothing touches the
- * sale until OK. What is saved on this till shows at once; the server adds
- * anyone it knows of besides, and with no signal the saved ones are the list.
+ * sale until OK. The whole list is on the device (lib/customers), so it
+ * behaves the same with no signal.
  *
- * The till behind has shortcuts of its own, F12 among them, which takes the
- * money. So while this is up it hears every key first and passes none on.
+ * It opens over the payment screen as well as over the till, and both have
+ * shortcuts of their own, F12 among them, which takes the money. So while it
+ * is up it hears every key first and passes none on.
  */
-export default function CustomerPicker({ vendorId, current, onSelect, onClose }) {
-    // Everyone heard of so far, by id.
-    const [people, setPeople] = useState(() => new Map());
-    const [asking, setAsking] = useState(true);
+export default function CustomerPicker({ vendorId, current, forDebt = false, onSelect, onClose }) {
+    const [rows, load] = useTillCustomers(vendorId);
     const [typed, setTyped] = useState(EMPTY);
     // Who is on the right: null, WALK_IN, or a customer.
     const [chosen, setChosen] = useState(current ?? null);
     // The row the arrow keys are on; -1 is none.
     const [active, setActive] = useState(-1);
-    const [panel, setPanel] = useState('view'); // 'view' | 'add'
+    // 'view' | 'add' | 'edit'. Sent here to record a debt with someone whose
+    // number is missing, it opens on filling that in.
+    const [panel, setPanel] = useState(forDebt && current && !canOwe(current) ? 'edit' : 'view');
     const [notice, setNotice] = useState(null);
     const [saves, setSaves] = useState(0);
-    const [reached, setReached] = useState(true);
+    const [online, setOnline] = useState(navigator.onLine);
 
     const boxRef = useRef(null);
     const nameRef = useRef(null);
     const listRef = useRef(null);
     const okRef = useRef(null);
-    const open = useRef(true);
-
-    const learn = (rows, fresh = true) => {
-        if (!open.current) return;
-        setPeople((known) => {
-            const next = new Map(known);
-            // The saved copy never replaces what the server has just said.
-            rows.forEach((row) => { if (fresh || !next.has(row.id)) next.set(row.id, row); });
-
-            return next;
-        });
-    };
-
-    // Only the latest question decides when the wait is over.
-    const question = useRef(0);
-    const ask = (q) => {
-        const mine = ++question.current;
-        setAsking(true);
-
-        api.get('/customers', { params: { vendor_id: vendorId, ...(q ? { q } : {}) } })
-            .then(({ data }) => { learn(data); if (open.current) setReached(true); })
-            .catch((error) => { if (open.current && unreachable(error)) setReached(false); })
-            .finally(() => { if (open.current && mine === question.current) setAsking(false); });
-    };
 
     useEffect(() => {
-        open.current = true;
-        db.customers.where('vendor_id').equals(Number(vendorId)).toArray()
-            .then((rows) => learn(rows, false))
-            .catch(() => { /* no storage: the server's list alone */ });
-        ask('');
-        // On a phone the keyboard would cover the list.
-        if (window.innerWidth >= 768) nameRef.current?.focus();
+        // On a phone the keyboard would cover the list of regulars.
+        if (window.innerWidth >= 768 && panel === 'view') nameRef.current?.focus();
 
-        return () => { open.current = false; };
-    }, [vendorId]); // eslint-disable-line react-hooks/exhaustive-deps
+        const on = () => setOnline(true);
+        const off = () => setOnline(false);
+        window.addEventListener('online', on);
+        window.addEventListener('offline', off);
 
-    // The till only holds the biggest buyers, so a search asks the server too.
-    const wanted = (isNumber(typed.name) ? bare(typed.name) : typed.name.trim()) || bare(typed.phone) || typed.email.trim();
-    useEffect(() => {
-        if (!wanted) return undefined;
-        setAsking(true);
-        const wait = setTimeout(() => ask(wanted), 200);
-
-        return () => { clearTimeout(wait); setAsking(false); };
-    }, [wanted]); // eslint-disable-line react-hooks/exhaustive-deps
+        return () => {
+            window.removeEventListener('online', on);
+            window.removeEventListener('offline', off);
+        };
+    }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
     const searching = Object.values(typed).some((value) => value.trim());
 
-    const { rows, more } = useMemo(() => {
-        const found = [...people.values()].filter((row) => matches(row, typed)).sort((a, b) =>
-            Number(b.total_spent ?? 0) - Number(a.total_spent ?? 0) || String(a.name).localeCompare(String(b.name)));
+    const { sections, more } = useMemo(() => {
+        const all = rows ?? [];
 
-        return { rows: found.slice(0, LIST_MAX), more: found.length - LIST_MAX };
-    }, [people, typed]);
+        if (searching) {
+            const found = searchCustomers(all, typed);
 
-    const list = useMemo(() => [WALK_IN, ...rows], [rows]);
-    // Typing puts the best match one Enter away; Walk-in is never picked by it.
-    const at = active === -1 && searching && rows.length ? 1 : Math.min(active, list.length - 1);
+            return { sections: [{ title: null, rows: found.slice(0, LIST_MAX) }], more: found.length - LIST_MAX };
+        }
+
+        const recent = recentCustomers(all, vendorId);
+        const shown = new Set(recent);
+        const top = topSpenders(all.filter((row) => !shown.has(row)));
+        top.forEach((row) => shown.add(row));
+        const rest = all.filter((row) => !shown.has(row)).sort((a, b) => a.name.localeCompare(b.name));
+
+        return {
+            sections: [
+                { title: 'Recent at this till', rows: recent },
+                { title: 'Top spenders', rows: top },
+                { title: 'Everyone else', rows: rest.slice(0, LIST_MAX) },
+            ].filter((section) => section.rows.length),
+            more: rest.length - LIST_MAX,
+        };
+    }, [rows, typed, searching, vendorId]);
+
+    const list = useMemo(() => [WALK_IN, ...sections.flatMap((section) => section.rows)], [sections]);
 
     const type = (key, value) => {
-        setTyped((now) => ({ ...now, [key]: value }));
+        const next = { ...typed, [key]: value };
+        setTyped(next);
         setNotice(null);
-        setActive(-1);
+        // The best match is one Enter away; Walk-in is never picked by typing.
+        setActive(Object.values(next).some((v) => v.trim()) && searchCustomers(rows ?? [], next).length ? 1 : -1);
     };
 
     const choose = (row, index = -1) => {
@@ -133,15 +115,16 @@ export default function CustomerPicker({ vendorId, current, onSelect, onClose })
         setNotice(null);
     };
 
-    // The list's row for them is newer than what the sale carries.
-    const person = chosen && chosen !== WALK_IN ? people.get(chosen.id) ?? chosen : null;
+    // The device's own row for them is fuller, and newer, than what the sale
+    // carries: they may have been given a server id since.
+    const person = chosen && chosen !== WALK_IN ? (rows ?? []).find((row) => sameAs(row, chosen)) ?? chosen : null;
 
     const confirm = () => {
-        if (chosen) onSelect(person);
+        if (chosen) onSelect(forSale(person));
     };
 
     const move = (step) => {
-        const next = Math.min(list.length - 1, Math.max(0, at + step));
+        const next = Math.min(list.length - 1, Math.max(0, active + step));
         setActive(next);
         listRef.current?.querySelector(`[data-index="${next}"]`)?.scrollIntoView?.({ block: 'nearest' });
     };
@@ -176,8 +159,8 @@ export default function CustomerPicker({ vendorId, current, onSelect, onClose })
             e.preventDefault();
             if (e.repeat) return;
 
-            const row = list[at];
-            if (row && !sameAs(row, chosen)) choose(row, at);
+            const row = list[active];
+            if (row && !sameAs(row, chosen)) choose(row, active);
             // Typed and found nobody: not the moment to confirm someone else.
             else if (row || !searching) confirm();
         }
@@ -200,49 +183,14 @@ export default function CustomerPicker({ vendorId, current, onSelect, onClose })
     // OK cannot take the focus until it is enabled.
     useEffect(() => { if (saves) okRef.current?.focus(); }, [saves]);
 
-    const add = async (fields) => {
-        const name = fields.name.trim();
-        const phone = fields.phone.trim();
-        if (!name) throw new Error('Enter the customer\'s name.');
-
-        try {
-            // The same number written another way is the same person.
-            if (bare(phone).length >= 10) {
-                const { data } = await api.get('/customers', { params: { vendor_id: vendorId, q: bare(phone) } });
-                const known = data.find((row) => bare(row.phone) === bare(phone));
-
-                if (known) {
-                    learn([known]);
-                    saved(known, `This number is already saved as ${known.name}.`);
-
-                    return;
-                }
-            }
-
-            const { data } = await api.post('/customers', { vendor_id: vendorId, name, phone: phone || null, email: fields.email.trim() || null });
-            const row = { total_spent: 0, total_transactions: 0, ...data, vendor_id: Number(vendorId) };
-            // Kept on the till, so they can be found if the connection drops.
-            await db.customers.put(row).catch(() => {});
-            learn([row]);
-            saved(row, null);
-        } catch (error) {
-            // Nobody can be charged without the server's id for them, so this
-            // is one thing the till cannot do with no signal.
-            if (error?.isAxiosError && unreachable(error)) {
-                setReached(false);
-                throw new Error('No connection. A new customer can be added once the till is back online.');
-            }
-
-            throw new Error(Object.values(error?.response?.data?.errors ?? {})[0]?.[0] ?? error?.response?.data?.message ?? 'This customer could not be saved.');
-        }
-    };
+    let index = 0;
 
     return (
         <div className="fixed inset-0 z-[60]">
             <div ref={boxRef} role="dialog" aria-modal="true" aria-label="Customer"
                 className="flex h-full w-full flex-col overflow-hidden bg-white dark:bg-gray-900">
 
-                {!reached && (
+                {!online && (
                     <p role="status" className="shrink-0 bg-amber-100 px-4 py-2 text-center text-xs font-semibold text-amber-900 dark:bg-amber-950 dark:text-amber-200">
                         Offline — showing saved customers
                     </p>
@@ -274,21 +222,30 @@ export default function CustomerPicker({ vendorId, current, onSelect, onClose })
                         </div>
 
                         <div ref={listRef} role="listbox" aria-label="Customers" className="mt-3 min-h-0 flex-1 overflow-y-auto px-2 pb-3 md:px-3">
-                            <Row index={0} active={at === 0} selected={chosen === WALK_IN} onClick={() => choose(WALK_IN, 0)}
+                            <Row index={0} active={active === 0} selected={chosen === WALK_IN} onClick={() => choose(WALK_IN, 0)}
                                 name="Walk-in customer" detail="No name on the sale" />
 
-                            {rows.map((row, i) => (
-                                <Row key={row.id} index={i + 1} active={at === i + 1} selected={sameAs(row, chosen)}
-                                    onClick={() => choose(row, i + 1)} name={row.name} detail={row.phone || 'No phone number'} />
+                            {sections.map((section) => (
+                                <div key={section.title ?? 'found'} role="group" aria-label={section.title ?? 'Matches'}>
+                                    {section.title && (
+                                        <p className="px-3 pb-1 pt-3 text-[11px] font-bold uppercase tracking-wide text-gray-400 dark:text-gray-500">{section.title}</p>
+                                    )}
+                                    {section.rows.map((row) => {
+                                        const i = ++index;
+
+                                        return (
+                                            <Row key={row.key} index={i} active={active === i} selected={sameAs(row, chosen)}
+                                                onClick={() => choose(row, i)} name={row.name} detail={row.phone || 'No phone number'}
+                                                owes={Number(row.amount_owed) > 0 ? Number(row.amount_owed) : 0} />
+                                        );
+                                    })}
+                                </div>
                             ))}
 
                             {more > 0 && (
                                 <p className="px-3 py-3 text-center text-xs text-gray-400">{more} more. Type a name or number to find them.</p>
                             )}
-                            {asking && rows.length === 0 && (
-                                <p className="px-3 py-6 text-center text-sm text-gray-400">{searching ? 'Searching…' : 'Loading customers…'}</p>
-                            )}
-                            {!asking && rows.length === 0 && (
+                            {rows !== null && list.length === 1 && (
                                 <p className="px-3 py-6 text-center text-sm text-gray-400">
                                     {searching ? 'No customer matches. You can add them as new.' : 'No customers saved yet. Add the first one.'}
                                 </p>
@@ -302,7 +259,7 @@ export default function CustomerPicker({ vendorId, current, onSelect, onClose })
                             ${panel === 'view' ? 'max-h-[42%] shrink-0 md:shrink' : 'min-h-0 flex-1'}`}>
                         <div className="mb-3 flex items-center justify-between gap-3">
                             <h2 className="text-lg font-bold text-gray-800 dark:text-gray-100">
-                                {panel === 'add' ? 'New customer' : 'Selected customer'}
+                                {{ view: 'Selected customer', add: 'New customer', edit: 'Edit customer' }[panel]}
                             </h2>
                             {panel === 'view' && (
                                 <button type="button" onClick={() => { setNotice(null); setPanel('add'); }}
@@ -317,7 +274,23 @@ export default function CustomerPicker({ vendorId, current, onSelect, onClose })
                         )}
 
                         {panel === 'add' && (
-                            <CustomerForm initial={isNumber(typed.name) && !typed.phone ? { ...typed, name: '', phone: typed.name } : typed} onSubmit={add} onCancel={() => setPanel('view')} />
+                            <CustomerForm initial={isNumber(typed.name) && !typed.phone ? { ...typed, name: '', phone: typed.name } : typed} submitLabel="Save & select" onCancel={() => setPanel('view')}
+                                onSubmit={async (fields) => {
+                                    const { customer, existing } = await addCustomer(vendorId, fields);
+                                    await load();
+                                    saved(customer, existing ? `This number is already saved as ${customer.name}.` : null);
+                                }} />
+                        )}
+                        {panel === 'edit' && (
+                            <CustomerForm initial={person} submitLabel="Save changes" onCancel={() => setPanel('view')}
+                                note={!person.id || online ? null
+                                    : canOwe(person) ? 'Details already saved can only be changed with a connection.'
+                                        : 'Offline: the phone number is saved here and goes up with the sale.'}
+                                onSubmit={async (fields) => {
+                                    const customer = await updateCustomer({ ...person, vendor_id: vendorId }, fields);
+                                    await load();
+                                    saved(customer, 'Saved.');
+                                }} />
                         )}
                         {panel === 'view' && (!chosen ? (
                             <div className="flex flex-1 flex-col items-center justify-center gap-1 py-3 text-center">
@@ -334,7 +307,8 @@ export default function CustomerPicker({ vendorId, current, onSelect, onClose })
                                 <p className="text-sm text-gray-400">The sale will have no customer on it.</p>
                             </div>
                         ) : (
-                            <Details vendorId={vendorId} customer={person} onRemove={current && sameAs(current, chosen) ? () => onSelect(null) : null} />
+                            <Details vendorId={vendorId} customer={person} onEdit={() => { setNotice(null); setPanel('edit'); }}
+                                onRemove={current && sameAs(current, chosen) ? () => onSelect(null) : null} />
                         ))}
                     </section>
                 </div>
@@ -354,67 +328,77 @@ export default function CustomerPicker({ vendorId, current, onSelect, onClose })
     );
 }
 
-function Row({ index, active, selected, onClick, name, detail }) {
+export function Row({ index, active, selected, onClick, name, detail, owes = 0 }) {
     return (
         <button type="button" role="option" aria-selected={Boolean(selected)} data-index={index} tabIndex={-1}
             // The caret stays in the search field, so typing and arrows carry on.
             onMouseDown={(e) => e.preventDefault()}
             onClick={onClick}
-            className={`flex min-h-12 w-full items-center rounded-xl px-3 py-2 text-left
+            className={`flex min-h-12 w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left
                 ${selected ? 'bg-green-50 dark:bg-green-950' : active ? 'bg-gray-100 dark:bg-gray-800' : 'hover:bg-gray-50 dark:hover:bg-gray-800'}
                 ${active ? 'ring-2 ring-inset ring-[#068B03]' : ''}`}>
             <span className="min-w-0">
                 <span className="block truncate text-sm font-bold text-gray-800 dark:text-gray-100">{name}</span>
                 <span className="block truncate text-xs text-gray-500 dark:text-gray-400">{detail}</span>
             </span>
+            {owes > 0 && (
+                <span className="shrink-0 rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-bold text-red-700 dark:bg-red-950 dark:text-red-300">Owes {fmt(owes)}</span>
+            )}
         </button>
     );
 }
 
-function Details({ vendorId, customer, onRemove }) {
-    const [owed, setOwed] = useState(); // undefined until answered, null when it cannot be
-
-    useEffect(() => {
-        let live = true;
-        setOwed(undefined);
-        api.get(`/customers/${customer.id}/outstanding`, { params: { vendor_id: vendorId } })
-            .then(({ data }) => { if (live) setOwed(Number(data.outstanding) || 0); })
-            .catch(() => { if (live) setOwed(null); });
-
-        return () => { live = false; };
-    }, [vendorId, customer.id]);
+function Details({ vendorId, customer, onEdit, onRemove }) {
+    const { owed, asOf } = useCustomerBalance(vendorId, customer);
+    const hasFigures = customer.visits !== undefined;
+    const limit = customer.credit_limit;
 
     return (
         <div>
             <p className="text-lg font-bold text-gray-800 dark:text-gray-100">{customer.name}</p>
             <p className="text-sm text-gray-500 dark:text-gray-400">{customer.phone || 'No phone number'}</p>
             {customer.email && <p className="break-all text-sm text-gray-500 dark:text-gray-400">{customer.email}</p>}
+            {!customer.id && (
+                <p className="mt-1 text-xs font-medium text-amber-700 dark:text-amber-400">Saved on this till. Goes up with the next sync.</p>
+            )}
 
             <dl className="mt-3 grid grid-cols-2 gap-2">
-                <Figure label="Amount owed" red={owed > 0} value={owed === undefined ? 'Checking…' : owed === null ? 'Not known' : fmt(owed)} />
-                {customer.total_spent !== undefined && <Figure label="Total spent" value={fmt(Number(customer.total_spent) || 0)} />}
-                {customer.total_transactions !== undefined && <Figure label="Visits" value={Number(customer.total_transactions ?? 0).toLocaleString('en-NG')} />}
+                <Figure label="Amount owed" red={owed > 0}
+                    value={owed === null ? 'Not known' : fmt(owed)} note={asOf ? `as of ${moment(asOf)}` : null} />
+                <Figure label="Credit limit" value={limit === null || limit === undefined ? 'Not set' : fmt(limit)} />
+                {hasFigures && (
+                    <>
+                        <Figure label="Total spent" value={fmt(customer.total_spent)} />
+                        <Figure label="Visits" value={Number(customer.visits).toLocaleString('en-NG')} />
+                        <Figure label="Last visit" value={day(customer.last_visit_at) ?? 'None yet'} />
+                        <Figure label="Customer since" value={day(customer.created_at) ?? 'Not known'} />
+                    </>
+                )}
             </dl>
 
-            {onRemove && (
-                <button type="button" onClick={onRemove} className="mt-2 h-11 px-2 text-sm font-semibold text-red-600 underline-offset-2 hover:underline dark:text-red-400">Remove from sale</button>
-            )}
+            <div className="mt-2 flex gap-2">
+                <button type="button" onClick={onEdit} className="h-11 px-2 text-sm font-semibold text-[#068B03] underline-offset-2 hover:underline dark:text-green-400">Edit</button>
+                {onRemove && (
+                    <button type="button" onClick={onRemove} className="h-11 px-2 text-sm font-semibold text-red-600 underline-offset-2 hover:underline dark:text-red-400">Remove from sale</button>
+                )}
+            </div>
         </div>
     );
 }
 
-function Figure({ label, value, red = false }) {
+function Figure({ label, value, note = null, red = false }) {
     return (
         <div className="rounded-xl bg-white px-3 py-2 dark:bg-gray-900">
             <dt className="text-[11px] text-gray-400 dark:text-gray-500">{label}</dt>
             <dd className={`text-sm font-bold ${red ? 'text-red-600 dark:text-red-400' : 'text-gray-800 dark:text-gray-100'}`}
                 style={{ fontFamily: 'Montserrat, sans-serif' }}>{value}</dd>
+            {note && <dd className="text-[11px] text-gray-400 dark:text-gray-500">{note}</dd>}
         </div>
     );
 }
 
-function CustomerForm({ initial, onSubmit, onCancel }) {
-    const [form, setForm] = useState({ name: initial.name, phone: initial.phone, email: initial.email });
+export function CustomerForm({ initial, submitLabel, note = null, withEmail = true, onSubmit, onCancel }) {
+    const [form, setForm] = useState({ name: initial.name ?? '', phone: initial.phone ?? '', email: initial.email ?? '' });
     const [error, setError] = useState(null);
     const [busy, setBusy] = useState(false);
     const formRef = useRef(null);
@@ -424,7 +408,7 @@ function CustomerForm({ initial, onSubmit, onCancel }) {
     useEffect(() => {
         // The first thing still to fill in.
         const inputs = [...formRef.current.querySelectorAll('input')];
-        (inputs.find((input) => !input.value) ?? inputs[0]).focus();
+        (inputs.find((input) => input.required && !input.value) ?? inputs[0]).focus();
     }, []);
 
     const submit = async (e) => {
@@ -448,9 +432,9 @@ function CustomerForm({ initial, onSubmit, onCancel }) {
         <form ref={formRef} onSubmit={submit} noValidate className="space-y-3">
             {[
                 { key: 'name', label: 'Name', type: 'text', required: true, max: 100 },
-                { key: 'phone', label: 'Phone number', type: 'tel', max: 20 },
+                { key: 'phone', label: 'Phone number', type: 'tel', required: true, max: 20 },
                 { key: 'email', label: 'Email (optional)', type: 'email', max: 100 },
-            ].map(({ key, label, type, required, max }) => (
+            ].filter((field) => withEmail || field.key !== 'email').map(({ key, label, type, required, max }) => (
                 <label key={key} className="block">
                     <span className="mb-1 block text-xs font-semibold text-gray-500 dark:text-gray-400">{label}</span>
                     <input type={type} required={required} maxLength={max} value={form[key]} autoComplete="off"
@@ -459,11 +443,12 @@ function CustomerForm({ initial, onSubmit, onCancel }) {
                 </label>
             ))}
 
+            {note && <p className="text-xs text-amber-700 dark:text-amber-400">{note}</p>}
             {error && <p role="alert" className="text-xs font-semibold text-red-600 dark:text-red-400">{error}</p>}
 
             <div className="flex gap-2">
                 <button type="submit" disabled={busy} className="h-11 flex-1 rounded-xl bg-[#068B03] text-sm font-semibold text-white hover:bg-[#057002] disabled:opacity-50">
-                    {busy ? 'Saving…' : 'Save & select'}
+                    {busy ? 'Saving…' : submitLabel}
                 </button>
                 <button type="button" onClick={onCancel} className="h-11 rounded-xl border border-gray-200 px-4 text-sm font-semibold text-gray-600 dark:border-gray-700 dark:text-gray-300">Back</button>
             </div>

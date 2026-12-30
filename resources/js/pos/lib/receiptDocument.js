@@ -28,6 +28,7 @@ import { formatQty, hasHalf } from './halves';
 // offline too, and a font that only loads with a connection would make the
 // offline receipt look different from the online one. Built into /build/,
 // which the service worker keeps, so it is on the device after the first load.
+import { owedOn } from './payment';
 import poppins500 from '../../../fonts/poppins/poppins-500.woff2?url';
 import poppins600 from '../../../fonts/poppins/poppins-600.woff2?url';
 import poppins700 from '../../../fonts/poppins/poppins-700.woff2?url';
@@ -477,9 +478,15 @@ export function receiptHtml(sale, config = {}) {
         '<hr>',
     );
 
-    if (sale.payments?.length) {
+    // What was paid, by method, and what was left owing. A debt is never listed
+    // among the payments: nothing was handed over for it.
+    const owed = owedOn(sale);
+
+    if (sale.payment_method === 'debt') {
+        parts.push(row('Payment', 'Debt'), row('Paid', money(0)));
+    } else if (sale.payments?.length) {
         parts.push(row('Payment', 'Split'));
-        for (const payment of sale.payments) {
+        for (const payment of sale.payments.filter((p) => p.method !== 'debt')) {
             const label = titleCase(payment.method) + (payment.reference ? ` (${payment.reference})` : '');
             parts.push(row(label, money(payment.amount)));
         }
@@ -493,6 +500,10 @@ export function receiptHtml(sale, config = {}) {
         if (sale.payment_method === 'bank_transfer' && sale.bank_transfer_reference) {
             parts.push(row('Reference', sale.bank_transfer_reference));
         }
+    }
+
+    if (owed > 0) {
+        parts.push(row('Balance owed', money(owed)));
     }
 
     if (Number(sale.change_given) > 0) {

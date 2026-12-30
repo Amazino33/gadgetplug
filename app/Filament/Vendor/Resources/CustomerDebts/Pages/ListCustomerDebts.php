@@ -5,6 +5,7 @@ namespace App\Filament\Vendor\Resources\CustomerDebts\Pages;
 use App\Actions\Pos\RecordCustomerPaymentAction;
 use App\Actions\Pos\WriteOffCustomerDebtAction;
 use App\Filament\Vendor\Resources\CustomerDebts\CustomerDebtResource;
+use App\Filament\Vendor\Resources\CustomerDebts\Widgets\DebtsNeedingReview;
 use App\Models\FinancialAccount;
 use App\Models\PosCustomer;
 use App\Policies\PosCustomerDebtPolicy;
@@ -19,6 +20,7 @@ use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Livewire\Attributes\On;
 use RuntimeException;
 
 class ListCustomerDebts extends ListRecords
@@ -29,6 +31,20 @@ class ListCustomerDebts extends ListRecords
     {
         return [];
     }
+
+    protected function getHeaderWidgets(): array
+    {
+        return [DebtsNeedingReview::class];
+    }
+
+    public function getHeaderWidgetsColumns(): int|array
+    {
+        return 1;
+    }
+
+    /** One of them has just been given a customer, who now belongs in this list. */
+    #[On('debt-assigned')]
+    public function refreshList(): void {}
 
     public function table(Table $table): Table
     {

@@ -264,9 +264,13 @@
 <hr>
 
 {{-- ── Payment ────────────────────────────────────────────────────────── --}}
-@if($payments->isNotEmpty())
+@php($owed = (float) $payments->where('method', 'debt')->sum('amount'))
+@if($sale->payment_method === 'debt')
+    <div class="row"><span>Payment</span><span class="v">Debt</span></div>
+    <div class="row"><span>Paid</span><span class="v">{{ $money(0) }}</span></div>
+@elseif($payments->isNotEmpty())
     <div class="row"><span>Payment</span><span class="v">Split</span></div>
-    @foreach($payments as $p)
+    @foreach($payments->where('method', '!=', 'debt') as $p)
     <div class="row">
         <span>{{ ucwords(str_replace('_', ' ', $p->method)) }}{{ $p->reference ? ' (' . $p->reference . ')' : '' }}</span>
         <span class="v">{{ $money($p->amount) }}</span>
@@ -282,6 +286,10 @@
     @if($sale->payment_method === 'bank_transfer' && $sale->bank_transfer_reference)
         <div class="row"><span>Reference</span><span class="v">{{ $sale->bank_transfer_reference }}</span></div>
     @endif
+@endif
+
+@if($owed > 0)
+<div class="row"><span>Balance owed</span><span class="v">{{ $money($owed) }}</span></div>
 @endif
 
 @if((float) $sale->change_given > 0)

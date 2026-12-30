@@ -29,6 +29,8 @@ export async function recordSale(sale, cashierId) {
     // that was queued has only its offline_id until sync fills the rest in.
     const row = {
         cashier_id:      cashierId,
+        // Whose shop: a cashier can work for two on the one device.
+        vendor_id:       sale.vendor_id ?? null,
         server_id:       sale.id ?? null,
         reference:       sale.reference ?? null,
         offline_id:      sale.offline_id ?? null,
@@ -161,15 +163,23 @@ export async function takeBackRefusedSale(offlineId) {
     await forgetUnsyncedSale(row.offline_id);
 
     // The day the goods actually left, carried back so the corrected sale is
-    // recorded then rather than on the day it was put right.
-    return { lines: cartLinesFromSale(items, catalogue), completedAt: row.completed_at ?? null };
+    // recorded then rather than on the day it was put right. And who bought
+    // them: a corrected credit sale must still be owed by the same person.
+    return {
+        lines: cartLinesFromSale(items, catalogue),
+        completedAt: row.completed_at ?? null,
+        customer: row.customer?.name
+            ? { ...row.customer, id: row.customer_id ?? null, vendor_id: row.vendor_id ?? null }
+            : null,
+    };
 }
 
-/** This cashier's sales held on the device, newest first. */
-export async function localSales(cashierId) {
+/** This cashier's sales in this shop held on the device, newest first. */
+export async function localSales(cashierId, vendorId) {
     if (!cashierId) return [];
 
-    const rows = await db.sales.where('cashier_id').equals(cashierId).toArray();
+    const rows = (await db.sales.where('cashier_id').equals(cashierId).toArray())
+        .filter((row) => !row.trimmed && (row.vendor_id == null || Number(row.vendor_id) === Number(vendorId)));
 
     return rows.sort((a, b) => toMillis(b.completed_at) - toMillis(a.completed_at));
 }
@@ -295,6 +305,34 @@ export async function pruneOldSales() {
     await db.sales.bulkDelete(stale);
 
     return stale.length + staleRefunds.length;
+}
+
+/**
+ * Takes what was sold, and to whom, off the device: at sign-out, and when the
+ * till is signed in to a different shop.
+ *
+ * Only sales the server has. One still waiting to upload exists nowhere else.
+ *
+ * The amounts stay, with nothing a person could be known by. The cash-up count
+ * is worked out from these rows, and a cashier who signed out at lunch would
+ * otherwise come back to a till that thinks the morning never happened. They
+ * are never listed (localSales), and go after seven days like any other.
+ */
+export async function clearUploadedSales() {
+    const keep = ['id', 'cashier_id', 'vendor_id', 'completed_at', 'total', 'payment_method',
+        'amount_tendered', 'change_given', 'status', 'channel', 'synced', 'offline_id'];
+
+    await db.transaction('rw', db.sales, db.offlineSales, async () => {
+        const done = (await db.sales.toArray()).filter((row) => row.synced === 1 && !row.trimmed);
+
+        await db.sales.bulkPut(done.map((row) => ({
+            ...Object.fromEntries(keep.filter((k) => k in row).map((k) => [k, row[k]])),
+            payments: row.payments?.map?.(({ method, amount }) => ({ method, amount })) ?? null,
+            trimmed: 1,
+        })));
+
+        await db.offlineSales.where('synced').equals(1).delete();
+    });
 }
 
 /**

@@ -185,11 +185,14 @@ test('marking the card reports real progress from the purchase history', functio
     ]);
 
     $customer = PosCustomer::create([
-        'vendor_id' => $data['vendor']->id,
-        'name' => 'Ada Buyer',
-        'phone' => '08031234567',
-        'total_transactions' => 3,
+        'vendor_id'          => $data['vendor']->id,
+        'name'               => 'Ada Buyer',
+        'phone'              => '08031234567',
     ]);
+    // Visits are counted from the sales themselves, this one included.
+    foreach (range(1, 3 - 1) as $_) {
+        pubSale($data, ['customer_id' => $customer->id]);
+    }
     $sale = pubSale($data, ['customer_id' => $customer->id]);
 
     $this->postJson(route('receipt.public.loyalty', $sale->public_token))
@@ -216,11 +219,14 @@ test('a full card is reported as earned', function () {
     ]);
 
     $customer = PosCustomer::create([
-        'vendor_id' => $data['vendor']->id,
-        'name' => 'Ada Buyer',
-        'phone' => '08031234567',
-        'total_transactions' => 10,
+        'vendor_id'          => $data['vendor']->id,
+        'name'               => 'Ada Buyer',
+        'phone'              => '08031234567',
     ]);
+    // Visits are counted from the sales themselves, this one included.
+    foreach (range(1, 10 - 1) as $_) {
+        pubSale($data, ['customer_id' => $customer->id]);
+    }
     $sale = pubSale($data, ['customer_id' => $customer->id]);
 
     $this->postJson(route('receipt.public.loyalty', $sale->public_token))

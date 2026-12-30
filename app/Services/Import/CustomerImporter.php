@@ -85,7 +85,13 @@ class CustomerImporter
     {
         $mapping = array_filter($mapping, fn ($field) => isset(self::FIELDS[$field]));
 
-        $existing = PosCustomer::where('vendor_id', $vendor->id)->get(['id', 'name', 'phone', 'email']);
+        // Deleted customers too, current ones first: a deleted customer still
+        // holds their phone number, so a row with it brings them back rather
+        // than colliding with them.
+        $existing = PosCustomer::withTrashed()
+            ->where('vendor_id', $vendor->id)
+            ->orderByRaw('deleted_at is not null')
+            ->get(['id', 'name', 'phone', 'email']);
         $byPhone = [];
         $byEmail = [];
         $byName  = [];
@@ -203,9 +209,13 @@ class CustomerImporter
                     $attributes = array_intersect_key($values, array_flip(['name', 'phone', 'email', 'address', 'shop_location', 'notes']));
 
                     if ($row['action'] === 'update') {
-                        $customer = PosCustomer::where('vendor_id', $vendor->id)->find($row['customer_id']);
+                        $customer = PosCustomer::withTrashed()->where('vendor_id', $vendor->id)->find($row['customer_id']);
 
                         if ($customer) {
+                            if ($customer->trashed()) {
+                                $customer->restore();
+                            }
+
                             $customer->fill($attributes)->save();
                             $totals['updated']++;
                         }

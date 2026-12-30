@@ -22,7 +22,7 @@ export default function SalesHistoryModal({ vendorId, cashierId, onClose, onRepr
 
     useEffect(() => {
         (async () => {
-            const local = await localSales(cashierId).catch(() => []);
+            const local = await localSales(cashierId, vendorId).catch(() => []);
             setRefused(await refusedSales().catch(() => new Map()));
 
             setSales(mergeSales(local, []));
@@ -43,7 +43,7 @@ export default function SalesHistoryModal({ vendorId, cashierId, onClose, onRepr
 
         const taken = await takeBackRefusedSale(sale.offline_id);
 
-        if (taken) onReturnToCart?.(taken.lines, taken.completedAt);
+        if (taken) onReturnToCart?.(taken.lines, taken.completedAt, taken.customer);
     };
 
     return (

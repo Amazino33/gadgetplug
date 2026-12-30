@@ -258,6 +258,18 @@ class HomeDashboard extends Component
 
         // Alerts
         $alerts = [];
+
+        // First, and red: money is owed and nobody is down as owing it.
+        if ($debtReview = \App\Filament\Vendor\Resources\CustomerDebts\CustomerDebtResource::needsReviewLabel()) {
+            $alerts[] = [
+                'id' => 'debts_need_review',
+                'label' => $debtReview,
+                'icon' => 'heroicon-s-exclamation-circle',
+                'color' => 'text-white bg-red-600',
+                'route' => \App\Filament\Vendor\Resources\CustomerDebts\CustomerDebtResource::getUrl('index'),
+            ];
+        }
+
         if ($lowStockCount > 0 && ($user->isSuperAdmin() || $vendor->isOwner($user) || $user->hasVendorPermission($vendor->id, 'manage_inventory'))) {
             $alerts[] = [
                 'id' => 'low_stock',

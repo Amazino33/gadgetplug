@@ -47,9 +47,19 @@ class CustomerDebtOverview extends BaseWidget
         $url = CustomerDebtResource::getUrl('index');
         $vendorId = (int) $vendor->id;
 
+        $review = CustomerDebtResource::needsReviewLabel();
+
         $stats = [
-            Stat::make('Still owed — all stores', '₦'.number_format($debt->vendorOutstanding($vendorId), 2))
-                ->description($this->customerCount($vendorId).' customer(s) yet to pay')
+            ...($review ? [
+                Stat::make('Needs review', $review)
+                    ->description('Credit sales with nobody named. Tap to say who owes them.')
+                    ->descriptionIcon('heroicon-m-exclamation-triangle')
+                    ->color('danger')
+                    ->extraAttributes(['class' => 'ring-2 ring-danger-600'])
+                    ->url($url),
+            ] : []),
+            Stat::make('Still owed — all stores', '₦' . number_format($debt->vendorOutstanding($vendorId), 2))
+                ->description($this->customerCount($vendorId) . ' customer(s) yet to pay')
                 ->descriptionIcon('heroicon-m-banknotes')
                 ->color('danger')
                 ->url($url),

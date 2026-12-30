@@ -231,6 +231,28 @@ describe('receiptHtml — the sale it is actually printing', () => {
         expect(html).toContain('44,600.00');
     });
 
+    it('prints what was paid by each method, and the debt as a balance owed', () => {
+        const html = receiptHtml({
+            ...sale, payment_method: 'split', customer: { name: 'Ada Obi' }, total: 10000,
+            payments: [{ method: 'cash', amount: 4000 }, { method: 'debt', amount: 6000 }],
+        }, {});
+
+        expect(html).toContain('Ada Obi');
+        expect(html).toMatch(/Cash<\/span><span class="v">[^<]*4,000/);
+        expect(html).toMatch(/Balance owed<\/span><span class="v">[^<]*6,000/);
+        expect(html).not.toMatch(/<span>Debt<\/span>/);
+    });
+
+    // From the server a debt sale comes with its one debt row, from the device
+    // with none. Both print the same.
+    it.each([[null], [[{ method: 'debt', amount: '10000.00' }]]])('prints a full debt as owed, never as a split', (payments) => {
+        const html = receiptHtml({ ...sale, payment_method: 'debt', total: 10000, amount_tendered: 0, change_given: 0, payments }, {});
+
+        expect(html).toMatch(/Payment<\/span><span class="v">Debt/);
+        expect(html).toMatch(/Balance owed<\/span><span class="v">[^<]*10,000/);
+        expect(html).not.toContain('Split');
+    });
+
     it('leaves out what a locally-recorded sale never kept, rather than printing undefined', () => {
         // This is the shape salesHistory.recordSale stores: totals and items,
         // but no tender, no change, no customer.

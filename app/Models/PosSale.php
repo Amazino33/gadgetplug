@@ -28,6 +28,9 @@ class PosSale extends Model
      */
     private static bool $reversalMirrorOpen = false;
 
+    /** Open only while a sale that named nobody is being given its customer. */
+    private static bool $namingCustomer = false;
+
     /**
      * Columns that may still be stamped after the sale is rung.
      *
@@ -83,6 +86,12 @@ class PosSale extends Model
                 return;
             }
 
+            // Who a credit sale was for, filled in once. Never changed from one
+            // person to another: that would move a debt with no record of it.
+            if (self::$namingCustomer && $changing === ['customer_id'] && $sale->getOriginal('customer_id') === null) {
+                return;
+            }
+
             if (array_diff($changing, self::STAMPABLE_AFTER_SALE) === []) {
                 return;
             }
@@ -115,6 +124,22 @@ class PosSale extends Model
             return $callback();
         } finally {
             self::$reversalMirrorOpen = false;
+        }
+    }
+
+    /**
+     * Let AssignDebtToCustomerAction name the customer of a sale that has none.
+     *
+     * @internal
+     */
+    public static function namingCustomer(callable $callback): mixed
+    {
+        self::$namingCustomer = true;
+
+        try {
+            return $callback();
+        } finally {
+            self::$namingCustomer = false;
         }
     }
 
@@ -171,7 +196,8 @@ class PosSale extends Model
 
     public function customer(): BelongsTo
     {
-        return $this->belongsTo(PosCustomer::class, 'customer_id');
+        // A deleted customer is still who this was for.
+        return $this->belongsTo(PosCustomer::class, 'customer_id')->withTrashed();
     }
 
     public function approvedBy(): BelongsTo

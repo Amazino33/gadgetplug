@@ -4,6 +4,7 @@ namespace App\Filament\Vendor\Resources\CustomerDebts;
 
 use App\Filament\Vendor\Resources\CustomerDebts\Pages\ListCustomerDebts;
 use App\Filament\Vendor\Resources\CustomerDebts\Pages\ViewCustomerDebt;
+use App\Models\DebtToReview;
 use App\Models\PosCustomer;
 use App\Models\PosCustomerLedgerEntry;
 use App\Services\ActiveStore;
@@ -80,7 +81,7 @@ class CustomerDebtResource extends Resource
             return null;
         }
 
-        $count = static::baseDebtQuery($vendor->id)->count();
+        $count = static::baseDebtQuery($vendor->id)->count() + static::needsReview()->count();
 
         return $count > 0 ? (string) $count : null;
     }
@@ -170,6 +171,43 @@ class CustomerDebtResource extends Resource
         return $storeId
             ? static::scopedToStore($query, $storeId)
             : $query->whereRaw('0 = 1');
+    }
+
+    /**
+     * Debts nobody is named for yet, that this person should see: every branch
+     * for the owner, the branch they are standing in for everyone else.
+     *
+     * @return Builder<DebtToReview>
+     */
+    public static function needsReview(): Builder
+    {
+        $vendor = filament()->getTenant();
+        $user   = auth()->user();
+        $query  = DebtToReview::query()->where('debts_to_review.vendor_id', (int) $vendor?->id)->open();
+
+        if (! $user || ! static::canAccess()) {
+            return $query->whereRaw('0 = 1');
+        }
+
+        if ($user->isSuperAdmin() || $vendor->isOwner($user)) {
+            return $query;
+        }
+
+        $storeId = ActiveStore::currentId();
+
+        return $storeId ? $query->where('debts_to_review.store_id', $storeId) : $query->whereRaw('0 = 1');
+    }
+
+    /** "1 debt needs a customer", or null when none do. */
+    public static function needsReviewLabel(): ?string
+    {
+        $count = static::needsReview()->count();
+
+        return match (true) {
+            $count === 0 => null,
+            $count === 1 => '1 debt needs a customer',
+            default      => "{$count} debts need a customer",
+        };
     }
 
     public static function getPages(): array

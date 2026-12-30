@@ -4,6 +4,7 @@ import { printDocument } from '../lib/printDocument';
 import { receiptHtml } from '../lib/receiptDocument';
 import { vendorSettings } from '../lib/vendorSettings';
 import { formatQty, hasHalf } from '../lib/halves';
+import { owedOn } from '../lib/payment';
 
 const CONFIG = window.POS_CONFIG ?? {};
 
@@ -12,6 +13,7 @@ export default function ReceiptModal({ sale, onNewSale, isReprint = false }) {
             subtotal, discount_amount, vat_amount, reference,
             customer, bank_transfer_reference, payments } = sale;
     const isSplit = payment_method === 'split';
+    const owed = owedOn(sale);
 
     // Auto-focus the "New Sale" button so Enter immediately starts next sale
     const newSaleRef = useRef(null);
@@ -198,7 +200,7 @@ export default function ReceiptModal({ sale, onNewSale, isReprint = false }) {
                                 <div className="flex justify-between text-xs text-gray-500 pt-1">
                                     <span>Payment</span><span>Split</span>
                                 </div>
-                                {payments.map((p, i) => (
+                                {payments.filter((p) => p.method !== 'debt').map((p, i) => (
                                     <div key={i} className="flex justify-between text-xs text-gray-500">
                                         <span className="capitalize">{p.method.replace('_', ' ')}{p.reference ? ` (${p.reference})` : ''}</span>
                                         <span>{fmt(p.amount)}</span>
@@ -210,6 +212,11 @@ export default function ReceiptModal({ sale, onNewSale, isReprint = false }) {
                                     </div>
                                 )}
                             </>
+                        )}
+                        {owed > 0 && (
+                            <div className="flex justify-between text-sm font-bold text-red-600">
+                                <span>Balance owed</span><span>{fmt(owed)}</span>
+                            </div>
                         )}
                     </div>
 

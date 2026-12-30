@@ -23,7 +23,7 @@ export default function StuckSalesModal({ sales, onClose, onRetried, onReturnToC
     const returnToCart = async (sale) => {
         const taken = await takeBackRefusedSale(sale.offline_id);
 
-        if (taken) onReturnToCart(taken.lines, taken.completedAt);
+        if (taken) onReturnToCart(taken.lines, taken.completedAt, taken.customer);
     };
 
     return (

@@ -10,6 +10,7 @@ export const CATALOGUE_CHECK_MS = 10 * 60_000;
 import { syncHeldSales } from '../lib/heldSales';
 import { markSaleSynced } from '../lib/salesHistory';
 import { salesToSync } from '../lib/syncQueue';
+import { pushNewCustomers, refreshCustomers } from '../lib/customers';
 import { reportTillState } from '../lib/tillState';
 import { markPickingPaymentSynced, pendingPickingPayments, prunePickingPayments } from '../lib/pickings';
 import {
@@ -90,6 +91,12 @@ export function useSync(vendorId, cashierId, onStuckSalesChange) {
                 // Network error — retry next cycle
             }
         }
+
+        // People added here with no signal. After the sales, which carry them
+        // too: whichever arrives first, the server makes one customer.
+        try { await pushNewCustomers(vendorId); } catch { /* next sync tries again */ }
+        // What they have spent and owe has moved with those sales.
+        if (pendingSales.some((s) => s.customer_id || s.customer)) refreshCustomers(vendorId);
 
         await syncPickingPayments();
         // Sales held, resumed or discarded here while offline.
@@ -352,6 +359,10 @@ export function useSync(vendorId, cashierId, onStuckSalesChange) {
      * check (offline, busy, refused).
      */
     const checkCatalogue = async () => {
+        // The customers keep the same hours as the products. Not waited for:
+        // the refresh button is asking about products.
+        refreshCustomers(vendorId);
+
         if (!navigator.onLine || !vendorId || catalogueBusyRef.current) return null;
 
         if (cursorRef.current === null) {
@@ -414,6 +425,7 @@ export function useSync(vendorId, cashierId, onStuckSalesChange) {
     useEffect(() => {
         sync();
         refreshCatalogue();
+        refreshCustomers(vendorId);
 
         timerRef.current = setInterval(sync, 30_000);
         // Far less often than the sale queue, and only what changed: the

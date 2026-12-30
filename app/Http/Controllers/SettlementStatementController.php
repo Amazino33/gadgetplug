@@ -50,7 +50,7 @@ class SettlementStatementController extends Controller
 
         return [
             'statement' => $statement,
-            'names' => PosCustomer::whereIn('id', $ids)->pluck('name', 'id')->all(),
+            'names'     => PosCustomer::withTrashed()->whereIn('id', $ids)->pluck('name', 'id')->all(),
         ];
     }
 

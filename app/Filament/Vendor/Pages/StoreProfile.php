@@ -62,6 +62,7 @@ class StoreProfile extends Page
             'allow_negative_stock' => (bool) $vendor->allow_negative_stock,
             'pos_ask_quantity' => $vendor->pos_ask_quantity ?? true,
             'pos_allow_price_change' => (bool) $vendor->pos_allow_price_change,
+            'pos_debt_enabled' => (bool) ($vendor->pos_debt_enabled ?? true),
             'price_rounding_step' => $vendor->price_rounding_step ?? 50,
             'allow_half_quantities' => (bool) $vendor->allow_half_quantities,
             'pos_blind_count_frequency' => $vendor->pos_blind_count_frequency ?? 'daily',
@@ -212,6 +213,13 @@ class StoreProfile extends Page
                             ->helperText('When on, cashiers can click a price in the cart to change it — never below your minimum margin. When off, items always sell at their retail or wholesale price.')
                             ->default(false),
 
+                        // Hides Record debt and the Debt line in Split payment.
+                        // Debts already owed stay, and can still be repaid.
+                        Toggle::make('pos_debt_enabled')
+                            ->label('Allow selling on credit (debt) at sales point')
+                            ->helperText('When on, cashiers can record all or part of a sale as a debt owed by a named customer. When off, tills stop offering it the next time a cashier signs in or starts a shift. Customers can still pay what they already owe.')
+                            ->default(true),
+
                         // Used when one unit's selling price is changed and the
                         // others follow by the same percentage, on a purchase
                         // line. ₦50 keeps prices to ones a shop would charge.
@@ -331,6 +339,7 @@ class StoreProfile extends Page
             'allow_negative_stock' => (bool) ($data['allow_negative_stock'] ?? false),
             'pos_ask_quantity' => (bool) ($data['pos_ask_quantity'] ?? true),
             'pos_allow_price_change' => (bool) ($data['pos_allow_price_change'] ?? false),
+            'pos_debt_enabled' => (bool) ($data['pos_debt_enabled'] ?? true),
             'allow_half_quantities' => (bool) ($data['allow_half_quantities'] ?? false),
             'pos_blind_count_frequency' => $data['pos_blind_count_frequency'] ?? 'daily',
             'pos_blind_count_custom_days' => ($data['pos_blind_count_frequency'] ?? 'daily') === 'custom'

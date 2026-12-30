@@ -64,7 +64,7 @@
     <tr><td class="k">Date</td><td class="v">{{ $soldAt->format('j M Y, g:ia') }}</td></tr>
     <tr>
         <td class="k">Payment</td>
-        <td class="v">{{ $payments->isNotEmpty() ? 'Split' : ucwords(str_replace('_', ' ', (string) $sale->payment_method)) }}</td>
+        <td class="v">{{ $sale->payment_method === 'split' ? 'Split' : ucwords(str_replace('_', ' ', (string) $sale->payment_method)) }}</td>
     </tr>
 </table>
 

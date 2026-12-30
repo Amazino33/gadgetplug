@@ -90,13 +90,13 @@ export default function SalesHistoryScreen({ vendorId, cashierId, onBack, onClos
             return;
         }
 
-        const rows = await localSales(cashierId).catch(() => []);
+        const rows = await localSales(cashierId, vendorId).catch(() => []);
         const local = rows.map((row) => ({ ...row, id: row.server_id, pending_sync: row.synced !== 1 }));
 
         setSales(filterLocal(local, { ...range, method: method || null, status: status || null, q }));
         setLastPage(1);
         setMode('device');
-    }, [cashierId, preset, custom, method, status, q]);
+    }, [cashierId, vendorId, preset, custom, method, status, q]);
 
     useEffect(() => {
         const id = ++requestId.current;

@@ -232,11 +232,6 @@ class PosSaleResource extends Resource
                                 ->performedOn($record)
                                 ->tap(fn ($a) => $a->vendor_id = $record->vendor_id)
                                 ->log("Voided sale {$record->reference}. Reason: {$data['reason']}");
-
-                            if ($record->customer_id) {
-                                PosCustomer::where('id', $record->customer_id)->decrement('total_spent', $record->total);
-                                PosCustomer::where('id', $record->customer_id)->decrement('total_transactions');
-                            }
                         });
                     }),
             ])

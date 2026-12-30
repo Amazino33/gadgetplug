@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Actions\Pos;
 
+use App\Models\DebtToReview;
 use App\Models\PosCustomerLedgerEntry;
 use App\Models\PosSale;
 use App\Models\PosSalePayment;
@@ -24,7 +25,8 @@ use Illuminate\Support\Facades\Log;
  */
 class ChargeCustomerDebtAction
 {
-    public function execute(PosSale $sale): ?PosCustomerLedgerEntry
+    /** @param  mixed  $sent  the customer details the till sent with the sale, if any */
+    public function execute(PosSale $sale, mixed $sent = null): ?PosCustomerLedgerEntry
     {
         $amount = $this->debtAmount($sale);
 
@@ -32,16 +34,24 @@ class ChargeCustomerDebtAction
             return null;
         }
 
-        // No customer, no debt. The till refuses this before it gets here, so
-        // reaching it means a sync payload was hand-built or tampered with —
-        // and an anonymous debt is worse than a rejected sale, because nobody
-        // can ever be asked to pay it.
+        // Nobody named. The till refuses this before it gets here, so reaching
+        // it means damaged data or a very old till. The goods have gone all the
+        // same, so the debt is kept where a manager is asked who owes it,
+        // rather than put on a made-up customer or dropped.
         if (! $sale->customer_id) {
-            // Logged rather than thrown: this runs mid-sync over a batch of
-            // already-completed sales, and refusing the batch would strand
-            // every other sale in it. The sale is still recorded — what is lost
-            // is the receivable, which is exactly why it must not pass quietly.
-            Log::warning("Credit sale {$sale->reference} has no customer, so no debt was recorded for it.");
+            $text = fn (string $key, int $max): ?string => is_array($sent) && is_scalar($sent[$key] ?? null)
+                ? (mb_substr(trim((string) $sent[$key]), 0, $max) ?: null)
+                : null;
+
+            DebtToReview::firstOrCreate(['pos_sale_id' => $sale->id], [
+                'vendor_id'  => $sale->vendor_id,
+                'store_id'   => $sale->store_id,
+                'amount'     => $amount,
+                'sent_name'  => $text('name', 100),
+                'sent_phone' => $text('phone', 50),
+            ]);
+
+            Log::warning("Credit sale {$sale->reference} has no customer, so its debt needs review.");
 
             return null;
         }

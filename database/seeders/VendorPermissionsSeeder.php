@@ -58,6 +58,11 @@ class VendorPermissionsSeeder extends Seeder
             'view_audit_sessions',
             'view_activity_log',
             'view_customer_debts',
+            // Customers. Looking a customer up and adding one at the till only
+            // needs access_pos; these cover the panel. Deleting is separate
+            // because it takes a customer out of every list and lookup.
+            'manage_customers',
+            'delete_customers',
             'approve_procurement',
             'manage_procurement',
             // The Purchase Terminal and Purchase History. Receiving there puts

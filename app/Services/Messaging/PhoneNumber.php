@@ -45,6 +45,28 @@ class PhoneNumber
         return $digits;
     }
 
+    /**
+     * The same number as people in the shop write it: 0XXXXXXXXXX, 11 digits.
+     *
+     * Null when it is not a Nigerian number at all, so a caller can tell
+     * "written differently" apart from "not one we can read".
+     */
+    public static function toNigerianLocal(?string $raw): ?string
+    {
+        // "+44…" is a foreign number, not a Nigerian one missing its 0.
+        if (blank($raw) || (str_starts_with(ltrim($raw), '+') && ! str_starts_with(preg_replace('/[^\d+]/', '', $raw), '+234'))) {
+            return null;
+        }
+
+        $international = self::toNigerianInternational($raw);
+
+        if ($international === null || ! preg_match('/^234\d{10}$/', $international)) {
+            return null;
+        }
+
+        return '0'.substr($international, 3);
+    }
+
     public static function toE164(?string $raw): ?string
     {
         $digits = self::toNigerianInternational($raw);

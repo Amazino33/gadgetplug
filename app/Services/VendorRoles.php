@@ -23,6 +23,7 @@ class VendorRoles
             'manage_inventory', 'view_inventory_reports', 'view_audit_sessions',
             'view_activity_log',
             'view_customer_debts',
+            'manage_customers', 'delete_customers',
             'authorize_recount', 'adjust_stock',
             'approve_procurement', 'manage_procurement', 'record_purchases',
             'manage_pickings',

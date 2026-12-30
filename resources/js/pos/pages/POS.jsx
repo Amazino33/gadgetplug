@@ -23,8 +23,11 @@ import SearchBar from '../components/SearchBar';
 import SuspendedSalesModal from '../components/SuspendedSalesModal';
 import BarcodeScanner from '../components/BarcodeScanner';
 import ActionGrid from '../components/ActionGrid';
-import PaymentModal from '../components/PaymentModal';
+import ConfirmPaymentModal from '../components/ConfirmPaymentModal';
+import SplitPaymentModal from '../components/SplitPaymentModal';
+import RecordDebtModal from '../components/RecordDebtModal';
 import CustomerPicker from '../components/CustomerPicker';
+import { noteCustomerSale, saleCustomerPayload } from '../lib/customers';
 import DiscountModal from '../components/DiscountModal';
 import QuantityModal from '../components/QuantityModal';
 import PriceModal from '../components/PriceModal';
@@ -42,6 +45,10 @@ import CashSubmitModal from '../components/CashSubmitModal';
 import ProcurementsModal from '../components/ProcurementsModal';
 
 const CONFIG = window.POS_CONFIG ?? {};
+
+/** The windows that take payment: a tap opens one, and only there is a sale completed. */
+const CONFIRMS = { payCash: 'cash', payCard: 'card', payTransfer: 'bank_transfer' };
+const PAYMENT_WINDOWS = [...Object.keys(CONFIRMS), 'split', 'recordDebt'];
 
 // Small button used inside the mobile "More" sheet
 const SheetBtn = ({ label, onClick, disabled = false, color = 'gray' }) => {
@@ -177,6 +184,8 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
     // it on in Store Profile — and the server holds to it whatever the till
     // sends, so this only decides what the screen offers.
     const ALLOW_PRICE_CHANGE = vendorSettings.allow_price_change ?? false;
+    // On until the shop turns it off, and on a till that has not been told yet.
+    const ALLOW_DEBT = vendorSettings.allow_debt ?? true;
 
     const [cart, setCart]                 = useState(() => {
         try { return JSON.parse(localStorage.getItem('pos_cart')) || []; } catch { return []; }
@@ -640,8 +649,9 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
     // A refused sale handed back to the till, from the stuck list or from
     // Sales history. Only ever offered on an empty cart: loading one sale over
     // another would lose whatever is on screen.
-    const returnRefusedToCart = (items, originalCompletedAt) => {
+    const returnRefusedToCart = (items, originalCompletedAt, buyer) => {
         setCart(items);
+        setCustomer(buyer ?? null);
         setRecoveredAt(originalCompletedAt ?? null);
         setSelectedIdx(null);
         setCartDiscount({ amount: 0, type: 'fixed', approvedBy: null });
@@ -712,21 +722,22 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
     const checkoutRef = useRef(null);
     checkoutRef.current ??= createCheckoutId(generateOfflineId, newPublicToken);
 
-    const completeSale = async ({ paymentMethod, amountTendered, bankRef, payments }) => {
+    const completeSale = async (payment) => {
         if (submittingRef.current) return;
 
         submittingRef.current = true;
         setSubmitting(true);
 
         try {
-            await submitSale({ paymentMethod, amountTendered, bankRef, payments });
+            await submitSale(payment);
         } finally {
             submittingRef.current = false;
             setSubmitting(false);
         }
     };
 
-    const submitSale = async ({ paymentMethod, amountTendered, bankRef, payments }) => {
+    // `buyer` is whoever the payment window settled on, when it asked.
+    const submitSale = async ({ paymentMethod, amountTendered, payments, buyer = customer }) => {
         const isSplit = paymentMethod === 'split';
 
         const payload = {
@@ -742,7 +753,9 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
             store_id:                storeId ?? null,
             cashier_id:              user.id,
             pos_session_id:          session?.id ?? null,
-            customer_id:             customer?.id ?? null,
+            customer_id:             buyer?.id ?? null,
+            // Who that is, for one added here that the server has not met yet.
+            customer:                saleCustomerPayload(buyer),
             items: cart.map((item) => ({
                 product_id:      item.id,
                 product_name:    item.name,
@@ -776,7 +789,6 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
             payment_method:          paymentMethod,
             amount_tendered:         amountTendered,
             change_given:            Math.max(0, amountTendered - total),
-            bank_transfer_reference: isSplit ? null : (bankRef ?? null),
             payments:                isSplit ? payments : null,
             completed_at:            recoveredAt ?? new Date().toISOString(),
         };
@@ -788,7 +800,7 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
         // rang the sale, and whether VAT applied. The till needs all three to
         // reprint this receipt with no connection.
         const localOnly = {
-            customer,
+            customer: buyer,
             cashier_name: user.name,
             vat_enabled:  VAT_ENABLED,
         };
@@ -796,6 +808,7 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
         // Put everything in the sync queue for instant checkout, even when online.
         await db.offlineSales.add({ ...payload, synced: 0 });
         await recordSale({ ...payload, ...localOnly }, user.id);
+        noteCustomerSale(vendorId, buyer, payload).catch(() => {});
 
         const receiptSale = {
             // Null until the sale syncs. The receipt is always built here, so
@@ -823,9 +836,8 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
             payment_method:          paymentMethod,
             amount_tendered:         amountTendered,
             change_given:            Math.max(0, amountTendered - total),
-            bank_transfer_reference: isSplit ? null : (bankRef ?? null),
             payments:                isSplit ? payments : null,
-            customer,
+            customer: buyer,
         };
 
         // This checkout is done, so the next customer starts a new one.
@@ -918,31 +930,37 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
     // they have to, now that the search box holds focus almost all the time.
     // Left on the default (ignored while a field has focus) they would have
     // gone quiet exactly when the till became keyboard-first.
+    // While a payment window is up, only its own keys work: nothing may change
+    // or clear the cart behind it.
+    const paying = PAYMENT_WINDOWS.includes(modal);
+    const pay = (name) => { if (!lastSale && !cartEmpty && !submitting && !modal) setModal(name); };
+
     useKeyboard({
-        F2:     () => { if (!lastSale && !cartEmpty) setModal('discount'); },
+        F2:     () => { if (!lastSale && !cartEmpty && !paying) setModal('discount'); },
         F3:     () => { if (!lastSale) searchRef.current?.focus(); },
-        F4:     () => { if (!lastSale && selectedIdx !== null) setModal('quantity'); },
+        F4:     () => { if (!lastSale && selectedIdx !== null && !paying) setModal('quantity'); },
         // Was 'c'. A bare letter cannot be a shortcut on a till that puts
         // every letter into the search box — it would open this instead of
         // typing the first character of "cable".
-        F6:     () => { if (!lastSale) setModal('customer'); },
-        F8:     () => { if (!lastSale) clearCart(); },
+        // In Split payment F6 is that window's own.
+        F6:     () => { if (!lastSale && !paying) setModal('customer'); },
+        F8:     () => { if (!lastSale && !paying) clearCart(); },
         // F7 and F11 were printed on the buttons but never bound to anything,
         // so the two fastest ways to take a card or transfer payment did
         // nothing at all when pressed.
-        F7:     () => { if (!lastSale && !cartEmpty) completeSale({ paymentMethod: 'bank_transfer', amountTendered: total }); },
-        F9:     () => { if (!lastSale && !cartEmpty) suspendCurrentSale(); },
-        F10:    () => { if (!lastSale && !cartEmpty) setModal('payment'); },
-        F11:    () => { if (!lastSale && !cartEmpty) completeSale({ paymentMethod: 'card', amountTendered: total }); },
-        F12:    () => { if (!lastSale && !cartEmpty) completeSale({ paymentMethod: 'cash', amountTendered: total }); },
+        F7:     () => pay('payTransfer'),
+        F9:     () => { if (!lastSale && !cartEmpty && !paying) suspendCurrentSale(); },
+        F10:    () => pay('split'),
+        F11:    () => pay('payCard'),
+        F12:    () => pay('payCash'),
         Escape: () => { if (saleError) setSaleError(null); else if (lastSale) setLastSale(null); else if (showMobileMore) setShowMobileMore(false); else setModal(null); },
-    }, [cart, selectedIdx, total, modal, lastSale, showMobileMore, saleError], { allowInInput: true });
+    }, [cart, selectedIdx, total, modal, lastSale, showMobileMore, saleError, submitting], { allowInInput: true });
 
     // Delete stays out of the search box on purpose — in there it is how you
     // fix a typo, not how you remove a line from the sale.
     useKeyboard({
-        Delete: () => { if (!lastSale && selectedIdx !== null) removeItem(selectedIdx); },
-    }, [cart, selectedIdx, lastSale]);
+        Delete: () => { if (!lastSale && !paying && selectedIdx !== null) removeItem(selectedIdx); },
+    }, [cart, selectedIdx, lastSale, paying]);
 
     return (
         <div className="flex flex-col md:flex-row h-dvh bg-[#F9FAFB] dark:bg-gray-950 overflow-hidden select-none"
@@ -1256,7 +1274,7 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
                         </button>
                     </div>
 
-                    {/* Totals + CHARGE */}
+                    {/* Totals + payment */}
                     <div className="flex items-center gap-3 px-3 pb-4">
                         <div className="flex-1 min-w-0">
                             {cartCountsText && (
@@ -1280,40 +1298,27 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
                                 {fmt(total)}
                             </div>
                         </div>
-                        <div className="w-5/12 flex flex-col gap-1.5 shrink-0">
-                            <div className="flex gap-1.5 h-[34px]">
-                                <button
-                                    onClick={() => !cartEmpty && !submitting && completeSale({ paymentMethod: 'cash', amountTendered: total })}
-                                    disabled={cartEmpty || submitting}
-                                    className="flex-1 rounded-xl bg-white border border-gray-200 text-gray-700 text-[10px] font-bold active:scale-95 transition-all disabled:opacity-40 shadow-sm"
-                                >
-                                    {submitting ? '…' : 'CASH'}
-                                </button>
-                                <button
-                                    onClick={() => !cartEmpty && !submitting && completeSale({ paymentMethod: 'card', amountTendered: total })}
-                                    disabled={cartEmpty || submitting}
-                                    className="flex-1 rounded-xl bg-white border border-gray-200 text-gray-700 text-[10px] font-bold active:scale-95 transition-all disabled:opacity-40 shadow-sm"
-                                >
-                                    {submitting ? '…' : 'POS'}
-                                </button>
-                                <button
-                                    onClick={() => !cartEmpty && !submitting && completeSale({ paymentMethod: 'bank_transfer', amountTendered: total })}
-                                    disabled={cartEmpty || submitting}
-                                    className="flex-1 rounded-xl bg-white border border-gray-200 text-gray-700 text-[10px] font-bold active:scale-95 transition-all disabled:opacity-40 shadow-sm"
-                                >
-                                    {submitting ? '…' : 'TFER'}
-                                </button>
+                        <div className="w-1/2 flex flex-col gap-1.5 shrink-0">
+                            <div className="flex gap-1.5 h-10">
+                                {[['payCash', 'Cash'], ['payCard', 'POS'], ['payTransfer', 'Transfer']].map(([name, label]) => (
+                                    <button key={name} onClick={() => pay(name)} disabled={cartEmpty || submitting}
+                                        className="flex-1 basis-0 min-w-0 rounded-xl bg-white border border-gray-200 text-gray-700 text-[11px] font-bold active:scale-95 transition-all disabled:opacity-40 shadow-sm">
+                                        {label}
+                                    </button>
+                                ))}
                             </div>
-                            <button
-                                onClick={() => !cartEmpty && setModal('payment')}
-                                disabled={cartEmpty}
-                                className="h-[34px] rounded-xl bg-[#068B03] text-white font-bold text-sm flex items-center justify-center gap-1 active:scale-95 transition-all disabled:opacity-40 shadow-sm"
-                            >
-                                CHARGE
-                                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                                </svg>
-                            </button>
+                            <div className="flex gap-1.5 h-11">
+                                <button onClick={() => pay('split')} disabled={cartEmpty || submitting}
+                                    className="flex-1 basis-0 min-w-0 rounded-xl bg-[#068B03] text-white text-xs font-bold leading-tight active:scale-95 transition-all disabled:opacity-40 shadow-sm">
+                                    Split payment
+                                </button>
+                                {ALLOW_DEBT && (
+                                    <button onClick={() => pay('recordDebt')} disabled={cartEmpty || submitting}
+                                        className="flex-1 basis-0 min-w-0 rounded-xl bg-red-600 text-white text-xs font-bold leading-tight active:scale-95 transition-all disabled:opacity-40 shadow-sm">
+                                        Record debt
+                                    </button>
+                                )}
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -1330,11 +1335,13 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
                     onNewSale={clearCart}
                     onDiscount={() => setModal('discount')}
                     onCustomer={() => setModal('customer')}
-                    onQuickCash={() => !cartEmpty && completeSale({ paymentMethod: 'cash', amountTendered: total })}
-                    onQuickPOS={() => !cartEmpty && completeSale({ paymentMethod: 'card', amountTendered: total })}
-                    onQuickTransfer={() => !cartEmpty && completeSale({ paymentMethod: 'bank_transfer', amountTendered: total })}
+                    onQuickCash={() => pay('payCash')}
+                    onQuickPOS={() => pay('payCard')}
+                    onQuickTransfer={() => pay('payTransfer')}
                     onSuspend={suspendCurrentSale}
-                    onPayment={() => !cartEmpty && setModal('payment')}
+                    onSplit={() => pay('split')}
+                    onDebt={() => pay('recordDebt')}
+                    allowDebt={ALLOW_DEBT}
                     onVoid={clearCart}
                     onZReport={() => setModal('zreport')}
                     onCashUp={() => setModal('cashup')}
@@ -1468,17 +1475,17 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
             )}
 
             {/* ── Modals ────────────────────────────────────────────── */}
-            {modal === 'payment' && (
-                <PaymentModal
-                    total={total}
-                    onComplete={completeSale}
-                    onClose={() => setModal(null)}
-                    cart={cart}
-                    customer={customer}
-                    subtotal={subtotal}
-                    discountAmount={discountAmount}
-                    vatAmount={vatAmount}
-                />
+            {CONFIRMS[modal] && (
+                <ConfirmPaymentModal method={CONFIRMS[modal]} total={total} cart={cart}
+                    onComplete={completeSale} onClose={() => setModal(null)} />
+            )}
+            {modal === 'split' && (
+                <SplitPaymentModal total={total} cart={cart} vendorId={vendorId} customer={customer} allowDebt={ALLOW_DEBT}
+                    onComplete={completeSale} onClose={() => setModal(null)} />
+            )}
+            {modal === 'recordDebt' && (
+                <RecordDebtModal total={total} cart={cart} vendorId={vendorId} customer={customer}
+                    onComplete={completeSale} onClose={() => setModal(null)} />
             )}
             {modal === 'customer' && (
                 <CustomerPicker

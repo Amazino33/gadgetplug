@@ -7,19 +7,20 @@ use App\Actions\Inventory\AdjustStockAction;
 use App\Actions\Pos\ChargeCustomerDebtAction;
 use App\Exceptions\TillBranchUnclear;
 use App\Http\Controllers\Controller;
-use App\Models\PosCustomer;
 use App\Models\PosSale;
 use App\Models\PosSaleItem;
 use App\Models\PosSalePayment;
 use App\Models\Product;
 use App\Models\Store;
 use App\Models\Vendor;
+use App\Services\Customers\SaleCustomer;
 use App\Services\Inventory\NegativeStock;
 use App\Services\Inventory\TillStore;
 use App\Services\Pos\PosPriceFloor;
 use App\Services\Pos\SaleLineCosting;
 use App\Services\Pos\SaleLineResolver;
 use App\Services\Pos\SyncRejectionLog;
+use App\Support\Pos\SaleTenders;
 use App\Support\Quantity;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -59,8 +60,7 @@ class PosSyncController extends Controller
         $request->validate([
             'vendor_id' => 'required|integer',
             'sales' => 'required|array',
-            'sales.*.offline_id' => 'required|string',
-            'sales.*.customer_id' => 'nullable|integer',
+            'sales.*.offline_id' => 'required|string|max:64',
             'sales.*.items' => 'required|array|min:1',
             'sales.*.payment_method' => 'required|in:cash,card,bank_transfer,split,debt',
             'sales.*.total' => 'required|numeric|min:0',
@@ -145,6 +145,12 @@ class PosSyncController extends Controller
                     ]);
                 }
 
+                // Against the total the till charged, before any repricing below:
+                // that is what the customer paid.
+                if ($payload['payment_method'] === 'split') {
+                    SaleTenders::check($payload['payments'], (float) $payload['total']);
+                }
+
                 // Where the sale was rung, not where this till happens to be
                 // signed in now — and never a guess.
                 $storeId = TillStore::forSale(
@@ -194,6 +200,19 @@ class PosSyncController extends Controller
                     $lines,
                     (float) $payload['total'] - (float) ($payload['vat_amount'] ?? 0),
                 );
+
+                // The goods left on credit, perhaps before the shop switched it
+                // off, so the debt is kept rather than lost. Only noted.
+                if (! ($vendor->pos_debt_enabled ?? true) && SaleTenders::hasDebt($payload['payment_method'], $payload['payments'] ?? null)) {
+                    Log::warning('A credit sale synced from a shop that has credit switched off.', [
+                        'vendor_id'  => $vendor->id,
+                        'offline_id' => $payload['offline_id'],
+                    ]);
+                }
+
+                // Whose sale it is: a customer the shop has, or one added on
+                // the till with no signal. Never a reason to refuse the sale.
+                $payload['customer_id'] = SaleCustomer::for($vendor, $payload);
 
                 $savedSale = null;
 
@@ -248,7 +267,7 @@ class PosSyncController extends Controller
                     // The charge posts on sync, not at the till — an offline
                     // credit sale carries its debt with it and lands the moment
                     // it reaches the server, dated when it was actually rung up.
-                    app(ChargeCustomerDebtAction::class)->execute($sale);
+                    app(ChargeCustomerDebtAction::class)->execute($sale, $payload['customer'] ?? null);
 
                     // Revenue, which this path never recognised at all. A sale
                     // rung up offline banked no money when it finally uploaded,
@@ -328,11 +347,6 @@ class PosSyncController extends Controller
                     // What each line earned, saved once so every report reads
                     // the same figures — see SaleLineCosting.
                     SaleLineCosting::stamp($sale);
-
-                    if ($sale->customer_id) {
-                        PosCustomer::where('id', $sale->customer_id)->increment('total_spent', $sale->total);
-                        PosCustomer::where('id', $sale->customer_id)->increment('total_transactions');
-                    }
                 });
 
                 $results[] = [

@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import api from '../lib/api';
+import { clearDeviceData } from '../lib/customers';
 import { db } from '../lib/db';
 import { resetSearchIndex } from '../lib/searchIndex';
 import { reloadIfNewerTill } from '../lib/build';
@@ -125,17 +126,11 @@ export default function Login({ onLogin }) {
         if (localStorage.getItem('pos_catalogue_owner') !== owner) {
             try { await db.products.clear(); } catch { /* nothing cached to clear */ }
             resetSearchIndex();
+            // Nor the last shop's customers and sales. This shop's customers
+            // download with its products once the till opens.
+            await clearDeviceData();
             localStorage.setItem('pos_catalogue_owner', owner);
         }
-
-        // Customers too, so a credit sale can still name who owes when the
-        // connection drops — in the background, for the same reason.
-        api.get('/customers', { params: { vendor_id: vendorId } })
-            .then(async ({ data: customers }) => {
-                await db.customers.clear();
-                await db.customers.bulkPut(customers);
-            })
-            .catch(() => { /* offline or refused — the till still opens */ });
 
         submittingRef.current = false;
         setLoading(false);

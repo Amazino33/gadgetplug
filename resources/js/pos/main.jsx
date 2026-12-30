@@ -6,6 +6,7 @@ import StartShift from './pages/StartShift';
 import ShiftClosed from './pages/ShiftClosed';
 import { STATUS_OPEN } from './lib/shift';
 import { useLiveShift } from './hooks/useLiveShift';
+import { clearDeviceData } from './lib/customers';
 import '../../css/pos.css';
 import { setRunningEntry } from './lib/build';
 
@@ -59,6 +60,8 @@ function App() {
         localStorage.removeItem('pos_customer');
         localStorage.removeItem('pos_cartDiscount');
         localStorage.removeItem('pos_recoveredAt');
+        // The shop's customers and uploaded sales leave with the cashier.
+        clearDeviceData();
         setUser(null);
         setVendorId(null);
         setStore(null);

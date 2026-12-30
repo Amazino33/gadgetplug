@@ -35,7 +35,8 @@ class PosReturn extends Model
 
     public function customer(): BelongsTo
     {
-        return $this->belongsTo(PosCustomer::class, 'customer_id');
+        // A deleted customer is still who this was for.
+        return $this->belongsTo(PosCustomer::class, 'customer_id')->withTrashed();
     }
 
     public function getActivitylogOptions(): LogOptions

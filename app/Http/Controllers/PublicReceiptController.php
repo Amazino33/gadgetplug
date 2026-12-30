@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
-use App\Models\PosCustomer;
 use App\Models\PosSale;
 use App\Models\VendorReceiptSetting;
+use App\Services\Customers\CustomerStats;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -87,9 +87,9 @@ class PublicReceiptController extends Controller
             $sale->forceFill(['loyalty_claimed_at' => now()])->save();
         }
 
-        $customer = PosCustomer::find($sale->customer_id);
-        $visits = (int) ($customer?->total_transactions ?? 0);
-        $goal = max(1, (int) $settings->loyalty_goal);
+        // Counted from the sales themselves, so a voided visit never stamps the card.
+        $visits   = (int) CustomerStats::find((int) $sale->vendor_id, (int) $sale->customer_id, withTrashed: true)?->visits;
+        $goal     = max(1, (int) $settings->loyalty_goal);
         $position = $visits % $goal;
         $toGo = $position === 0 && $visits > 0 ? 0 : $goal - $position;
 

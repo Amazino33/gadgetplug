@@ -24,6 +24,7 @@ use App\Services\Pos\HalfPricing;
 use App\Services\Pos\PosPriceFloor;
 use App\Services\Pos\SaleLineCosting;
 use App\Services\Pos\SaleLineResolver;
+use App\Support\Pos\SaleTenders;
 use App\Support\Quantity;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -92,12 +93,7 @@ class PosSaleController extends Controller
     /** Whether this payload puts any part of the sale on credit. */
     private function salePayloadHasDebt(Request $request): bool
     {
-        if ($request->payment_method === 'debt') {
-            return true;
-        }
-
-        return $request->payment_method === 'split'
-            && collect($request->payments ?? [])->contains(fn ($p) => ($p['method'] ?? null) === 'debt');
+        return SaleTenders::hasDebt($request->payment_method, $request->payments);
     }
 
     public function store(Request $request, AdjustStockAction $adjustStock, PosPriceFloor $priceFloor, RecognizePosSaleRevenueAction $revenue): JsonResponse
@@ -167,6 +163,28 @@ class PosSaleController extends Controller
         }
 
         $vendor = Vendor::findOrFail($request->vendor_id);
+
+        if (! ($vendor->pos_debt_enabled ?? true) && $this->salePayloadHasDebt($request)) {
+            throw ValidationException::withMessages([
+                'payment_method' => 'This shop does not sell on credit.',
+            ]);
+        }
+
+        // The till sends an id, and an id alone says nothing about whose
+        // customer it is. Attached unchecked, a sale (and a credit sale's debt)
+        // could land on another shop's customer.
+        if ($request->filled('customer_id') && ! PosCustomer::withTrashed()->where('vendor_id', $vendor->id)->whereKey($request->customer_id)->exists()) {
+            throw ValidationException::withMessages([
+                'customer_id' => 'That customer is not one of this shop\'s customers.',
+            ]);
+        }
+
+        // And by somebody who can be asked for it.
+        if ($this->salePayloadHasDebt($request) && ! PosCustomer::withTrashed()->find($request->customer_id)?->canOwe()) {
+            throw ValidationException::withMessages([
+                'customer_id' => 'Add the customer\'s name and phone to record a debt.',
+            ]);
+        }
 
         if ($request->filled('cashier_id') && (int) $request->cashier_id !== $request->user()->id) {
             throw ValidationException::withMessages([
@@ -246,6 +264,10 @@ class PosSaleController extends Controller
                 $vatAmount = round(($subtotal - $cartDiscount) * ($vatRate / 100), 2);
                 $total = $subtotal - $cartDiscount + $vatAmount;
                 $isSplit = $request->payment_method === 'split';
+
+                if ($isSplit) {
+                    SaleTenders::check($request->payments, $total);
+                }
 
                 // For split: cash tendered = sum of cash portions; change = cash tendered - cash owed
                 $cashTendered = $isSplit
@@ -403,12 +425,6 @@ class PosSaleController extends Controller
                 // and its profit, saved once so every report reads the same.
                 SaleLineCosting::stamp($sale);
 
-                // Update customer spend stats
-                if ($sale->customer_id) {
-                    PosCustomer::where('id', $sale->customer_id)->increment('total_spent', $total);
-                    PosCustomer::where('id', $sale->customer_id)->increment('total_transactions');
-                }
-
                 // Inside the sale's transaction: goods leaving on credit and the
                 // debt that records it must land together or not at all.
                 app(ChargeCustomerDebtAction::class)->execute($sale);
@@ -489,10 +505,6 @@ class PosSaleController extends Controller
                 ->tap(fn ($a) => $a->vendor_id = $sale->vendor_id)
                 ->log("Voided sale {$sale->reference}");
 
-            if ($sale->customer_id) {
-                PosCustomer::where('id', $sale->customer_id)->decrement('total_spent', $sale->total);
-                PosCustomer::where('id', $sale->customer_id)->decrement('total_transactions');
-            }
         });
 
         return response()->json(['message' => 'Sale voided.']);

@@ -100,13 +100,13 @@
     @foreach($settings->headerLines() as $line)
         <p>{{ $line }}</p>
     @endforeach
-    <span class="paid">Paid &middot; {{ $soldAt->format('j M Y, g:ia') }}</span>
+    <span class="paid">{{ $payments->contains('method', 'debt') ? 'Sold' : 'Paid' }} &middot; {{ $soldAt->format('j M Y, g:ia') }}</span>
 </div>
 
 <div class="card">
     <div class="meta"><span class="k">Receipt</span><span class="v">{{ $sale->reference }}</span></div>
     <div class="meta"><span class="k">Payment</span><span class="v">
-        {{ $payments->isNotEmpty() ? 'Split' : ucwords(str_replace('_', ' ', (string) $sale->payment_method)) }}
+        {{ $sale->payment_method === 'split' ? 'Split' : ucwords(str_replace('_', ' ', (string) $sale->payment_method)) }}
     </span></div>
 
     <hr>

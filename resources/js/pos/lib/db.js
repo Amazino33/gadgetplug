@@ -87,4 +87,26 @@ db.version(6).stores({
     heldSales: '++id, kind, vendor_id, client_ref',
 });
 
+// v7 keeps the shop's whole customer list, for finding with no signal.
+//
+// The v4 table is dropped: it was keyed on the server's id, which someone
+// added here offline does not have, and its rows never said which shop they
+// were from. `key` is 's:<server id>', or 'c:<client_ref>' until there is one.
+//
+// Sales recorded before this did not say which shop either. Each is matched to
+// its upload, which did, or taken as the shop signed in now.
+db.version(7).stores({
+    customers:     null,
+    tillCustomers: 'key, vendor_id',
+}).upgrade(async (tx) => {
+    let current = null;
+    try { current = Number(localStorage.getItem('pos_vendor_id')) || null; } catch { /* no storage */ }
+
+    const shopOf = new Map();
+    await tx.table('offlineSales').each((row) => shopOf.set(row.offline_id, row.vendor_id));
+    await tx.table('sales').toCollection().modify((row) => {
+        row.vendor_id ??= shopOf.get(row.offline_id) ?? current;
+    });
+});
+
 export default db;

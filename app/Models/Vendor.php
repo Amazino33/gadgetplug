@@ -23,7 +23,7 @@ class Vendor extends Model
         'pos_min_margin_percent', 'low_margin_percent', 'online_sales_enabled', 'initial_capital', 'stock_take_enabled', 'stock_take_opens_app', 'inventory_count_enabled', 'stock_take_shop_qr_retired_at', 'stock_take_owner_above', 'stock_take_whatsapp_daily_limit',
         'dashboard_blocked', 'dashboard_blocked_reason', 'dashboard_blocked_at',
         'restock_window_days', 'restock_lead_time_days', 'restock_target_cover_days', 'restock_safety_buffer_days',
-        'allow_negative_stock', 'pos_ask_quantity', 'pos_allow_price_change', 'enable_gadget_fields',
+        'allow_negative_stock', 'pos_ask_quantity', 'pos_allow_price_change', 'pos_debt_enabled', 'enable_gadget_fields',
         'allow_half_quantities', 'sku_style', 'sku_prefix',
         // Free plan (self-signup). See FreeShopApplications for who writes these.
         'plan', 'status', 'category', 'verification_photo', 'social_link',
@@ -61,6 +61,7 @@ class Vendor extends Model
         'enable_gadget_fields' => 'boolean',
         'pos_ask_quantity' => 'boolean',
         'pos_allow_price_change' => 'boolean',
+        'pos_debt_enabled' => 'boolean',
         'allow_half_quantities' => 'boolean',
         'half_quantities_disabled_at' => 'datetime',
         'online_sales_enabled'      => 'boolean',

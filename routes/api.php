@@ -41,8 +41,13 @@ Route::prefix('pos')->middleware(NoStoreApiResponse::class)->group(function () {
         Route::post('products/{productId}/search-shortcut', [PosProductController::class, 'learnSearch'])->whereNumber('productId');
 
         // Customers
-        Route::get('customers', [PosCustomerController::class, 'index']);
-        Route::post('customers', [PosCustomerController::class, 'store']);
+        Route::get('customers',       [PosCustomerController::class, 'index']);
+        Route::post('customers',      [PosCustomerController::class, 'store']);
+        // The till's own copy of the shop's customers, kept for offline: all of
+        // them a page at a time, then only what changed.
+        Route::get('customers/all',     [PosCustomerController::class, 'all']);
+        Route::get('customers/changes', [PosCustomerController::class, 'changes']);
+        Route::patch('customers/{customer}', [PosCustomerController::class, 'update'])->whereNumber('customer');
 
         // Route-model bound, so EnsurePosVendorAccess checks the customer's own
         // vendor rather than trusting a vendor_id in the query string.

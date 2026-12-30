@@ -45,6 +45,8 @@ class RoleResource extends ShieldRoleResource
         // granted to a role, which is exactly what being absent
         // prevents.
         'view_customer_debts',
+        'manage_customers',
+        'delete_customers',
         'manage_pickings',
         'submit_cash', 'receive_cash',
         'manage_logistics',

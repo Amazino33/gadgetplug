@@ -39,7 +39,7 @@ export default function ActionGrid({
     cartEmpty, noSelection,
     onDeleteItem, onSearch, onChangeQty, onNewSale,
     onDiscount, onCustomer,
-    onQuickCash, onQuickPOS, onQuickTransfer, onSuspend, onPayment, onVoid,
+    onQuickCash, onQuickPOS, onQuickTransfer, onSuspend, onSplit, onDebt, allowDebt = true, onVoid,
     onZReport,
     onCashUp, onExpense, onReturn, onSubmitCash, onPickings,
     pendingSales = [], onViewPending, pendingError,
@@ -122,26 +122,24 @@ export default function ActionGrid({
                 <div className="grid grid-cols-3 gap-2 mb-2">
                     <Btn label="Cash" hotkey="F12" disabled={cartEmpty} onClick={onQuickCash} />
                     <Btn label="POS"  hotkey="F11" disabled={cartEmpty} onClick={onQuickPOS} />
-                    <Btn label="TFER" hotkey="F7"  disabled={cartEmpty} onClick={onQuickTransfer} />
+                    <Btn label="Transfer" hotkey="F7"  disabled={cartEmpty} onClick={onQuickTransfer} />
                 </div>
                 
-                <button
-                    onClick={onPayment}
-                    disabled={cartEmpty}
-                    className={`
-                        w-full h-14 rounded-xl flex items-center justify-between px-4 mt-2
-                        bg-[#068B03] text-white shadow-lg border border-[#057002]
-                        transition-all active:scale-95
-                        ${cartEmpty ? 'opacity-40 cursor-not-allowed' : 'hover:bg-[#057002] cursor-pointer'}
-                    `}
-                >
-                    <div className="flex flex-col items-start leading-tight">
-                        <span className="text-base font-bold tracking-wide">PAYMENT</span>
-                    </div>
-                    <kbd className="px-2 py-1 border border-green-400/50 rounded bg-green-800/40 text-xs font-mono text-white shadow-sm font-bold">
-                        F10
-                    </kbd>
-                </button>
+                {/* Side by side, in the room the one long bar had. With credit
+                    switched off for the shop, Split payment has it all. */}
+                <div className="mt-2 flex gap-2">
+                    {[
+                        { label: 'Split payment', hotkey: 'F10', onClick: onSplit, look: 'bg-[#068B03] hover:bg-[#057002]' },
+                        ...(allowDebt ? [{ label: 'Record debt', onClick: onDebt, look: 'bg-red-600 hover:bg-red-700' }] : []),
+                    ].map(({ label, hotkey, onClick, look }) => (
+                        <button key={label} onClick={onClick} disabled={cartEmpty}
+                            className={`h-14 min-w-0 flex-1 basis-0 rounded-xl px-1 text-sm font-bold leading-tight text-white shadow-lg transition-all active:scale-95
+                                ${look} ${cartEmpty ? 'cursor-not-allowed opacity-40' : 'cursor-pointer'}`}>
+                            {label}
+                            {hotkey && <kbd className="mt-0.5 block font-mono text-[10px] font-bold opacity-80">{hotkey}</kbd>}
+                        </button>
+                    ))}
+                </div>
 
             </div>
 
