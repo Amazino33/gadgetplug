@@ -3,6 +3,7 @@
 namespace App\Providers\Filament;
 
 use App\Filament\Vendor\Pages\Dashboard;
+use App\Filament\Vendor\Pages\MyAccount;
 use App\Filament\Vendor\Resources\Products\Pages\ListProducts;
 use App\Filament\Vendor\Widgets\CustomerDebtOverview;
 use App\Filament\Vendor\Widgets\EarningsWidget;
@@ -13,11 +14,13 @@ use App\Filament\Vendor\Widgets\StoreMetricsOverview;
 use App\Http\Middleware\ConfineCountingCodeSession;
 use App\Http\Middleware\EnforceFreePlan;
 use App\Http\Middleware\EnsureUserBelongsToVendor;
+use App\Http\Middleware\RequirePasswordChange;
 use App\Http\Middleware\TrackStorePresence;
 use App\Models\StockTakeTask;
 use App\Models\Vendor;
 use App\Services\StockTake\StockTakePending;
 use BezhanSalleh\FilamentShield\FilamentShieldPlugin;
+use Filament\Actions\Action;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
@@ -27,6 +30,7 @@ use Filament\Navigation\NavigationItem;
 use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Colors\Color;
+use Filament\Support\Icons\Heroicon;
 use Filament\View\PanelsRenderHook;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
@@ -100,8 +104,19 @@ class VendorPanelProvider extends PanelProvider
                 // After the membership/block check. A no-op for every vendor
                 // that is not on the free (self-signup) plan.
                 EnforceFreePlan::class,
+                // Someone on a temporary password sees My Account only.
+                RequirePasswordChange::class,
             ], isPersistent: true)
             ->tenant(Vendor::class, slugAttribute: 'slug', ownershipRelationship: 'vendors')
+            // The person's own account: password, two-factor, sign out
+            // elsewhere. Free shops keep theirs on Shop Profile instead.
+            ->userMenuItems([
+                'profile' => fn (Action $action) => $action
+                    ->label('My Account')
+                    ->icon(Heroicon::OutlinedUserCircle)
+                    ->url(fn (): ?string => filament()->getTenant() ? MyAccount::getUrl() : null)
+                    ->visible(fn (): bool => MyAccount::canAccess()),
+            ])
             // No ->icon() on the groups: Filament refuses to render a sidebar
             // where a group and its items both carry icons, and the per-item
             // icons are the more useful of the two.

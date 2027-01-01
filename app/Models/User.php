@@ -3,6 +3,7 @@
 namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
+use App\Support\RequestMemo;
 use Database\Factories\UserFactory;
 use Filament\Models\Contracts\FilamentUser;
 use Filament\Models\Contracts\HasTenants;
@@ -24,7 +25,8 @@ use Spatie\Permission\Traits\HasRoles;
 class User extends Authenticatable implements FilamentUser, HasTenants
 {
     /** @use HasFactory<UserFactory> */
-    use HasFactory, Notifiable, TwoFactorAuthenticatable, HasApiTokens;
+    use HasApiTokens, HasFactory, Notifiable, TwoFactorAuthenticatable;
+
     use HasRoles {
         assignRole as private hasRolesAssignRole;
         removeRole as private hasRolesRemoveRole;
@@ -59,9 +61,9 @@ class User extends Authenticatable implements FilamentUser, HasTenants
 
     public static function forgetRoleAnswers(): void
     {
-        \App\Support\RequestMemo::get()->forget('super:');
-        \App\Support\RequestMemo::get()->forget('editor:');
-        \App\Support\RequestMemo::get()->forget('perm:');
+        RequestMemo::get()->forget('super:');
+        RequestMemo::get()->forget('editor:');
+        RequestMemo::get()->forget('perm:');
     }
 
     /**
@@ -100,6 +102,7 @@ class User extends Authenticatable implements FilamentUser, HasTenants
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'must_change_password' => 'boolean',
         ];
     }
 
@@ -113,7 +116,7 @@ class User extends Authenticatable implements FilamentUser, HasTenants
     public function isSuperAdmin(): bool
     {
         // Asked on nearly every permission check: once per request is enough.
-        return \App\Support\RequestMemo::get()->remember("super:{$this->id}", fn () => \Illuminate\Support\Facades\DB::table('model_has_roles')
+        return RequestMemo::get()->remember("super:{$this->id}", fn () => DB::table('model_has_roles')
             ->join('roles', 'roles.id', '=', 'model_has_roles.role_id')
             ->where('model_has_roles.model_id', $this->id)
             ->where('model_has_roles.model_type', get_class($this))
@@ -128,7 +131,7 @@ class User extends Authenticatable implements FilamentUser, HasTenants
     // the resolver currently returns.
     public function isCatalogueEditor(): bool
     {
-        return \App\Support\RequestMemo::get()->remember("editor:{$this->id}", fn () => \Illuminate\Support\Facades\DB::table('model_has_roles')
+        return RequestMemo::get()->remember("editor:{$this->id}", fn () => DB::table('model_has_roles')
             ->join('roles', 'roles.id', '=', 'model_has_roles.role_id')
             ->where('model_has_roles.model_id', $this->id)
             ->where('model_has_roles.model_type', get_class($this))
@@ -163,6 +166,47 @@ class User extends Authenticatable implements FilamentUser, HasTenants
             ->take(2)
             ->map(fn ($word) => Str::substr($word, 0, 1))
             ->implode('');
+    }
+
+    /**
+     * Whether this person may delete their own account from Settings. Not a
+     * shop owner or staff member (the shop would lose its owner, or its records
+     * their cashier), and not anyone with a platform role. Market customers can.
+     */
+    public function canDeleteOwnAccount(): bool
+    {
+        if ($this->businessIds() !== []) {
+            return false;
+        }
+
+        return ! DB::table('model_has_roles')
+            ->where('model_id', $this->getKey())
+            ->where('model_type', $this->getMorphClass())
+            ->exists();
+    }
+
+    /**
+     * Every business this person owns or works for, read from the tables
+     * directly. Inside the shop panel, Vendor queries only see the current
+     * shop, so ownedVendors()/memberVendors() cannot answer "does this person
+     * work anywhere else?" there.
+     *
+     * @return array<int, int>
+     */
+    public function businessIds(): array
+    {
+        return DB::table('vendors')->where('user_id', $this->getKey())->pluck('id')
+            ->merge(DB::table('vendor_users')->where('user_id', $this->getKey())->pluck('vendor_id'))
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->sort()
+            ->values()
+            ->all();
+    }
+
+    public function ownsAnyBusiness(): bool
+    {
+        return DB::table('vendors')->where('user_id', $this->getKey())->exists();
     }
 
     // Vendors this user owns
@@ -379,13 +423,13 @@ class User extends Authenticatable implements FilamentUser, HasTenants
     /** Owns this shop. Remembered for the request; a shop saved or deleted forgets it. */
     public function ownsVendor(int $vendorId): bool
     {
-        return \App\Support\RequestMemo::get()->remember(
+        return RequestMemo::get()->remember(
             "owns:{$this->id}:{$vendorId}",
             fn () => $this->ownedVendors()->where('id', $vendorId)->exists(),
         );
     }
 
-    public function hasVendorPermission(int $vendorId, string|array $permission): bool 
+    public function hasVendorPermission(int $vendorId, string|array $permission): bool
     {
         // The platform's super admin holds no role inside any shop, so a shop's
         // own permissions would refuse them everywhere. They may do anything in
@@ -406,8 +450,8 @@ class User extends Authenticatable implements FilamentUser, HasTenants
         $permissions = (array) $permission;
         sort($permissions);
 
-        return \App\Support\RequestMemo::get()->remember(
-            "perm:{$this->id}:{$vendorId}:" . implode('|', $permissions),
+        return RequestMemo::get()->remember(
+            "perm:{$this->id}:{$vendorId}:".implode('|', $permissions),
             fn () => $this->hasAnyPermission($permissions),
         );
     }

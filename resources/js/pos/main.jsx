@@ -83,8 +83,13 @@ function App() {
         };
 
         window.addEventListener('pos:branch-unclear', onBranchUnclear);
+        // Same handling when the server ended this till's sign-in (see lib/api).
+        window.addEventListener('pos:signed-out', onBranchUnclear);
 
-        return () => window.removeEventListener('pos:branch-unclear', onBranchUnclear);
+        return () => {
+            window.removeEventListener('pos:branch-unclear', onBranchUnclear);
+            window.removeEventListener('pos:signed-out', onBranchUnclear);
+        };
     }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
     if (!user) return <Login onLogin={handleLogin} />;

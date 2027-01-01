@@ -5,6 +5,7 @@ namespace App\Filament\Vendor\Resources\ActivityLog;
 use App\Filament\Vendor\Resources\ActivityLog\Pages\ListActivities;
 use App\Models\User;
 use App\Models\VendorActivity;
+use App\Support\Auth\SecurityLog;
 use BackedEnum;
 use Filament\Forms\Components\DatePicker;
 use Filament\Resources\Resource;
@@ -163,6 +164,14 @@ class ActivityLogResource extends Resource
                         'deleted' => 'Deleted',
                     ])
                     ->placeholder('All events'),
+
+                // Who signed in, who typed a wrong password, whose password
+                // changed (SecurityLog). One switch, because "has anyone been
+                // in my shop who should not?" is asked of all of them at once.
+                Filter::make('security')
+                    ->label('Sign-ins & passwords only')
+                    ->toggle()
+                    ->query(fn (Builder $query) => $query->where('log_name', SecurityLog::LOG_NAME)),
 
                 // "Who did this?" is the question this page exists to answer,
                 // so the people who actually appear in the feed are the options

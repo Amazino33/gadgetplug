@@ -70,6 +70,11 @@ new #[Title('Profile settings')] class extends Component {
     #[Computed]
     public function showDeleteUser(): bool
     {
+        // Not for anyone a shop or the platform depends on (see User).
+        if (! Auth::user()->canDeleteOwnAccount()) {
+            return false;
+        }
+
         return ! Auth::user() instanceof MustVerifyEmail
             || (Auth::user() instanceof MustVerifyEmail && Auth::user()->hasVerifiedEmail());
     }

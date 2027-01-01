@@ -7,10 +7,12 @@ use App\Models\User;
 use App\Models\Vendor;
 use App\Services\ActiveStore;
 use App\Services\Inventory\TillStore;
+use App\Support\Auth\SecurityLog;
 use App\Support\Pos\TillProfile;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
 
 class PosAuthController extends Controller
 {
@@ -22,6 +24,25 @@ class PosAuthController extends Controller
             'store_id' => 'nullable|integer',
         ]);
 
+        // A PIN is only four digits: ten thousand guesses would find one.
+        // Wrong PINs are counted per till (its address) and per business, and
+        // either running out pauses PIN sign-in. A cashier who types their own
+        // PIN right first time never meets this.
+        $vendorId = (int) $request->vendor_id;
+        $limits = self::pinLimits($vendorId, (string) $request->ip());
+
+        foreach ($limits as [$key, $max]) {
+            if (RateLimiter::tooManyAttempts($key, $max)) {
+                $wait = RateLimiter::availableIn($key);
+
+                return response()->json([
+                    'message' => "Too many wrong PINs. Wait {$wait} seconds, then try again.",
+                    'code' => 'pin_locked',
+                    'retry_after' => $wait,
+                ], 429);
+            }
+        }
+
         // Find users who belong to this vendor and have a POS PIN
         $user = User::whereNotNull('pos_pin')
             ->whereHas('memberVendors', fn ($q) => $q->where('vendors.id', $request->vendor_id))
@@ -31,8 +52,23 @@ class PosAuthController extends Controller
             ->first(fn ($u) => Hash::check($request->pin, $u->pos_pin));
 
         if (! $user) {
+            foreach ($limits as [$key, $max, $decay]) {
+                // Written once, at the try that locks it, not on every typo.
+                if (RateLimiter::hit($key, $decay) === $max) {
+                    $vendor = Vendor::find($vendorId);
+
+                    if ($vendor) {
+                        rescue(fn () => SecurityLog::record(null, 'till_pin_locked', $decay > 60
+                            ? 'Too many wrong till PINs across the business: till sign-in paused for up to 15 minutes'
+                            : 'Too many wrong PINs on one till: its sign-in paused for a minute', onlyVendor: $vendor), report: false);
+                    }
+                }
+            }
+
             return response()->json(['message' => 'Invalid PIN.'], 401);
         }
+
+        RateLimiter::clear($limits[0][0]);
 
         $vendor = Vendor::find($request->vendor_id);
 
@@ -50,7 +86,7 @@ class PosAuthController extends Controller
         // A free (self-signup) shop has no till at all.
         if ($vendor?->isFreePlan() && ! $user->isSuperAdmin()) {
             return response()->json([
-                'message' => \App\Models\Vendor::FREE_PLAN_NO_TILL,
+                'message' => Vendor::FREE_PLAN_NO_TILL,
                 'blocked' => true,
             ], 403);
         }
@@ -87,6 +123,8 @@ class PosAuthController extends Controller
 
         $issued = $user->createToken('pos-terminal', ['pos', TillStore::ability($store->id)]);
 
+        rescue(fn () => SecurityLog::record($user, 'till_login', "Signed in on a till at {$store->name}", onlyVendor: $vendor), report: false);
+
         // So TillProfile below resolves the branch from this token, exactly as
         // every later request will.
         $user->withAccessToken($issued->accessToken);
@@ -113,5 +151,17 @@ class PosAuthController extends Controller
         $request->user()->currentAccessToken()->delete();
 
         return response()->json(['message' => 'Logged out.']);
+    }
+
+    /**
+     * [key, most wrong tries, over how many seconds]. The first is one till's
+     * own (cleared when it signs someone in), the second the whole business's.
+     */
+    private static function pinLimits(int $vendorId, string $ip): array
+    {
+        return [
+            ["pos-pin:{$vendorId}:{$ip}", 5, 60],
+            ["pos-pin:{$vendorId}", 30, 900],
+        ];
     }
 }

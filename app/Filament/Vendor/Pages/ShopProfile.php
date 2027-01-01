@@ -5,9 +5,12 @@ namespace App\Filament\Vendor\Pages;
 use App\Models\Vendor;
 use App\Services\FreePlan\FreeShopApplications;
 use App\Services\FreePlan\ShopImageStore;
+use App\Support\Auth\AccountSessions;
+use App\Support\Auth\SecurityLog;
 use App\Support\NigerianStates;
 use App\Support\WhatsAppNumber;
 use Closure;
+use Filament\Facades\Filament;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Select;
@@ -19,7 +22,6 @@ use Filament\Pages\Page;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
-use Filament\Facades\Filament;
 use Illuminate\Validation\Rules\Password;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 
@@ -50,7 +52,7 @@ class ShopProfile extends Page
 
     public static function canAccess(): bool
     {
-        $user   = auth()->user();
+        $user = auth()->user();
         $vendor = filament()->getTenant();
 
         return $user && $vendor instanceof Vendor && $vendor->isFreePlan()
@@ -72,13 +74,13 @@ class ShopProfile extends Page
 
         $this->form->fill([
             // The placeholder is never shown; the field reads as empty.
-            'email'       => FreeShopApplications::isPlaceholderEmail($email) ? null : $email,
-            'logo'        => $vendor->logo,
+            'email' => FreeShopApplications::isPlaceholderEmail($email) ? null : $email,
+            'logo' => $vendor->logo,
             'description' => $vendor->description,
-            'category'    => $vendor->category,
-            'state'       => $vendor->state,
-            'city'        => $vendor->city,
-            'whatsapp'    => WhatsAppNumber::local($vendor->whatsapp),
+            'category' => $vendor->category,
+            'state' => $vendor->state,
+            'city' => $vendor->city,
+            'whatsapp' => WhatsAppNumber::local($vendor->whatsapp),
         ]);
     }
 
@@ -180,7 +182,7 @@ class ShopProfile extends Page
 
     private static function viewerIsOwner(): bool
     {
-        $user   = auth()->user();
+        $user = auth()->user();
         $vendor = filament()->getTenant();
 
         return $user && $vendor && $vendor->isOwner($user);
@@ -188,18 +190,18 @@ class ShopProfile extends Page
 
     public function save(): void
     {
-        $data   = $this->form->getState();
+        $data = $this->form->getState();
         $vendor = filament()->getTenant();
 
         $oldLogo = $vendor->logo;
 
         $vendor->update([
-            'logo'        => $data['logo'] ?: null,
+            'logo' => $data['logo'] ?: null,
             'description' => $data['description'] ?: null,
-            'category'    => $data['category'],
-            'state'       => $data['state'],
-            'city'        => $data['city'],
-            'whatsapp'    => WhatsAppNumber::normalise($data['whatsapp']),
+            'category' => $data['category'],
+            'state' => $data['state'],
+            'city' => $data['city'],
+            'whatsapp' => WhatsAppNumber::normalise($data['whatsapp']),
         ]);
 
         if ($oldLogo && $oldLogo !== $vendor->logo) {
@@ -230,12 +232,15 @@ class ShopProfile extends Page
                 if (request()->hasSession()) {
                     request()->session()->put('password_hash_'.Filament::getAuthGuard(), $owner->getAuthPassword());
                 }
+
+                AccountSessions::afterPasswordChange($owner, request()->hasSession() ? request()->session()->getId() : null);
+                SecurityLog::record($owner, 'password_changed', 'Changed their password', by: auth()->user());
             }
 
             $this->form->fill([
                 ...$this->form->getRawState(),
-                'current_password'          => null,
-                'new_password'              => null,
+                'current_password' => null,
+                'new_password' => null,
                 'new_password_confirmation' => null,
             ]);
         }

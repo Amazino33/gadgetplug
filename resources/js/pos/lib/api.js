@@ -52,6 +52,21 @@ api.interceptors.response.use(undefined, (error) => {
         window.dispatchEvent(new CustomEvent('pos:branch-unclear', { detail: body.message }));
     }
 
+    // This till's sign-in was ended on the server: the cashier's password was
+    // changed, or the owner signed them out. Without this the till carried on
+    // ringing sales that could never upload until someone happened to log out.
+    // A wrong PIN at sign-in is also a 401, and is the sign-in screen's own
+    // business, so it is left alone.
+    if (
+        error?.response?.status === 401
+        && localStorage.getItem('pos_token')
+        && !String(error?.config?.url ?? '').includes('auth/login')
+    ) {
+        window.dispatchEvent(new CustomEvent('pos:signed-out', {
+            detail: 'You were signed out of this till. Enter your PIN to carry on. Sales waiting to send are kept and go up once you are signed in.',
+        }));
+    }
+
     return Promise.reject(error);
 });
 

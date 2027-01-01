@@ -1,23 +1,42 @@
 <?php
 
+use App\Http\Controllers\Admin\AdminProductCatalogueController;
 use App\Http\Controllers\AffiliateClickController;
+use App\Http\Controllers\CashBookFormController;
 use App\Http\Controllers\CashHandoffController;
 use App\Http\Controllers\DispatchPageController;
+use App\Http\Controllers\FreeShopApplicationController;
+use App\Http\Controllers\FreeShopSignupController;
+use App\Http\Controllers\FreeShopVerificationPhotoController;
 use App\Http\Controllers\Payment\PaystackCallbackController;
 use App\Http\Controllers\Payment\PaystackWebhookController;
 use App\Http\Controllers\Pos\PosReceiptController;
+use App\Http\Controllers\PosSalesExportDownloadController;
 use App\Http\Controllers\ProcurementWizardController;
 use App\Http\Controllers\PublicReceiptController;
+use App\Http\Controllers\PurchaseController;
 use App\Http\Controllers\SettlementStatementController;
+use App\Http\Controllers\Statements\SharedStatementController;
+use App\Http\Controllers\StockTake\StockTakeAppController;
+use App\Http\Controllers\StockTake\StockTakeCountController;
+use App\Http\Controllers\StockTake\StockTakeJoinController;
+use App\Http\Controllers\StockTake\StockTakeManagerController;
+use App\Http\Controllers\StockTake\StockTakeManagerWorkController;
+use App\Http\Controllers\StockTake\StockTakePwaController;
+use App\Http\Controllers\StockTake\StockTakeQrController;
 use App\Http\Controllers\StoreAccountCloseController;
 use App\Http\Controllers\Storefront\FeedActionController;
 use App\Http\Controllers\Storefront\FeedController;
 use App\Http\Controllers\Storefront\LegalPolicyController;
 use App\Http\Controllers\Storefront\SitemapController;
 use App\Http\Controllers\TourProgressController;
+use App\Http\Controllers\Vendor\ProductCatalogueController;
 use App\Http\Controllers\VendorInviteController;
+use App\Http\Middleware\EnsureCanRecordPurchases;
+use App\Http\Middleware\EnsureCanUseStockTake;
 use App\Http\Middleware\RedirectVendorToDashboard;
 use App\Models\Vendor;
+use App\Support\AppVersion;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Route;
@@ -29,7 +48,7 @@ Volt::route('/', 'pages.product-catalog')
 Route::redirect('/vendor', '/plug');
 
 // Which deploy is live: open panels check it and refresh themselves at a safe moment.
-Route::get('/app-version', fn () => response()->json(['v' => App\Support\AppVersion::current()])->header('Cache-Control', 'no-store'))
+Route::get('/app-version', fn () => response()->json(['v' => AppVersion::current()])->header('Cache-Control', 'no-store'))
     ->middleware('throttle:120,1')->name('app.version');
 Volt::route('/track', 'pages.track-order')->name('track-order');
 Route::get('/privacy-policy', [LegalPolicyController::class, 'privacy'])->name('privacy-policy');
@@ -95,9 +114,9 @@ Route::middleware('signed')->whereNumber(['order', 'v'])->group(function () {
 // A finalised monthly statement, opened from the link it was sent with. No
 // login: signed, bound to the branch, 14 days, revocable (SharedStatementController).
 Route::middleware(['signed', 'throttle:30,1'])->whereNumber('store')->whereAlphaNumeric('token')->group(function () {
-    Route::get('/statement/{store}/{token}', [App\Http\Controllers\Statements\SharedStatementController::class, 'show'])
+    Route::get('/statement/{store}/{token}', [SharedStatementController::class, 'show'])
         ->name('statements.shared');
-    Route::get('/statement/{store}/{token}/pdf', [App\Http\Controllers\Statements\SharedStatementController::class, 'pdf'])
+    Route::get('/statement/{store}/{token}/pdf', [SharedStatementController::class, 'pdf'])
         ->name('statements.shared.pdf');
 });
 
@@ -113,29 +132,28 @@ Route::get('/affiliate/join', function () {
     return view('pages.affiliate-join');
 })->name('affiliate.join');
 
-
 // The free plan: a small business signs itself up, is reviewed by the
 // platform admin, and gets a shop link. Rate limits are named limiters
 // (AppServiceProvider) so the link check and the submit keep separate counts.
-Route::get('/become-a-vendor', [App\Http\Controllers\FreeShopSignupController::class, 'create'])
+Route::get('/become-a-vendor', [FreeShopSignupController::class, 'create'])
     ->name('free-shop.create');
-Route::post('/become-a-vendor', [App\Http\Controllers\FreeShopSignupController::class, 'store'])
+Route::post('/become-a-vendor', [FreeShopSignupController::class, 'store'])
     ->middleware('throttle:free-shop-signup')
     ->name('free-shop.store');
-Route::get('/become-a-vendor/check-link', [App\Http\Controllers\FreeShopSignupController::class, 'checkSlug'])
+Route::get('/become-a-vendor/check-link', [FreeShopSignupController::class, 'checkSlug'])
     ->middleware('throttle:free-shop-slug-check')
     ->name('free-shop.check-slug');
 
 Route::middleware('auth')->group(function () {
-    Route::get('/my-shop/application', [App\Http\Controllers\FreeShopApplicationController::class, 'edit'])
+    Route::get('/my-shop/application', [FreeShopApplicationController::class, 'edit'])
         ->name('free-shop.application.edit');
-    Route::put('/my-shop/application', [App\Http\Controllers\FreeShopApplicationController::class, 'update'])
+    Route::put('/my-shop/application', [FreeShopApplicationController::class, 'update'])
         ->middleware('throttle:free-shop-signup')
         ->name('free-shop.application.update');
 
     // Platform admin only (checked in the controller). Bound by id: the
     // reviewer's link must not change if the shop's link name does.
-    Route::get('/platform/free-shops/{vendor:id}/verification-photo', App\Http\Controllers\FreeShopVerificationPhotoController::class)
+    Route::get('/platform/free-shops/{vendor:id}/verification-photo', FreeShopVerificationPhotoController::class)
         ->name('free-shop.verification-photo');
 });
 
@@ -150,7 +168,11 @@ Route::middleware(['auth'])->prefix('account')->group(function () {
     Volt::route('/affiliate', 'pages.account.affiliate')->name('account.affiliate');
 });
 
-Route::get('/nuke-cache', function () {
+// Super admins only. It used to answer anyone: one visit cleared the cached
+// config deploy.sh builds, and every page was slow until the next deploy.
+Route::middleware('auth')->get('/nuke-cache', function () {
+    abort_unless(auth()->user()?->isSuperAdmin(), 404);
+
     Artisan::call('optimize:clear');
     if (function_exists('opcache_reset')) {
         opcache_reset();
@@ -231,13 +253,13 @@ Route::middleware('auth')->group(function () {
 
     // A blank A4 form for copying a month of the paper cash book. No system
     // figures on it. Gated per branch in the controller.
-    Route::get('/cash/book-form/{store}/{month}', App\Http\Controllers\CashBookFormController::class)
+    Route::get('/cash/book-form/{store}/{month}', CashBookFormController::class)
         ->where('month', '\d{4}-\d{2}')
         ->name('cash.book-form');
 
     // A shop sales export built in the background. Signed and addressed to
     // the person who asked for it; the link expires with the file.
-    Route::get('/exports/pos-sales/{token}', App\Http\Controllers\PosSalesExportDownloadController::class)
+    Route::get('/exports/pos-sales/{token}', PosSalesExportDownloadController::class)
         ->middleware('signed')
         ->name('pos-sales-export.download');
 });
@@ -268,25 +290,25 @@ Route::get('/pos/{path?}', function (Request $request, ?string $path = null) {
 
 // Purchases — the Purchase Terminal and Purchase History, one page with two
 // tabs. Sits beside procurement: the wizard and its pages are unchanged.
-Route::middleware(['auth', App\Http\Middleware\EnsureCanRecordPurchases::class])
+Route::middleware(['auth', EnsureCanRecordPurchases::class])
     ->prefix('purchases/{vendor:slug}')
     ->name('purchases.')
     ->group(function () {
-        Route::get('/', [App\Http\Controllers\PurchaseController::class, 'show'])->name('index');
-        Route::get('/api/catalogue', [App\Http\Controllers\PurchaseController::class, 'catalogue'])->name('catalogue');
-        Route::get('/api/lookup', [App\Http\Controllers\PurchaseController::class, 'lookup'])->name('lookup');
-        Route::get('/api/products', [App\Http\Controllers\PurchaseController::class, 'search'])->name('search');
-        Route::post('/api/products', [App\Http\Controllers\PurchaseController::class, 'storeProduct'])->name('products.store');
-        Route::post('/api/search-shortcuts', [App\Http\Controllers\PurchaseController::class, 'learnSearch'])->name('search-shortcuts');
-        Route::get('/api/suppliers', [App\Http\Controllers\PurchaseController::class, 'suppliers'])->name('suppliers');
-        Route::post('/api/suppliers', [App\Http\Controllers\PurchaseController::class, 'storeSupplier'])->name('suppliers.store');
-        Route::get('/api/purchases', [App\Http\Controllers\PurchaseController::class, 'index'])->name('history');
-        Route::post('/api/purchases', [App\Http\Controllers\PurchaseController::class, 'store'])->name('store');
-        Route::get('/api/purchases/{purchase}', [App\Http\Controllers\PurchaseController::class, 'detail'])
+        Route::get('/', [PurchaseController::class, 'show'])->name('index');
+        Route::get('/api/catalogue', [PurchaseController::class, 'catalogue'])->name('catalogue');
+        Route::get('/api/lookup', [PurchaseController::class, 'lookup'])->name('lookup');
+        Route::get('/api/products', [PurchaseController::class, 'search'])->name('search');
+        Route::post('/api/products', [PurchaseController::class, 'storeProduct'])->name('products.store');
+        Route::post('/api/search-shortcuts', [PurchaseController::class, 'learnSearch'])->name('search-shortcuts');
+        Route::get('/api/suppliers', [PurchaseController::class, 'suppliers'])->name('suppliers');
+        Route::post('/api/suppliers', [PurchaseController::class, 'storeSupplier'])->name('suppliers.store');
+        Route::get('/api/purchases', [PurchaseController::class, 'index'])->name('history');
+        Route::post('/api/purchases', [PurchaseController::class, 'store'])->name('store');
+        Route::get('/api/purchases/{purchase}', [PurchaseController::class, 'detail'])
             ->whereNumber('purchase')->name('detail');
-        Route::post('/api/purchases/{purchase}/receive', [App\Http\Controllers\PurchaseController::class, 'receiveSubmitted'])
+        Route::post('/api/purchases/{purchase}/receive', [PurchaseController::class, 'receiveSubmitted'])
             ->whereNumber('purchase')->name('receive');
-        Route::post('/api/purchases/{purchase}/payments', [App\Http\Controllers\PurchaseController::class, 'storePayment'])
+        Route::post('/api/purchases/{purchase}/payments', [PurchaseController::class, 'storePayment'])
             ->whereNumber('purchase')->name('payments.store');
     });
 
@@ -294,42 +316,42 @@ Route::middleware(['auth', App\Http\Middleware\EnsureCanRecordPurchases::class])
 // which controls /stock-take/ only (never the till's pages), and the
 // home-screen manifest. Before the app's routes, so "sw.js" is never taken
 // for a shop's name. No login: a browser fetches these without one.
-Route::get('/stock-take/sw.js', [App\Http\Controllers\StockTake\StockTakePwaController::class, 'worker'])->name('stock-take.sw');
-Route::get('/stock-take/{vendor:slug}/manifest.webmanifest', [App\Http\Controllers\StockTake\StockTakePwaController::class, 'manifest'])->name('stock-take.manifest');
+Route::get('/stock-take/sw.js', [StockTakePwaController::class, 'worker'])->name('stock-take.sw');
+Route::get('/stock-take/{vendor:slug}/manifest.webmanifest', [StockTakePwaController::class, 'manifest'])->name('stock-take.manifest');
 
 // The whole Products list for the branch, for the Products page to keep in
 // the browser and search, filter, sort and page with no waiting.
-Route::get('/vendor-api/{vendor:slug}/products-catalogue', App\Http\Controllers\Vendor\ProductCatalogueController::class)
+Route::get('/vendor-api/{vendor:slug}/products-catalogue', ProductCatalogueController::class)
     ->middleware('auth')->name('vendor.products.catalogue');
 
 // Every vendor's products, for the admin All Products page, the same way.
-Route::get('/admin-api/products-catalogue', App\Http\Controllers\Admin\AdminProductCatalogueController::class)
+Route::get('/admin-api/products-catalogue', AdminProductCatalogueController::class)
     ->middleware('auth')->name('admin.products.catalogue');
 
 // Counters sign in here, from the shop's QR code (release 2): their name and a
 // 6-digit code, no account to find. Public on purpose; the QR's secret is what
 // opens it, and wrong codes are limited per counter and per address.
-Route::get('/stock-take/{vendor:slug}/join', [App\Http\Controllers\StockTake\StockTakeJoinController::class, 'show'])->name('stock-take.join');
-Route::post('/stock-take/{vendor:slug}/join', [App\Http\Controllers\StockTake\StockTakeJoinController::class, 'join'])
+Route::get('/stock-take/{vendor:slug}/join', [StockTakeJoinController::class, 'show'])->name('stock-take.join');
+Route::post('/stock-take/{vendor:slug}/join', [StockTakeJoinController::class, 'join'])
     ->middleware('throttle:20,1')->name('stock-take.join.attempt');
 // Each branch's own QR (Phase 5): that branch's counters and staff only.
-Route::get('/stock-take/{vendor:slug}/branch/{store}/join', [App\Http\Controllers\StockTake\StockTakeJoinController::class, 'storeShow'])
+Route::get('/stock-take/{vendor:slug}/branch/{store}/join', [StockTakeJoinController::class, 'storeShow'])
     ->whereNumber('store')->name('stock-take.store-join');
-Route::post('/stock-take/{vendor:slug}/branch/{store}/join', [App\Http\Controllers\StockTake\StockTakeJoinController::class, 'storeJoin'])
+Route::post('/stock-take/{vendor:slug}/branch/{store}/join', [StockTakeJoinController::class, 'storeJoin'])
     ->whereNumber('store')->middleware('throttle:20,1')->name('stock-take.store-join.attempt');
 // A branch's QR to print (store name large): for whoever manages counters there.
-Route::get('/stock-take/{vendor:slug}/branch/{store}/qr', [App\Http\Controllers\StockTake\StockTakeQrController::class, 'show'])
+Route::get('/stock-take/{vendor:slug}/branch/{store}/qr', [StockTakeQrController::class, 'show'])
     ->whereNumber('store')->middleware('auth')->name('stock-take.store-qr');
-Route::post('/stock-take/{vendor:slug}/sign-out', [App\Http\Controllers\StockTake\StockTakeJoinController::class, 'signOut'])
+Route::post('/stock-take/{vendor:slug}/sign-out', [StockTakeJoinController::class, 'signOut'])
     ->middleware('auth')->name('stock-take.sign-out');
 
 // Stock Take — the phone app: My Tasks and aisle mapping (counting arrives in
 // a later step). Admin screens for it live in the vendor panel.
-Route::middleware(['auth', App\Http\Middleware\EnsureCanUseStockTake::class])
+Route::middleware(['auth', EnsureCanUseStockTake::class])
     ->prefix('stock-take/{vendor:slug}')
     ->name('stock-take.')
     ->group(function () {
-        $app = App\Http\Controllers\StockTake\StockTakeAppController::class;
+        $app = StockTakeAppController::class;
 
         Route::get('/', [$app, 'show'])->name('index');
         Route::get('/api/home', [$app, 'home'])->name('home');
@@ -347,7 +369,7 @@ Route::middleware(['auth', App\Http\Middleware\EnsureCanUseStockTake::class])
         Route::post('/api/tasks/{task}/finish', [$app, 'finishTask'])->whereNumber('task')->name('tasks.finish');
 
         // Counting a count or recount task.
-        $count = App\Http\Controllers\StockTake\StockTakeCountController::class;
+        $count = StockTakeCountController::class;
 
         Route::get('/api/tasks/{task}', [$count, 'show'])->whereNumber('task')->name('tasks.show');
         // Counting offline (release 2): one download, then batches of what was counted.
@@ -365,7 +387,7 @@ Route::middleware(['auth', App\Http\Middleware\EnsureCanUseStockTake::class])
         Route::post('/api/tasks/{task}/submit', [$count, 'submit'])->whereNumber('task')->name('tasks.submit');
 
         // The Stock Take app for managers: results and approval on one screen.
-        $manage = App\Http\Controllers\StockTake\StockTakeManagerController::class;
+        $manage = StockTakeManagerController::class;
 
         Route::get('/manage/{stockTake}', [$manage, 'show'])->whereNumber('stockTake')->name('manage');
         Route::prefix('/api/manage/{stockTake}')->whereNumber('stockTake')->name('manage.')->group(function () use ($manage) {
@@ -381,7 +403,7 @@ Route::middleware(['auth', App\Http\Middleware\EnsureCanUseStockTake::class])
         });
 
         // Step 2: running the rest of a stock take in the app.
-        $work = App\Http\Controllers\StockTake\StockTakeManagerWorkController::class;
+        $work = StockTakeManagerWorkController::class;
 
         Route::prefix('/api/manage/{stockTake}')->whereNumber('stockTake')->name('manage.')->group(function () use ($work) {
             Route::get('/tasks', [$work, 'tasks'])->name('tasks');

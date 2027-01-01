@@ -64,6 +64,9 @@
                             @endif
                         </td>
                         <td class="px-4 py-3">
+                            <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+                            {{ ($this->passwordAction)(['user' => $member->id]) }}
+                            {{ ($this->signOutAction)(['user' => $member->id]) }}
                             <button
                                 wire:click="removeMember({{ $member->id }})"
                                 wire:confirm="Remove {{ $member->name }} from this store?"
@@ -71,6 +74,7 @@
                             >
                                 Remove
                             </button>
+                            </div>
                         </td>
                     </tr>
                 @empty

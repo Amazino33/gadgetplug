@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Listeners\ClaimGuestFeedActivity;
+use App\Listeners\RecordSecurityEvents;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductStoreStock;
@@ -89,6 +90,10 @@ class AppServiceProvider extends ServiceProvider
         // Hands a guest's feed likes to the account they just signed into, and
         // replays a save the login gate interrupted.
         Event::listen(Login::class, ClaimGuestFeedActivity::class);
+
+        // Sign-ins, wrong passwords, resets and two-factor changes, into each
+        // shop's Activity Log (see SecurityLog).
+        Event::subscribe(RecordSecurityEvents::class);
 
         // Register Global System Announcement Modal for all Filament panels
         FilamentView::registerRenderHook(

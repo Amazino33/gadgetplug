@@ -56,9 +56,18 @@ new #[Title('Security settings')] class extends Component {
             throw $e;
         }
 
-        Auth::user()->update([
-            'password' => $validated['password'],
-        ]);
+        $user = Auth::user();
+
+        $user->forceFill([
+            'password'             => $validated['password'],
+            'must_change_password' => false,
+        ])->save();
+
+        // Same as My Account in the shop: this browser stays signed in (the
+        // shop panel checks this hash), every other browser and till does not.
+        session()->put('password_hash_'.Auth::getDefaultDriver(), $user->getAuthPassword());
+        \App\Support\Auth\AccountSessions::afterPasswordChange($user, session()->getId());
+        \App\Support\Auth\SecurityLog::record($user, 'password_changed', 'Changed their password');
 
         $this->reset('current_password', 'password', 'password_confirmation');
 

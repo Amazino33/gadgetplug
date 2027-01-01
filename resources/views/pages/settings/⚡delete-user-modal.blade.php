@@ -15,6 +15,9 @@ new class extends Component {
      */
     public function deleteUser(Logout $logout): void
     {
+        // The button is hidden from these people; this stops the call itself.
+        abort_unless(Auth::user()->canDeleteOwnAccount(), 403);
+
         $this->validate([
             'password' => $this->currentPasswordRules(),
         ]);
