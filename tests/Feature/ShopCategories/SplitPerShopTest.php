@@ -21,7 +21,7 @@ function splitShop(string $name = 'Shop'): Vendor
 // A product as it was before the split: sitting straight on the shared
 // category. Saving through the model would now swap in the shop's copy, so the
 // old state is written underneath it.
-function splitProduct(Vendor $vendor, Category $category, array $overrides = []): Product
+function shopSplitProduct(Vendor $vendor, Category $category, array $overrides = []): Product
 {
     $before = (int) DB::table('categories')->max('id');
 
@@ -48,9 +48,9 @@ test('each shop gets its own copy of the categories its products use, and nothin
 
     $a = splitShop('A');
     $b = splitShop('B');
-    $pa = splitProduct($a, $drinks);
-    $pb = splitProduct($b, $drinks);
-    $pb2 = splitProduct($b, $snacks);
+    $pa = shopSplitProduct($a, $drinks);
+    $pb = shopSplitProduct($b, $drinks);
+    $pb2 = shopSplitProduct($b, $snacks);
 
     $this->artisan('categories:split-per-shop', ['--force' => true])->assertSuccessful();
 
@@ -77,7 +77,7 @@ test('a sub-category is copied with its parent, so the shop keeps the same tree'
     $food = Category::create(['name' => 'Food']);
     $rice = Category::create(['name' => 'Rice', 'parent_id' => $food->id]);
     $shop = splitShop();
-    $p = splitProduct($shop, $rice);
+    $p = shopSplitProduct($shop, $rice);
 
     $this->artisan('categories:split-per-shop', ['--force' => true])->assertSuccessful();
 
@@ -92,7 +92,7 @@ test('a sub-category is copied with its parent, so the shop keeps the same tree'
 test('archived products move too', function () {
     $cat = Category::create(['name' => 'Old stock']);
     $shop = splitShop();
-    $p = splitProduct($shop, $cat, ['status' => 'archived']);
+    $p = shopSplitProduct($shop, $cat, ['status' => 'archived']);
 
     $this->artisan('categories:split-per-shop', ['--force' => true])->assertSuccessful();
 
@@ -102,7 +102,7 @@ test('archived products move too', function () {
 test('without --force nothing is written', function () {
     $cat = Category::create(['name' => 'Drinks']);
     $shop = splitShop();
-    $p = splitProduct($shop, $cat);
+    $p = shopSplitProduct($shop, $cat);
 
     $this->artisan('categories:split-per-shop')->assertSuccessful();
 
@@ -113,7 +113,7 @@ test('without --force nothing is written', function () {
 test('a second run changes nothing', function () {
     $cat = Category::create(['name' => 'Drinks']);
     $shop = splitShop();
-    splitProduct($shop, $cat);
+    shopSplitProduct($shop, $cat);
 
     $this->artisan('categories:split-per-shop', ['--force' => true])->assertSuccessful();
     $before = DB::table('categories')->count();
@@ -125,10 +125,10 @@ test('a second run changes nothing', function () {
 test('a product added on a shared category after the split joins the existing copy', function () {
     $cat = Category::create(['name' => 'Drinks']);
     $shop = splitShop();
-    $first = splitProduct($shop, $cat);
+    $first = shopSplitProduct($shop, $cat);
 
     $this->artisan('categories:split-per-shop', ['--force' => true])->assertSuccessful();
-    $late = splitProduct($shop, $cat);
+    $late = shopSplitProduct($shop, $cat);
     $this->artisan('categories:split-per-shop', ['--force' => true])->assertSuccessful();
 
     expect($late->refresh()->category_id)->toBe($first->refresh()->category_id)
@@ -139,8 +139,8 @@ test('one shop at a time with --vendor leaves the others alone', function () {
     $cat = Category::create(['name' => 'Drinks']);
     $a = splitShop('A');
     $b = splitShop('B');
-    splitProduct($a, $cat);
-    $pb = splitProduct($b, $cat);
+    shopSplitProduct($a, $cat);
+    $pb = shopSplitProduct($b, $cat);
 
     $this->artisan('categories:split-per-shop', ['--force' => true, '--vendor' => $a->id])->assertSuccessful();
 
@@ -152,7 +152,7 @@ test('--undo puts products back on the shared categories and removes empty copie
     $food = Category::create(['name' => 'Food']);
     $rice = Category::create(['name' => 'Rice', 'parent_id' => $food->id]);
     $shop = splitShop();
-    $p = splitProduct($shop, $rice);
+    $p = shopSplitProduct($shop, $rice);
 
     $this->artisan('categories:split-per-shop', ['--force' => true])->assertSuccessful();
     $this->artisan('categories:split-per-shop', ['--force' => true, '--undo' => true])->assertSuccessful();
@@ -166,7 +166,7 @@ test('a new product in a shop category gets the website category its copy came f
     $shop = splitShop();
     $copy = Category::create(['name' => 'Cold drinks', 'vendor_id' => $shop->id, 'market_category_id' => $drinks->id]);
 
-    $p = splitProduct($shop, $copy);
+    $p = shopSplitProduct($shop, $copy);
 
     expect($p->market_category_id)->toBe($drinks->id);
 });
@@ -175,7 +175,7 @@ test('a category the shop made itself leaves the website category for the admin 
     $shop = splitShop();
     $own = Category::create(['name' => 'Our specials', 'vendor_id' => $shop->id]);
 
-    $p = splitProduct($shop, $own);
+    $p = shopSplitProduct($shop, $own);
 
     expect($p->market_category_id)->toBeNull();
 });

@@ -34,7 +34,7 @@ function scShop(string $name = 'Shop'): array
     return compact('owner', 'vendor');
 }
 
-function scPanelAs(User $user, Vendor $vendor): void
+function shopCatPanelAs(User $user, Vendor $vendor): void
 {
     test()->actingAs($user);
     Filament::setCurrentPanel(Filament::getPanel('vendor'));
@@ -65,7 +65,7 @@ test('the quick form offers only the shop\'s categories and refuses another shop
     $b = scShop('B')['vendor'];
     $mine = Category::create(['name' => 'Drinks', 'vendor_id' => $a->id]);
     $theirs = Category::create(['name' => 'Phones', 'vendor_id' => $b->id]);
-    scPanelAs($owner, $a);
+    shopCatPanelAs($owner, $a);
 
     $form = app(QuickProductForm::class);
 
@@ -92,7 +92,7 @@ test('bulk "move to category" refuses a category the shop does not own', functio
     $mine = Category::create(['name' => 'Drinks', 'vendor_id' => $a->id]);
     $theirs = Category::create(['name' => 'Phones', 'vendor_id' => $b->id]);
     $p = scProduct($a, $mine);
-    scPanelAs($owner, $a);
+    shopCatPanelAs($owner, $a);
 
     $page = Livewire::test(ListProducts::class)->instance();
 
@@ -165,7 +165,7 @@ test('the shop can choose where shoppers find a category, and its products move 
     $audio = Category::create(['name' => 'Audio']);
     $mine = Category::create(['name' => 'Ear things', 'vendor_id' => $a->id, 'market_category_id' => $phones->id]);
     $p = scProduct($a, $mine);
-    scPanelAs($owner, $a);
+    shopCatPanelAs($owner, $a);
 
     Livewire::test(ManageCategories::class)
         ->callTableAction('edit', $mine, ['market_category_id' => $audio->id])
@@ -181,7 +181,7 @@ test('the Categories screen shows only this shop\'s categories', function () {
     $mine = Category::create(['name' => 'Drinks', 'vendor_id' => $a->id]);
     $theirs = Category::create(['name' => 'Phones', 'vendor_id' => $b->id]);
     $market = Category::create(['name' => 'Market thing']);
-    scPanelAs($owner, $a);
+    shopCatPanelAs($owner, $a);
 
     Livewire::test(ManageCategories::class)
         ->assertCanSeeTableRecords([$mine])
@@ -190,7 +190,7 @@ test('the Categories screen shows only this shop\'s categories', function () {
 
 test('a category is added to this shop from the Categories screen', function () {
     ['owner' => $owner, 'vendor' => $a] = scShop('A');
-    scPanelAs($owner, $a);
+    shopCatPanelAs($owner, $a);
 
     Livewire::test(ManageCategories::class)
         ->callAction('create', ['name' => 'Snacks', 'sort' => 0, 'is_active' => true])
@@ -203,7 +203,7 @@ test('two shops may each have a category of the same name, but one shop not twic
     ['owner' => $owner, 'vendor' => $a] = scShop('A');
     $b = scShop('B')['vendor'];
     Category::create(['name' => 'Snacks', 'vendor_id' => $b->id]);
-    scPanelAs($owner, $a);
+    shopCatPanelAs($owner, $a);
 
     Livewire::test(ManageCategories::class)
         ->callAction('create', ['name' => 'Snacks', 'sort' => 0, 'is_active' => true])
@@ -217,7 +217,7 @@ test('deleting a category moves its products first', function () {
     $old = Category::create(['name' => 'Old', 'vendor_id' => $a->id]);
     $new = Category::create(['name' => 'New', 'vendor_id' => $a->id]);
     $p = scProduct($a, $old);
-    scPanelAs($owner, $a);
+    shopCatPanelAs($owner, $a);
 
     Livewire::test(ManageCategories::class)
         ->callTableAction('delete', $old, ['move_to' => $new->id])
@@ -233,7 +233,7 @@ test('a storekeeper without product editing can look but not change', function (
     $a->users()->attach($keeper->id);
     setPermissionsTeamId($a->id);
     $keeper->assignRole('storekeeper');
-    scPanelAs($keeper, $a);
+    shopCatPanelAs($keeper, $a);
 
     expect(CategoryResource::canCreate())->toBeFalse();
 });
