@@ -247,10 +247,31 @@ test('profit and stock-at-cost are refused without view_cost_price, and answered
         // Revenue is theirs to see.
         ->and(scopingRun($manager, $ctx['vendor'], new SalesSummaryQuery, $scope)['revenue'])->toBe(5000.0);
 
-    Role::where('name', 'store_admin')->where('team_id', $ctx['vendor']->id)->first()->givePermissionTo('view_cost_price');
+    Role::where('name', 'store_admin')->where('team_id', $ctx['vendor']->id)->first()->givePermissionTo(['view_cost_price', 'view_profit']);
     app(PermissionRegistrar::class)->forgetCachedPermissions();
 
     expect(scopingRun($manager->fresh(), $ctx['vendor'], new ProfitQuery, $scope)['has_data'])->toBeTrue();
+});
+
+test('the chat never tells a role a figure its screens hide: sales totals, profit, stock value', function () {
+    $ctx = scopingVendor();
+    $staff = scopingStaff($ctx['vendor'], 'store_admin', [$ctx['main']], ['use_ai_assistant', 'view_cost_price']);
+    scopingSale($ctx['main'], $ctx['owner'], 4000);
+    $role = Role::where('name', 'store_admin')->where('team_id', $ctx['vendor']->id)->first();
+    $ask = fn (BaseAssistantQuery $q) => scopingRun($staff->fresh(), $ctx['vendor'], $q, ['store_id' => $ctx['main']->id]);
+
+    // Cost prices alone do not show profit.
+    expect($ask(new SalesSummaryQuery)['has_data'])->toBeTrue()
+        ->and($ask(new ProfitQuery)['reason'])->toBe('no_access')
+        ->and($ask(new StockValueQuery)['has_data'])->toBeTrue();
+
+    setPermissionsTeamId($ctx['vendor']->id);
+    $role->revokePermissionTo(['view_sales_totals', 'view_stock_value']);
+    app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+    foreach ([new SalesSummaryQuery, new ProfitQuery, new StockValueQuery] as $query) {
+        expect($ask($query)['reason'])->toBe('no_access');
+    }
 });
 
 test('owner-only data stays owner-only whatever the role holds', function () {

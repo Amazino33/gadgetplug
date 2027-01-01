@@ -8,6 +8,7 @@ use App\Models\OrderItemStoreAllocation;
 use App\Models\PosSale;
 use App\Models\Store;
 use App\Services\Assistant\ReportedSales;
+use App\Support\Visibility;
 use Carbon\CarbonInterface;
 
 /**
@@ -27,6 +28,12 @@ class ProfitQuery extends BaseAssistantQuery
     public function costSensitive(): bool
     {
         return true;
+    }
+
+    /** @return array<int, string> */
+    public function visibility(): array
+    {
+        return [Visibility::SALES_TOTALS, Visibility::PROFIT];
     }
 
     public function supportsAggregate(): bool

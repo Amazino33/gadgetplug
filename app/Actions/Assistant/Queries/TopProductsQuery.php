@@ -7,6 +7,7 @@ namespace App\Actions\Assistant\Queries;
 use App\Models\OrderItemStoreAllocation;
 use App\Models\PosSaleItem;
 use App\Models\Product;
+use App\Support\Visibility;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 
@@ -16,6 +17,12 @@ class TopProductsQuery extends BaseAssistantQuery
     public function requiredPermission(): ?string
     {
         return 'view_inventory_reports';
+    }
+
+    /** @return array<int, string> */
+    public function visibility(): array
+    {
+        return [Visibility::SALES_TOTALS];
     }
 
     public function supportsAggregate(): bool

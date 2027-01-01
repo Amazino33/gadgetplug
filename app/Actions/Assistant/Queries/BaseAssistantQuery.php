@@ -48,6 +48,18 @@ abstract class BaseAssistantQuery
     }
 
     /**
+     * What the person's role must be allowed to SEE as well (App\Support\
+     * Visibility: profit, sales totals, stock value), so the chat never tells
+     * someone a figure their screens hide.
+     *
+     * @return array<int, string>
+     */
+    public function visibility(): array
+    {
+        return [];
+    }
+
+    /**
      * Data whose panel screen is owner-only (supplier payables, affiliate
      * commissions): no role can be granted it.
      */
@@ -128,7 +140,7 @@ abstract class BaseAssistantQuery
     public function mayBeAskedBy(?AssistantScope $access): bool
     {
         if (! $access) {
-            return $this->requiredPermission() === null && ! $this->ownerOnly() && ! $this->costSensitive();
+            return $this->requiredPermission() === null && $this->visibility() === [] && ! $this->ownerOnly() && ! $this->costSensitive();
         }
 
         if ($this->ownerOnly() && ! $access->isOwner()) {
@@ -137,6 +149,12 @@ abstract class BaseAssistantQuery
 
         if ($this->costSensitive() && ! $access->canSeeCost()) {
             return false;
+        }
+
+        foreach ($this->visibility() as $figure) {
+            if (! $access->can($figure)) {
+                return false;
+            }
         }
 
         $permission = $this->requiredPermission();

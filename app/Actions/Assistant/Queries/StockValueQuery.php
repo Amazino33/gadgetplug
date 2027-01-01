@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Actions\Assistant\Queries;
 
 use App\Services\Inventory\StoreStockMetrics;
+use App\Support\Visibility;
 use Carbon\CarbonInterface;
 
 /**
@@ -26,6 +27,12 @@ class StockValueQuery extends BaseAssistantQuery
     public function costSensitive(): bool
     {
         return true;
+    }
+
+    /** @return array<int, string> */
+    public function visibility(): array
+    {
+        return [Visibility::STOCK_VALUE];
     }
 
     public function supportsAggregate(): bool

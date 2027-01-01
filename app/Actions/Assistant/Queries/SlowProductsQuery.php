@@ -8,6 +8,7 @@ use App\Models\OrderItemStoreAllocation;
 use App\Models\PosSaleItem;
 use App\Models\ProductStoreStock;
 use App\Models\Store;
+use App\Support\Visibility;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 
@@ -17,6 +18,12 @@ class SlowProductsQuery extends BaseAssistantQuery
     public function requiredPermission(): ?string
     {
         return 'view_inventory_reports';
+    }
+
+    /** @return array<int, string> */
+    public function visibility(): array
+    {
+        return [Visibility::SALES_TOTALS];
     }
 
     public function supportsAggregate(): bool

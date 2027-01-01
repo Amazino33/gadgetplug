@@ -8,6 +8,7 @@ use App\Models\OrderItemStoreAllocation;
 use App\Models\PosSale;
 use App\Models\Store;
 use App\Services\Assistant\ReportedSales;
+use App\Support\Visibility;
 use Carbon\CarbonInterface;
 
 /**
@@ -20,6 +21,12 @@ class SalesSummaryQuery extends BaseAssistantQuery
     public function requiredPermission(): ?string
     {
         return 'view_inventory_reports';
+    }
+
+    /** @return array<int, string> */
+    public function visibility(): array
+    {
+        return [Visibility::SALES_TOTALS];
     }
 
     public function supportsAggregate(): bool
