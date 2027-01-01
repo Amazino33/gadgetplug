@@ -1,8 +1,8 @@
 {
-  "../gadgetplug-search/node_modules/@zxing/browser/esm/index.js": {
+  "../gadgetplug/node_modules/@zxing/browser/esm/index.js": {
     "file": "assets/index-B2ZkNDM-.js",
     "name": "index",
-    "src": "../gadgetplug-search/node_modules/@zxing/browser/esm/index.js",
+    "src": "../gadgetplug/node_modules/@zxing/browser/esm/index.js",
     "isDynamicEntry": true
   },
   "_CameraScanner-BCrX3gEz.js": {
@@ -12,7 +12,7 @@
       "_index-CQU_vRyP.js"
     ],
     "dynamicImports": [
-      "../gadgetplug-search/node_modules/@zxing/browser/esm/index.js"
+      "../gadgetplug/node_modules/@zxing/browser/esm/index.js"
     ]
   },
   "_ModalShell-CKOSOU6W.js": {
@@ -40,7 +40,7 @@
     ]
   },
   "resources/css/filament/admin/theme.css": {
-    "file": "assets/theme-7JJPQGRL.css",
+    "file": "assets/theme-CM5shTAv.css",
     "src": "resources/css/filament/admin/theme.css",
     "isEntry": true,
     "name": "theme",
@@ -49,7 +49,7 @@
     ]
   },
   "resources/css/filament/vendor/theme.css": {
-    "file": "assets/theme-RCeByCfw.css",
+    "file": "assets/theme-D7t9gr_T.css",
     "src": "resources/css/filament/vendor/theme.css"
   },
   "resources/fonts/poppins/poppins-500.woff2": {
@@ -86,7 +86,7 @@
     ]
   },
   "resources/js/pos/main.jsx": {
-    "file": "assets/main-DcI51lgo.js",
+    "file": "assets/main-DKEgfoZ3.js",
     "name": "main",
     "src": "resources/js/pos/main.jsx",
     "isEntry": true,
@@ -105,7 +105,7 @@
     ]
   },
   "resources/js/product-quick-form.js": {
-    "file": "assets/product-quick-form-B8R9IBLP.js",
+    "file": "assets/product-quick-form-DAIdofp7.js",
     "name": "product-quick-form",
     "src": "resources/js/product-quick-form.js",
     "isEntry": true
@@ -159,7 +159,7 @@
       "_CameraScanner-BCrX3gEz.js"
     ],
     "dynamicImports": [
-      "../gadgetplug-search/node_modules/@zxing/browser/esm/index.js"
+      "../gadgetplug/node_modules/@zxing/browser/esm/index.js"
     ],
     "css": [
       "assets/main-DoSOKQJe.css"
