@@ -25,6 +25,7 @@ class FixPackCostsCommand extends Command
         {--min-ratio=2 : A cost per piece must be at least this many times its selling price to be corrected}
         {--set=* : Use this cost for a batch instead of the guess, as BATCH_ID=COST (e.g. --set=812=500)}
         {--skip=* : Leave this batch id alone}
+        {--use-cost-price : A batch or sale dearer than the piece sells for takes the cost price the product shows now, when that is below the selling price}
         {--apply : Make the changes. Without it, only the plan is shown}
         {--force : With --apply, do not ask to confirm}';
 
@@ -56,6 +57,7 @@ class FixPackCostsCommand extends Command
             productIds: array_map('intval', (array) $this->option('product')),
             overrides: $overrides,
             skipLayers: array_map('intval', (array) $this->option('skip')),
+            useCostPrice: (bool) $this->option('use-cost-price'),
         );
 
         $apply = (bool) $this->option('apply');

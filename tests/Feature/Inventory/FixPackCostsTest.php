@@ -244,3 +244,31 @@ it('leaves a line alone when it holds the same cost as a skipped batch, so a lat
         ->and((float) $line->fresh()->line_cost)->toBe(8400.0)
         ->and((float) $ctx['product']->fresh()->cost_price)->toBe(700.0);
 });
+
+it('with --use-cost-price, gives a batch the owner already corrected on the product that cost', function () {
+    $ctx = profitShop();
+    [$dear] = batches($ctx, [[24, 1500]]); // 1.7×: no pack guess, left to check by hand
+    ringUp($ctx, $ctx['piece'], 2, 900);
+    expect((float) PosSaleItem::sole()->line_cost)->toBe(3000.0);
+
+    fixPackCosts($ctx, ['--apply' => true, '--force' => true])->assertSuccessful();
+    expect((float) $dear->fresh()->unit_cost)->toBe(1500.0);
+
+    // The product says ₦750 a piece.
+    fixPackCosts($ctx, ['--apply' => true, '--force' => true, '--use-cost-price' => true])->assertSuccessful();
+
+    $line = PosSaleItem::sole();
+    expect((float) $dear->fresh()->unit_cost)->toBe(750.0)
+        ->and((float) $line->line_cost)->toBe(1500.0)
+        ->and((float) $line->line_profit)->toBe(300.0);
+});
+
+it('with --use-cost-price, leaves a batch alone when the product cost is still too high itself', function () {
+    $ctx = profitShop();
+    [$dear] = batches($ctx, [[24, 1500]]);
+    DB::table('products')->where('id', $ctx['product']->id)->update(['cost_price' => 1500]);
+
+    fixPackCosts($ctx, ['--apply' => true, '--force' => true, '--use-cost-price' => true])->assertSuccessful();
+
+    expect((float) $dear->fresh()->unit_cost)->toBe(1500.0);
+});

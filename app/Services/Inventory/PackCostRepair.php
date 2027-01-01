@@ -60,6 +60,7 @@ final class PackCostRepair
         private readonly array $productIds = [],
         private readonly array $overrides = [],
         private readonly array $skipLayers = [],
+        private readonly bool $useCostPrice = false,
     ) {}
 
     /**
@@ -142,6 +143,13 @@ final class PackCostRepair
     public function planProduct(Product $product): array
     {
         $price = (float) $product->price;
+
+        // With --use-cost-price: the product's cost price today, when it is a
+        // believable one (some cost, not above what one piece sells for).
+        $fixedCost = $this->useCostPrice && $product->cost_price !== null
+            && (float) $product->cost_price > 0 && (float) $product->cost_price <= $price
+            ? round((float) $product->cost_price, 2)
+            : null;
         $units = DB::table('product_units')
             ->where('product_id', $product->id)
             ->where('is_base', false)
@@ -195,6 +203,16 @@ final class PackCostRepair
                 $newCost[$layer->id] = round((float) $this->overrides[$layer->id], 2);
                 $decided[self::key($old)] = ['cost' => $newCost[$layer->id], 'pack' => 'set by hand'];
                 $plan['layers'][] = $row + ['new' => $newCost[$layer->id], 'pack' => 'set by hand'];
+
+                continue;
+            }
+
+            // The owner has already put the right cost on the product: a
+            // batch dearer than the piece sells for takes that cost.
+            if ($fixedCost !== null && $old > $price && $old > $fixedCost) {
+                $newCost[$layer->id] = $fixedCost;
+                $decided[self::key($old)] = ['cost' => $fixedCost, 'pack' => 'cost price now'];
+                $plan['layers'][] = $row + ['new' => $fixedCost, 'pack' => 'cost price now'];
 
                 continue;
             }
@@ -308,7 +326,7 @@ final class PackCostRepair
                 ->orWhere(fn ($x) => $x->where('i.cost_source', 'batch')->whereIn('s.store_id', $unmatchedStores ?: [0])))
             ->orderBy('i.id')
             ->get(['i.id', 'i.quantity', 'i.net_total', 'i.line_cost', 'i.cost_source', 's.reference'])
-            ->each(function ($line) use (&$plan, &$changedLines, $price, $units, $decided, $left) {
+            ->each(function ($line) use (&$plan, &$changedLines, $price, $units, $decided, $left, $fixedCost) {
                 if (isset($changedLines[$line->id])) {
                     return;
                 }
@@ -323,6 +341,13 @@ final class PackCostRepair
 
                 $soldEach = (float) $line->net_total > 0 ? (float) $line->net_total / $qty : $price;
                 $guess = $decided[$each] ?? $this->guess((float) $line->line_cost / $qty, $soldEach, $units);
+
+                // Costed at more than it sold for, with a believable cost on
+                // the product now: that cost, when asked to use it.
+                if (($guess === null || isset($guess['unsure'])) && $fixedCost !== null
+                    && (float) $line->line_cost / $qty > $soldEach && (float) $line->line_cost / $qty > $fixedCost) {
+                    $guess = ['cost' => $fixedCost, 'pack' => 'cost price now'];
+                }
 
                 if ($guess === null || isset($guess['unsure'])) {
                     return;

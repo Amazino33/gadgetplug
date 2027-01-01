@@ -71,6 +71,10 @@ figures, is also saved as a CSV in `storage/app/pack-cost-fixes/`.
 - A wrong guess: give the right cost, `--set=BATCH_ID=COST` (repeatable).
 - A batch that is right as it is: `--skip=BATCH_ID` (repeatable).
 - A "Check by hand" batch you know the cost of: `--set=BATCH_ID=COST`.
+- Many products already corrected on the product form: `--use-cost-price`.
+  A batch, or a sale line, dearer than one piece sells for takes the cost
+  price the product shows now, when that cost is below the selling price. A
+  cost price that is still too high is ignored. `--set` still wins.
 
 ```bash
 # 3. Make the changes (asks to confirm).
