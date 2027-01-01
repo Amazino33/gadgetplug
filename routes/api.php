@@ -13,11 +13,13 @@ use App\Http\Controllers\Pos\PosSaleController;
 use App\Http\Controllers\Pos\PosSalesHistoryController;
 use App\Http\Controllers\Pos\PosSessionController;
 use App\Http\Controllers\Pos\PosSyncController;
+use App\Http\Controllers\Pos\PosTillStateController;
 use App\Http\Middleware\EnsurePosVendorAccess;
 use App\Http\Middleware\NoStoreApiResponse;
+use App\Http\Middleware\StampServerTime;
 use Illuminate\Support\Facades\Route;
 
-Route::prefix('pos')->middleware(NoStoreApiResponse::class)->group(function () {
+Route::prefix('pos')->middleware([NoStoreApiResponse::class, StampServerTime::class])->group(function () {
 
     // PIN auth — no token required
     Route::post('auth/login', [PosAuthController::class, 'login']);
@@ -41,11 +43,11 @@ Route::prefix('pos')->middleware(NoStoreApiResponse::class)->group(function () {
         Route::post('products/{productId}/search-shortcut', [PosProductController::class, 'learnSearch'])->whereNumber('productId');
 
         // Customers
-        Route::get('customers',       [PosCustomerController::class, 'index']);
-        Route::post('customers',      [PosCustomerController::class, 'store']);
+        Route::get('customers', [PosCustomerController::class, 'index']);
+        Route::post('customers', [PosCustomerController::class, 'store']);
         // The till's own copy of the shop's customers, kept for offline: all of
         // them a page at a time, then only what changed.
-        Route::get('customers/all',     [PosCustomerController::class, 'all']);
+        Route::get('customers/all', [PosCustomerController::class, 'all']);
         Route::get('customers/changes', [PosCustomerController::class, 'changes']);
         Route::patch('customers/{customer}', [PosCustomerController::class, 'update'])->whereNumber('customer');
 
@@ -118,6 +120,6 @@ Route::prefix('pos')->middleware(NoStoreApiResponse::class)->group(function () {
 
         // What this till still holds unsynced, reported on every sync tick.
         // Stock Take's approval screen warns while any is waiting.
-        Route::post('till-state', [App\Http\Controllers\Pos\PosTillStateController::class, 'store']);
+        Route::post('till-state', [PosTillStateController::class, 'store']);
     });
 });

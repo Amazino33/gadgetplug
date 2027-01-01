@@ -56,7 +56,7 @@
             <p class="text-amber-300 text-sm font-semibold">Next count not due yet</p>
             <p class="text-[#c9a06a] text-xs">
                 You counted recently. Your next count is due
-                <span class="font-semibold text-amber-200">{{ $nextDue->format('j M Y, g:ia') }}</span>
+                <span class="font-semibold text-amber-200">{{ $nextDue->setTimezone(config('reporting.timezone'))->format('j M Y, g:ia') }}</span>
                 ({{ $nextDue->diffForHumans() }}).
             </p>
             <p class="text-[#8a7a5c] text-xs pt-1">Ask a manager to authorise an earlier count.</p>
@@ -132,7 +132,7 @@
         <div class="flex items-center justify-between gap-3 bg-[#162016] border border-[#2a3a2a] rounded-xl px-4 py-3">
             <div class="min-w-0">
                 <p class="text-white text-sm font-medium truncate">{{ $entry->user->name }}</p>
-                <p class="text-[#5a7a5c] text-xs">Next count due {{ $entry->due->format('j M, g:ia') }}</p>
+                <p class="text-[#5a7a5c] text-xs">Next count due {{ $entry->due->setTimezone(config('reporting.timezone'))->format('j M, g:ia') }}</p>
             </div>
             @if($entry->authorized)
             <span class="shrink-0 text-sky-300 text-xs font-semibold">Authorised ✓</span>

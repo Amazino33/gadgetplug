@@ -18,6 +18,7 @@ import { db } from '../lib/db';
 import { pruneOldSales, recordSale } from '../lib/salesHistory';
 import { announceShift, cachedSession, closeShift } from '../lib/shift';
 import api from '../lib/api';
+import { formatShopDate, serverNow } from '../lib/clock';
 import Cart from '../components/Cart';
 import SearchBar from '../components/SearchBar';
 import SuspendedSalesModal from '../components/SuspendedSalesModal';
@@ -788,7 +789,12 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
             amount_tendered:         amountTendered,
             change_given:            Math.max(0, amountTendered - total),
             payments:                isSplit ? payments : null,
-            completed_at:            recoveredAt ?? new Date().toISOString(),
+            // A UTC instant on the server's clock, never this PC's: a till set
+            // to the wrong time or timezone would otherwise file the sale
+            // under the wrong day. The PC's own reading goes alongside, only
+            // so a wrong clock can be traced afterwards.
+            completed_at:            recoveredAt ?? serverNow().toISOString(),
+            device_recorded_at:      new Date().toISOString(),
         };
 
         let savedSale = { ...payload };
@@ -1448,7 +1454,7 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
                             <div className="mb-3 px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800">
                                 <span className="font-bold">Correcting an earlier sale.</span>{' '}
                                 This will be recorded on{' '}
-                                {new Date(recoveredAt).toLocaleDateString('en-NG', { day: 'numeric', month: 'short' })},
+                                {formatShopDate(recoveredAt, 'en-NG', { day: 'numeric', month: 'short' })},
                                 the day the goods left — not today.
                             </div>
                         )}

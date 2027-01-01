@@ -96,7 +96,7 @@
                 @endphp
 
                 <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                    Counted by {{ $stockCount->countedBy->name }} on {{ $stockCount->counted_at->format('d M Y, g:ia') }}.
+                    Counted by {{ $stockCount->countedBy->name }} on {{ $stockCount->counted_at->setTimezone(config('reporting.timezone'))->format('d M Y, g:ia') }}.
                 </p>
 
                 {{-- What has been decided about it. A count nobody has signed
@@ -116,7 +116,7 @@
                 @elseif ($stockCount->isApproved())
                     <p class="mt-2 rounded-lg bg-success-50 p-3 text-sm text-success-800 dark:bg-success-400/10 dark:text-success-400">
                         Signed off by {{ $stockCount->approvedBy?->name }}
-                        on {{ $stockCount->approved_at?->format('d M Y, g:ia') }} — stock corrected.
+                        on {{ $stockCount->approved_at?->setTimezone(config('reporting.timezone'))->format('d M Y, g:ia') }} — stock corrected.
                         @if ($stockCount->outcome === App\Models\PhysicalStockCount::OUTCOME_CHARGED)
                             The shortage is owed by {{ $stockCount->chargedTo?->name }}.
                         @elseif ($stockCount->outcome === App\Models\PhysicalStockCount::OUTCOME_WRITTEN_OFF)
@@ -449,7 +449,7 @@
                                 <span class="font-mono text-xs text-gray-500 dark:text-gray-400">{{ $statement->reference }}</span>
                                 <span class="ml-2">{{ \App\Support\Pos\BusinessDate::periodStartDate($statement->period_start, 'd M') }} – {{ \App\Support\Pos\BusinessDate::periodEndDate($statement->period_end, 'd M Y') }}</span>
                                 <span class="ml-2 text-xs text-gray-500 dark:text-gray-400">
-                                    by {{ $statement->generatedBy->name }}, {{ $statement->generated_at->format('d M, g:ia') }}
+                                    by {{ $statement->generatedBy->name }}, {{ $statement->generated_at->setTimezone(config('reporting.timezone'))->format('d M, g:ia') }}
                                 </span>
                             </div>
                             <div class="flex gap-3">

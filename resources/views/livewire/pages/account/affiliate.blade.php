@@ -1197,7 +1197,7 @@ new class extends Component {
                             <div class="px-5 md:px-6 py-3 flex items-center justify-between gap-3">
                                 <div>
                                     <div class="text-[12px] font-medium text-[#111] dark:text-[#e8f5e9]">{{ $tx->description ?? ucfirst($tx->type) }}</div>
-                                    <div class="text-[10px] text-brand-muted">{{ $tx->created_at->format('d M Y, g:ia') }}</div>
+                                    <div class="text-[10px] text-brand-muted">{{ $tx->created_at->setTimezone(config('reporting.timezone'))->format('d M Y, g:ia') }}</div>
                                 </div>
                                 <span class="font-montserrat font-bold text-[13px] {{ (float) $tx->amount >= 0 ? 'text-brand' : 'text-red-500' }}">
                                     {{ (float) $tx->amount >= 0 ? '+' : '' }}₦{{ number_format((float) $tx->amount, 2) }}

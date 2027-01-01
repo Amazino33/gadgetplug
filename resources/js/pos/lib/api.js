@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { recordServerTime } from './clock';
 
 const api = axios.create({
     baseURL: '/api/pos',
@@ -18,7 +19,24 @@ const api = axios.create({
 api.interceptors.request.use((config) => {
     const token = localStorage.getItem('pos_token');
     if (token) config.headers['Authorization'] = `Bearer ${token}`;
+    config.sentAt = Date.now();
     return config;
+});
+
+// Every reply carries the server's clock, refused or not. Measured on each one
+// so the till's correction tracks a PC clock that is changed mid-shift.
+const noteServerTime = (response) => {
+    const serverTime = response?.headers?.['x-server-time'];
+
+    if (serverTime) recordServerTime(serverTime, response.config?.sentAt);
+};
+
+api.interceptors.response.use((response) => {
+    noteServerTime(response);
+    return response;
+}, (error) => {
+    noteServerTime(error?.response);
+    return Promise.reject(error);
 });
 
 // The server could not tell which branch this till is in — a login from before

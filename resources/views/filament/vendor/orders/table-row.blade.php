@@ -38,7 +38,7 @@
         <p class="font-montserrat text-sm font-bold text-gray-900 dark:text-white">₦{{ number_format((float) $order->total_amount, 2) }}</p>
     </td>
     <td class="whitespace-nowrap py-3 px-4 text-xs text-gray-500 dark:text-gray-400">
-        {{ $order->created_at->format('d M Y, g:ia') }}
+        {{ $order->created_at->setTimezone(config('reporting.timezone'))->format('d M Y, g:ia') }}
     </td>
     <td class="py-3 px-4">
         <div class="flex items-center justify-end gap-1">

@@ -44,10 +44,10 @@ class ChargeCustomerDebtAction
                 : null;
 
             DebtToReview::firstOrCreate(['pos_sale_id' => $sale->id], [
-                'vendor_id'  => $sale->vendor_id,
-                'store_id'   => $sale->store_id,
-                'amount'     => $amount,
-                'sent_name'  => $text('name', 100),
+                'vendor_id' => $sale->vendor_id,
+                'store_id' => $sale->store_id,
+                'amount' => $amount,
+                'sent_name' => $text('name', 100),
                 'sent_phone' => $text('phone', 50),
             ]);
 

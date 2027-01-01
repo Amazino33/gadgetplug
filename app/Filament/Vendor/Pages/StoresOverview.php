@@ -9,8 +9,10 @@ use App\Models\Store;
 use App\Services\ActiveStore;
 use App\Services\Inventory\StoreStockMetrics;
 use App\Services\Reporting\StoreSalesQuery;
+use App\Support\Pos\BusinessDate;
 use BackedEnum;
 use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use Filament\Pages\Page;
 use Illuminate\Support\Collection;
 use UnitEnum;
@@ -72,6 +74,21 @@ class StoresOverview extends Page
     }
 
     /**
+     * The window the comparison covers, as whole Lagos days converted to UTC.
+     *
+     * @return array{0: CarbonInterface, 1: CarbonInterface}
+     */
+    private function period(): array
+    {
+        $today = BusinessDate::today();
+
+        return [
+            BusinessDate::boundsFor(CarbonImmutable::parse($today)->subDays(self::PERIOD_DAYS))[0],
+            BusinessDate::boundsFor($today)[1],
+        ];
+    }
+
+    /**
      * One row per branch, plus the totals across them.
      *
      * @return array{rows: array<int, array<string, mixed>>, totals: array<string, mixed>}
@@ -82,8 +99,7 @@ class StoresOverview extends Page
         $stores = $this->stores();
         $metrics = StoreStockMetrics::forStores($stores->pluck('id'));
 
-        $from = CarbonImmutable::now()->subDays(self::PERIOD_DAYS)->startOfDay();
-        $to = CarbonImmutable::now()->endOfDay();
+        [$from, $to] = $this->period();
 
         $rows = $stores->map(function (Store $store) use ($vendorId, $metrics, $from, $to) {
             $m = $metrics[$store->id] ?? StoreStockMetrics::empty();
@@ -129,8 +145,7 @@ class StoresOverview extends Page
     public function unattributedSales(): float
     {
         $vendorId = filament()->getTenant()->id;
-        $from = CarbonImmutable::now()->subDays(self::PERIOD_DAYS)->startOfDay();
-        $to = CarbonImmutable::now()->endOfDay();
+        [$from, $to] = $this->period();
 
         $vendorWide = StoreSalesQuery::totals($vendorId, null, $from, $to)['revenue'];
         $perStore = collect($this->comparison()['rows'])->sum('sales_revenue');

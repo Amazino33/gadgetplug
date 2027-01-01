@@ -22,6 +22,7 @@ use App\Services\Pos\SaleLineResolver;
 use App\Services\Pos\SyncRejectionLog;
 use App\Support\Pos\SaleTenders;
 use App\Support\Quantity;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -34,6 +35,26 @@ class PosSyncController extends Controller
      * Accept a batch of offline sales collected in IndexedDB and persist them.
      * Each sale carries a client-generated `offline_id` so we can deduplicate.
      */
+    /**
+     * When a queued sale was rung, as a UTC instant.
+     *
+     * The till sends its clock already corrected against this server's, as an
+     * ISO instant. Converted to UTC here rather than handed to the model as a
+     * string: Eloquent keeps a string's wall-clock digits and drops its offset,
+     * so "10:00+01:00" would be stored as 10:00 UTC, an hour late.
+     *
+     * A sale cannot have been rung after it reached the server. One stamped in
+     * the future came from a till whose clock runs fast, and is held to the
+     * moment it arrived.
+     */
+    private static function soldAt(string $value): CarbonImmutable
+    {
+        $at = CarbonImmutable::parse($value)->utc();
+        $now = CarbonImmutable::now('UTC');
+
+        return $at->greaterThan($now) ? $now : $at;
+    }
+
     /**
      * A queued sale's money worked out again from lines repriced at the
      * catalogue price: subtotal from the lines, the till's own cart discount,
@@ -68,6 +89,9 @@ class PosSyncController extends Controller
             'sales.*.discount_amount' => 'nullable|numeric|min:0',
             'sales.*.amount_tendered' => 'nullable|numeric|min:0',
             'sales.*.completed_at' => 'required|date',
+            // The till's own uncorrected clock at the same moment, kept only
+            // for auditing. Absent from tills built before it was sent.
+            'sales.*.device_recorded_at' => 'nullable|date',
             // Recorded by the till when the sale was rung. Absent only on a
             // sale queued before the till started recording them.
             'sales.*.store_id' => 'nullable|integer',
@@ -205,7 +229,7 @@ class PosSyncController extends Controller
                 // off, so the debt is kept rather than lost. Only noted.
                 if (! ($vendor->pos_debt_enabled ?? true) && SaleTenders::hasDebt($payload['payment_method'], $payload['payments'] ?? null)) {
                     Log::warning('A credit sale synced from a shop that has credit switched off.', [
-                        'vendor_id'  => $vendor->id,
+                        'vendor_id' => $vendor->id,
                         'offline_id' => $payload['offline_id'],
                     ]);
                 }
@@ -236,7 +260,10 @@ class PosSyncController extends Controller
                         'status' => 'completed',
                         'synced' => true,
                         'synced_at' => now(),
-                        'completed_at' => $payload['completed_at'],
+                        'completed_at' => self::soldAt($payload['completed_at']),
+                        'client_recorded_at' => CarbonImmutable::parse(
+                            $payload['device_recorded_at'] ?? $payload['completed_at'],
+                        )->utc(),
                     ]);
 
                     $savedSale = $sale;
@@ -338,7 +365,7 @@ class PosSyncController extends Controller
                             // recorded. This path never did, so every synced
                             // sale was costed at the product's cost instead.
                             $saleItem->update([
-                                'cost_total'     => $ledger->cost_total,
+                                'cost_total' => $ledger->cost_total,
                                 'cost_estimated' => $adjustStock->lastUncostedUnits > 0,
                             ]);
                         }

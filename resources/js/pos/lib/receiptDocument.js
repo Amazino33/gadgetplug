@@ -29,6 +29,7 @@ import { formatQty, hasHalf } from './halves';
 // offline receipt look different from the online one. Built into /build/,
 // which the service worker keeps, so it is on the device after the first load.
 import { owedOn } from './payment';
+import { formatInShopTime, formatShopDate, formatShopTime, serverNow } from './clock';
 import poppins500 from '../../../fonts/poppins/poppins-500.woff2?url';
 import poppins600 from '../../../fonts/poppins/poppins-600.woff2?url';
 import poppins700 from '../../../fonts/poppins/poppins-700.woff2?url';
@@ -399,11 +400,12 @@ export function receiptHtml(sale, config = {}) {
     if (settings.show_datetime !== false) {
         // The sale's own time, never the clock. Rendering `new Date()` here is
         // what made a reprint of yesterday's sale come out stamped today.
-        const parsed = new Date(sale.completed_at ?? Date.now());
-        const soldAt = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+        // Printed on the shop's clock, not whatever timezone this PC is set to.
+        const parsed = new Date(sale.completed_at ?? serverNow());
+        const soldAt = Number.isNaN(parsed.getTime()) ? serverNow() : parsed;
 
-        parts.push(row('Date', soldAt.toLocaleDateString('en-GB')));
-        parts.push(row('Time', soldAt.toLocaleTimeString('en-NG', {
+        parts.push(row('Date', formatShopDate(soldAt, 'en-GB')));
+        parts.push(row('Time', formatShopTime(soldAt, 'en-NG', {
             hour: 'numeric', minute: '2-digit', hour12: true,
         }).toUpperCase()));
     }
@@ -539,13 +541,14 @@ export function zReportHtml(report, session = {}, config = {}) {
     parts.push('<p class="store-branch al-center">Z-Report</p>', '<hr>');
 
     if (session.opened_at) {
-        parts.push(row('Session opened', session.opened_at));
+        // The server sends a UTC instant; anything else is printed as given.
+        parts.push(row('Session opened', formatInShopTime(session.opened_at, 'en-GB') || session.opened_at));
     }
 
     if (report.generated_at) {
-        const at = new Date(report.generated_at);
-        if (!Number.isNaN(at.getTime())) {
-            parts.push(row('Generated', at.toLocaleString('en-GB')));
+        const at = formatInShopTime(report.generated_at, 'en-GB');
+        if (at) {
+            parts.push(row('Generated', at));
         }
     }
 

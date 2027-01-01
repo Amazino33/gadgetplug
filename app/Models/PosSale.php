@@ -52,6 +52,7 @@ class PosSale extends Model
         'synced' => 'boolean',
         'synced_at' => 'datetime',
         'completed_at' => 'datetime',
+        'client_recorded_at' => 'datetime',
         'loyalty_claimed_at' => 'datetime',
     ];
 
@@ -303,9 +304,9 @@ class PosSale extends Model
         $payments = $this->relationLoaded('payments') ? $this->payments : $this->payments()->get();
 
         if ($payments->isEmpty()) {
-            $isCash   = $this->payment_method === 'cash';
+            $isCash = $this->payment_method === 'cash';
             $received = $isCash ? (float) $this->amount_tendered : (float) $this->total;
-            $change   = $isCash ? (float) $this->change_given : 0.0;
+            $change = $isCash ? (float) $this->change_given : 0.0;
 
             return [new PaymentLine(
                 method: (string) $this->payment_method,
@@ -318,16 +319,16 @@ class PosSale extends Model
         }
 
         $overpaid = max(0.0, round((float) $payments->sum('amount') - (float) $this->total, 2));
-        $change   = min((float) $this->change_given, $overpaid);
+        $change = min((float) $this->change_given, $overpaid);
 
         return $payments
             ->sortBy('id')
             ->map(function (PosSalePayment $payment) use (&$change) {
                 $received = (float) $payment->amount;
-                $given    = 0.0;
+                $given = 0.0;
 
                 if ($payment->method === 'cash' && $change > 0) {
-                    $given  = min($change, $received);
+                    $given = min($change, $received);
                     $change = round($change - $given, 2);
                 }
 

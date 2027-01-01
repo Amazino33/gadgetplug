@@ -7,13 +7,21 @@ use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductStoreStock;
 use App\Models\Store;
+use App\Models\User;
 use App\Models\Vendor;
 use App\Observers\OrderObserver;
 use App\Observers\ProductObserver;
 use App\Observers\ProductStoreStockObserver;
 use App\Observers\StoreObserver;
 use App\Observers\VendorObserver;
+use App\Services\Assistant\AiClient;
+use App\Services\Assistant\ChatModel;
+use App\Services\Statements\Sending\StatementSender;
+use App\Services\Statements\Sending\WhatsAppStatementSender;
+use App\Support\RequestMemo;
 use Carbon\CarbonImmutable;
+use Filament\Forms\Components\TimePicker;
+use Filament\Support\Facades\FilamentTimezone;
 use Filament\Support\Facades\FilamentView;
 use Filament\View\PanelsRenderHook;
 use Illuminate\Auth\Events\Login;
@@ -25,6 +33,10 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
+use Spatie\Permission\Events\PermissionAttachedEvent;
+use Spatie\Permission\Events\PermissionDetachedEvent;
+use Spatie\Permission\Events\RoleAttachedEvent;
+use Spatie\Permission\Events\RoleDetachedEvent;
 use Spatie\Permission\Models\Role;
 
 class AppServiceProvider extends ServiceProvider
@@ -36,12 +48,12 @@ class AppServiceProvider extends ServiceProvider
     {
         // Ask GadgetPlug's model call, behind one interface (Phase 1.4). Resolved
         // through AiClient so a test (or another provider) can swap it there.
-        $this->app->bind(\App\Services\Assistant\ChatModel::class, fn ($app) => $app->make(\App\Services\Assistant\AiClient::class));
+        $this->app->bind(ChatModel::class, fn ($app) => $app->make(AiClient::class));
         // A fresh one per request (and per test): see RequestMemo.
-        $this->app->scoped(\App\Support\RequestMemo::class);
+        $this->app->scoped(RequestMemo::class);
         // How a finalised monthly statement is sent. WhatsApp today; email can
         // be another StatementSender later.
-        $this->app->bind(\App\Services\Statements\Sending\StatementSender::class, \App\Services\Statements\Sending\WhatsAppStatementSender::class);
+        $this->app->bind(StatementSender::class, WhatsAppStatementSender::class);
     }
 
     /**
@@ -50,22 +62,22 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         // Remembered answers (RequestMemo) that a change makes wrong are forgotten.
-        \App\Models\Vendor::saved(fn () => \App\Support\RequestMemo::get()->forget('owns:'));
-        \App\Models\Vendor::deleted(fn () => \App\Support\RequestMemo::get()->forget('owns:'));
-        \App\Models\Store::saved(fn () => \App\Support\RequestMemo::get()->forget('stores:'));
-        \App\Models\Store::deleted(fn () => \App\Support\RequestMemo::get()->forget('stores:'));
+        Vendor::saved(fn () => RequestMemo::get()->forget('owns:'));
+        Vendor::deleted(fn () => RequestMemo::get()->forget('owns:'));
+        Store::saved(fn () => RequestMemo::get()->forget('stores:'));
+        Store::deleted(fn () => RequestMemo::get()->forget('stores:'));
         foreach (['saved', 'deleted'] as $event) {
-            \App\Models\Vendor::$event(fn () => \App\Support\RequestMemo::get()->forget('branch:'));
-            \App\Models\Store::$event(fn () => \App\Support\RequestMemo::get()->forget('branch:'));
+            Vendor::$event(fn () => RequestMemo::get()->forget('branch:'));
+            Store::$event(fn () => RequestMemo::get()->forget('branch:'));
         }
         // Any role or permission given or taken (Spatie's events, switched on
         // in config/permission.php): remembered permission answers are wrong now.
-        \Illuminate\Support\Facades\Event::listen([
-            \Spatie\Permission\Events\RoleAttachedEvent::class,
-            \Spatie\Permission\Events\RoleDetachedEvent::class,
-            \Spatie\Permission\Events\PermissionAttachedEvent::class,
-            \Spatie\Permission\Events\PermissionDetachedEvent::class,
-        ], fn () => \App\Models\User::forgetRoleAnswers());
+        Event::listen([
+            RoleAttachedEvent::class,
+            RoleDetachedEvent::class,
+            PermissionAttachedEvent::class,
+            PermissionDetachedEvent::class,
+        ], fn () => User::forgetRoleAnswers());
 
         $this->configureDefaults();
         Order::observe(OrderObserver::class);
@@ -87,9 +99,9 @@ class AppServiceProvider extends ServiceProvider
         // Every panel: a tap that loads something shows it is loading — the
         // part being refreshed fades under three bouncing dots, and so does
         // the page when moving to another (resources/js/panel-loading.js).
-        \Filament\Support\Facades\FilamentView::registerRenderHook(
-            \Filament\View\PanelsRenderHook::HEAD_END,
-            fn (): string => \Illuminate\Support\Facades\Blade::render("@vite('resources/js/panel-loading.js')")
+        FilamentView::registerRenderHook(
+            PanelsRenderHook::HEAD_END,
+            fn (): string => Blade::render("@vite('resources/js/panel-loading.js')")
         );
         // Your existing HTTPS force code
         if (config('app.env') === 'production') {
@@ -127,6 +139,17 @@ class AppServiceProvider extends ServiceProvider
     protected function configureDefaults(): void
     {
         Date::use(CarbonImmutable::class);
+
+        // Times are stored in UTC but read by people in Lagos. Without this every
+        // date-time column and picker in both panels shows UTC, so a sale rung
+        // at 10:00 is listed at 09:00. Storage is untouched; only what Filament
+        // shows, and how it reads a time typed into a picker, moves to Lagos.
+        FilamentTimezone::set(config('reporting.timezone', 'Africa/Lagos'));
+
+        // A time of day with no date (quiet hours, a send time, the share
+        // window) is a wall-clock setting, not a moment, so it is kept exactly
+        // as typed rather than converted: 09:30 stays 09:30.
+        TimePicker::configureUsing(fn (TimePicker $picker) => $picker->timezone(config('app.timezone')));
 
         DB::prohibitDestructiveCommands(
             app()->isProduction(),

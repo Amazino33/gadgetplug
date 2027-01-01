@@ -88,8 +88,8 @@ class PublicReceiptController extends Controller
         }
 
         // Counted from the sales themselves, so a voided visit never stamps the card.
-        $visits   = (int) CustomerStats::find((int) $sale->vendor_id, (int) $sale->customer_id, withTrashed: true)?->visits;
-        $goal     = max(1, (int) $settings->loyalty_goal);
+        $visits = (int) CustomerStats::find((int) $sale->vendor_id, (int) $sale->customer_id, withTrashed: true)?->visits;
+        $goal = max(1, (int) $settings->loyalty_goal);
         $position = $visits % $goal;
         $toGo = $position === 0 && $visits > 0 ? 0 : $goal - $position;
 
@@ -130,7 +130,8 @@ class PublicReceiptController extends Controller
             'sale' => $sale,
             'vendor' => $vendor,
             'settings' => $settings,
-            'soldAt' => $sale->completed_at ?? $sale->created_at,
+            // Stored in UTC; shown on the shop's clock.
+            'soldAt' => ($sale->completed_at ?? $sale->created_at)->setTimezone(config('reporting.timezone', 'Africa/Lagos')),
             'items' => $sale->items->map(fn ($item) => [
                 'name' => $item->product_name,
                 // "1 Crate × ₦9,700" and "1½ Crate × ₦10,100" — see

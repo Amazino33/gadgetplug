@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import api from '../lib/api';
+import { formatShopDate } from '../lib/clock';
 
 export default function ProcurementsModal({ isOpen, onClose, vendorId }) {
     const [procurements, setProcurements] = useState([]);
@@ -86,7 +87,7 @@ export default function ProcurementsModal({ isOpen, onClose, vendorId }) {
                                                 <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-700 uppercase tracking-wide">Pending</span>
                                             </div>
                                             <div className="text-xs text-gray-500 mt-1">
-                                                Created by {proc.creator_name} • {new Date(proc.created_at).toLocaleDateString()}
+                                                Created by {proc.creator_name} • {formatShopDate(proc.created_at, 'en-NG')}
                                             </div>
                                         </div>
                                         <button 

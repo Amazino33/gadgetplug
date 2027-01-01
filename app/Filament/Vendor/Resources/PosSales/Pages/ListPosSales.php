@@ -2,14 +2,15 @@
 
 namespace App\Filament\Vendor\Resources\PosSales\Pages;
 
-use App\Support\Visibility;
 use App\Filament\Vendor\Actions\ExportPosSalesAction;
 use App\Filament\Vendor\Resources\PosSales\PosSaleResource;
 use App\Models\PosSale;
+use App\Support\Pos\BusinessDate;
+use App\Support\Visibility;
+use Carbon\CarbonInterface;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Schemas\Components\Tabs\Tab;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Number;
 
 class ListPosSales extends ListRecords
@@ -113,14 +114,16 @@ class ListPosSales extends ListRecords
      * then simply means "no date bound" — the same thing the filter itself
      * would do.
      *
-     * @return array{0: ?Carbon, 1: ?Carbon}
+     * @return array{0: ?CarbonInterface, 1: ?CarbonInterface}
      */
     private function activePeriod(): array
     {
         $state = $this->getTableFilterState('period') ?? [];
 
-        $from = ($state['from'] ?? null) ? Carbon::parse($state['from'])->startOfDay() : null;
-        $until = ($state['until'] ?? null) ? Carbon::parse($state['until'])->endOfDay() : null;
+        // The same Lagos-day bounds the table's own filter uses, so a tab's
+        // takings and the rows beneath it cover the same sales.
+        $from = ($state['from'] ?? null) ? BusinessDate::boundsFor($state['from'])[0] : null;
+        $until = ($state['until'] ?? null) ? BusinessDate::boundsFor($state['until'])[1] : null;
 
         return [$from, $until];
     }

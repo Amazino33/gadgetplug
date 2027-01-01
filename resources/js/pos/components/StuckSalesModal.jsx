@@ -1,3 +1,4 @@
+import { formatInShopTime } from '../lib/clock';
 import { fmt } from '../lib/format';
 import { db } from '../lib/db';
 import { takeBackRefusedSale } from '../lib/salesHistory';
@@ -54,7 +55,7 @@ export default function StuckSalesModal({ sales, onClose, onRetried, onReturnToC
                                         {sale.items.map((i) => `${i.product_name} x${i.quantity}`).join(', ')}
                                     </p>
                                     <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                                        {new Date(sale.completed_at).toLocaleString('en-NG')} · {fmt(sale.total)}
+                                        {formatInShopTime(sale.completed_at, 'en-NG')} · {fmt(sale.total)}
                                     </p>
                                     <p className="text-xs font-medium text-red-700 dark:text-red-400 mt-1">
                                         {sale.sync_error || 'Rejected by the server.'}

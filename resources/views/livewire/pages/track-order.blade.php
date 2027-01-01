@@ -263,7 +263,7 @@ new class extends Component {
                             {{ $stage['label'] }}
                         </p>
                         @if($isDone && $loop->first)
-                            <p class="text-[11px] text-brand-muted mt-0.5">{{ $order->created_at->format('d M Y · g:ia') }}</p>
+                            <p class="text-[11px] text-brand-muted mt-0.5">{{ $order->created_at->setTimezone(config('reporting.timezone'))->format('d M Y · g:ia') }}</p>
                         @elseif($isActive)
                             <p class="text-[11px] text-blue-500 dark:text-blue-400 mt-0.5">In progress…</p>
                         @endif

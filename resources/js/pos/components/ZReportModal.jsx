@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { printDocument } from '../lib/printDocument';
 import { zReportHtml } from '../lib/receiptDocument';
 import { vendorSettings, cashierName } from '../lib/vendorSettings';
+import { formatInShopTime } from '../lib/clock';
 import { fmt } from '../lib/format';
 import api from '../lib/api';
 
@@ -101,7 +102,7 @@ export default function ZReportModal({ session, onClose }) {
                         <>
                             <p className="mb-4 text-center text-xs text-gray-400">
                                 {report.report_date ? `${String(report.report_date).slice(0, 10)} · ` : ''}
-                                {report.transaction_count ?? 0} sale(s) · {new Date(report.generated_at).toLocaleString('en-NG')}
+                                {report.transaction_count ?? 0} sale(s) · {formatInShopTime(report.generated_at, 'en-NG')}
                             </p>
 
                             <div className="space-y-3">

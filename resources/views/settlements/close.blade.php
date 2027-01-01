@@ -49,7 +49,7 @@
     </p>
     <p class="ref">
         {{ $close->reference }} · closed by {{ $close->closedBy->name }}
-        on {{ $close->closed_at->format('d M Y, g:ia') }}
+        on {{ $close->closed_at->setTimezone(config('reporting.timezone'))->format('d M Y, g:ia') }}
     </p>
 
     {{-- The number the whole page exists to produce, given its own box so
@@ -320,7 +320,7 @@
     @endif
 
     <p class="ref" style="margin-top:14px">
-        Figures frozen at {{ $close->closed_at->format('d M Y, g:ia') }}. Nothing about completed
+        Figures frozen at {{ $close->closed_at->setTimezone(config('reporting.timezone'))->format('d M Y, g:ia') }}. Nothing about completed
         sales was locked by closing — a correction dated inside this period can still land, and it
         will not change this copy. Run the live view to see where things now stand.
     </p>

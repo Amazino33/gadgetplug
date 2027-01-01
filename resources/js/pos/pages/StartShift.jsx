@@ -4,6 +4,7 @@ import CashUpModal from '../components/CashUpModal';
 import {
     announceShift, businessDate, closeShift, fetchMissingDays, missingDaysFor, openShift, shiftForMissingDay,
 } from '../lib/shift';
+import { TIMEZONE, serverNow } from '../lib/clock';
 import { fmt } from '../lib/format';
 
 /**
@@ -322,10 +323,10 @@ function dayLabel(date) {
     }).format(new Date(`${date}T12:00:00Z`));
 }
 
-function timeGreeting(at = new Date()) {
+function timeGreeting(at = serverNow()) {
     const hour = Number(
         new Intl.DateTimeFormat('en-GB', {
-            timeZone: 'Africa/Lagos',
+            timeZone: TIMEZONE,
             hour: '2-digit',
             hour12: false,
         }).format(at),

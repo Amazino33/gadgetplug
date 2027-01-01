@@ -141,7 +141,7 @@
                                 @endif
                                 <p class="text-xs text-gray-400">
                                     {{ $entry->creator?->name ?? 'Unknown' }},
-                                    {{ $entry->created_at?->format('d M Y, g:ia') }}
+                                    {{ $entry->created_at?->setTimezone(config('reporting.timezone'))->format('d M Y, g:ia') }}
                                 </p>
                             </td>
                             <td class="px-3 py-2 text-right align-top tabular-nums">{{ $money($entry->amount) }}</td>

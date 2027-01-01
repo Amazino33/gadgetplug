@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { formatShopDate, formatShopTime, serverNow } from '../lib/clock';
 import { fmt } from '../lib/format';
 import { printDocument } from '../lib/printDocument';
 import { receiptHtml } from '../lib/receiptDocument';
@@ -37,12 +38,12 @@ export default function ReceiptModal({ sale, onNewSale, isReprint = false }) {
     // The sale's own time, not the clock. Reading `new Date()` here meant a
     // reprint of yesterday's sale was stamped, on screen and on paper, today.
     const soldAt = (() => {
-        const parsed = new Date(sale.completed_at ?? Date.now());
+        const parsed = new Date(sale.completed_at ?? serverNow());
 
-        return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+        return Number.isNaN(parsed.getTime()) ? serverNow() : parsed;
     })();
-    const dateStr = soldAt.toLocaleDateString('en-NG', { day: '2-digit', month: 'short', year: 'numeric' });
-    const timeStr = soldAt.toLocaleTimeString('en-NG', { hour: '2-digit', minute: '2-digit' });
+    const dateStr = formatShopDate(soldAt, 'en-NG', { day: '2-digit', month: 'short', year: 'numeric' });
+    const timeStr = formatShopTime(soldAt, 'en-NG', { hour: '2-digit', minute: '2-digit' });
 
     // VAT is a per-vendor setting. This line read a hardcoded 7.5% and printed
     // it whether or not the store charges VAT at all, or charges it at another

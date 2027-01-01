@@ -1,5 +1,6 @@
 import { db } from './db';
 import api from './api';
+import { TIMEZONE, serverNow } from './clock';
 
 /**
  * The cashier's trading day: opened with a counted float, closed with a counted
@@ -22,12 +23,13 @@ import api from './api';
  * A sale at 00:30 in Lagos belongs to the day the shopkeeper thinks it does,
  * and the server keys the whole reconciliation on that. A till left on UTC —
  * or carried across a border — would otherwise open a second shift for a day
- * the server considers already started.
+ * the server considers already started. Read off the server-corrected clock,
+ * so a PC whose time is simply wrong opens the right day as well.
  */
-export const TIMEZONE = 'Africa/Lagos';
+export { TIMEZONE };
 
 /** Today on the shop's clock, as YYYY-MM-DD. */
-export function businessDate(at = new Date()) {
+export function businessDate(at = serverNow()) {
     // en-CA formats as YYYY-MM-DD, which is the shape the server expects.
     return new Intl.DateTimeFormat('en-CA', {
         timeZone: TIMEZONE,
@@ -202,7 +204,7 @@ function newShiftRow({ cashierId, vendorId, date, terminalId = null, openingFloa
         business_date: date,
         terminal_id:   terminalId,
         opening_float: openingFloat,
-        opened_at:     new Date().toISOString(),
+        opened_at:     serverNow().toISOString(),
         status:        STATUS_OPEN,
 
         // Filled in by the close, which is a separate moment.
@@ -248,7 +250,7 @@ export async function closeShift(shiftId, { countedCash, countedTerminal, notes 
         counted_cash:     round2(countedCash),
         counted_terminal: round2(countedTerminal),
         notes:            notes || null,
-        closed_at:        new Date().toISOString(),
+        closed_at:        serverNow().toISOString(),
         status:           STATUS_PENDING_REVIEW,
         close_key:        shift.close_key ?? newKey('close'),
 

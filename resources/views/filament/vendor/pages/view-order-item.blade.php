@@ -9,7 +9,7 @@
 
     // Timeline stages
     $stages = [
-        ['key' => 'placed',     'label' => 'Order placed',                         'sub' => $order->created_at->format('d M Y · g:i A')],
+        ['key' => 'placed',     'label' => 'Order placed',                         'sub' => $order->created_at->setTimezone(config('reporting.timezone'))->format('d M Y · g:i A')],
         ['key' => 'payment',    'label' => 'Payment method confirmed',               'sub' => match($order->payment_method) { 'pay_on_delivery' => 'Pay on Delivery', default => 'Paystack' }],
         ['key' => 'dispatched', 'label' => 'Rider notified & dispatched',            'sub' => null],
         ['key' => 'enroute',    'label' => 'Out for delivery',                       'sub' => null],
@@ -74,7 +74,7 @@
         <div class="bg-white dark:bg-gray-900 rounded-xl px-5 py-4 shadow-sm border border-gray-100 dark:border-gray-800">
             <p class="text-xs text-gray-500 dark:text-gray-400 font-medium mb-1">Order Date</p>
             <p class="text-sm font-semibold text-gray-800 dark:text-gray-200">
-                {{ $order->created_at->format('d M Y, g:ia') }}
+                {{ $order->created_at->setTimezone(config('reporting.timezone'))->format('d M Y, g:ia') }}
             </p>
         </div>
     </div>
@@ -268,7 +268,7 @@
                             <p class="text-sm font-medium text-gray-800 dark:text-gray-200">{{ $activityLabel }}</p>
                             <p class="text-[11px] text-gray-400">{{ $activity->causer?->name ?? 'System' }}</p>
                         </div>
-                        <p class="text-[11px] text-gray-400 whitespace-nowrap">{{ $activity->created_at->format('d M Y, g:ia') }}</p>
+                        <p class="text-[11px] text-gray-400 whitespace-nowrap">{{ $activity->created_at->setTimezone(config('reporting.timezone'))->format('d M Y, g:ia') }}</p>
                     </div>
                 @empty
                     <p class="text-sm text-gray-400">No changes recorded yet.</p>

@@ -68,7 +68,7 @@
             <tr>
                 <td class="store">{{ $vendor->name }} — Price List</td>
                 <td style="text-align:right; font-size:6.5pt; color:#555;">
-                    {{ $generatedAt->format('j M Y, g:ia') }}
+                    {{ $generatedAt->setTimezone(config('reporting.timezone'))->format('j M Y, g:ia') }}
                     @if(count($pages) > 1) · page {{ $pageIndex + 1 }} of {{ count($pages) }} @endif
                 </td>
             </tr>

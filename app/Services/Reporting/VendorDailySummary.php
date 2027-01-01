@@ -206,7 +206,7 @@ class VendorDailySummary
             ->where('vendor_id', $vendorId)
             // A draft from the Purchase Terminal commits no money either.
             ->whereNotIn('status', ['voided', 'draft'])
-            ->whereDate('created_at', $date->toDateString())
+            ->whereBetween('created_at', BusinessDate::boundsFor($date->toDateString()))
             ->selectRaw('COUNT(*) as row_count')
             ->selectRaw('COALESCE(SUM(total_cost), 0) as total_cost')
             ->selectRaw('COALESCE(SUM(amount_paid), 0) as amount_paid')

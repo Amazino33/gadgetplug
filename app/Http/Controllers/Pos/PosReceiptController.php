@@ -49,7 +49,8 @@ class PosReceiptController extends Controller
             'store' => $sale->store,
             'showStore' => $sale->store !== null
                 && Store::where('vendor_id', $vendor->id)->count() > 1,
-            'soldAt' => $sale->completed_at ?? $sale->created_at,
+            // Stored in UTC; printed on the shop's clock.
+            'soldAt' => ($sale->completed_at ?? $sale->created_at)->setTimezone(config('reporting.timezone', 'Africa/Lagos')),
             'cashierName' => $sale->cashier?->name,
             'customerName' => $sale->customer?->name,
             'payments' => $sale->payments,

@@ -1,3 +1,4 @@
+import { formatInShopTime, formatShopTime } from '../lib/clock';
 import { fmt } from '../lib/format';
 
 // One sale in a cashier's history, folded or opened out. Shared by the quick
@@ -55,8 +56,6 @@ export const toReprint = (sale) => ({
  * @param timeOnly show the time without the date, for a list already grouped by day
  */
 export default function SaleHistoryRow({ sale, expanded, onToggle, onReprint, badges = null, notice = null, actions = null, timeOnly = false }) {
-    const at = new Date(sale.completed_at);
-
     return (
         <div
             onClick={onToggle}
@@ -76,8 +75,8 @@ export default function SaleHistoryRow({ sale, expanded, onToggle, onReprint, ba
                     </p>
                     <p className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">
                         {timeOnly
-                            ? at.toLocaleTimeString('en-NG', { hour: '2-digit', minute: '2-digit' })
-                            : at.toLocaleString('en-NG')}
+                            ? formatShopTime(sale.completed_at, 'en-NG', { hour: '2-digit', minute: '2-digit' })
+                            : formatInShopTime(sale.completed_at, 'en-NG')}
                         {timeOnly && ` · ${paymentLabel(sale.payment_method)}`}
                     </p>
                     {notice}

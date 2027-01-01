@@ -38,7 +38,7 @@
                                     {{ \App\Support\Quantity::display(abs(\App\Support\Quantity::of($row->quantity)), filament()->getTenant()) }} {{ $row->base_unit ?: 'Piece' }}
                                 </td>
                                 <td class="px-4 py-3 text-gray-700 dark:text-gray-300">
-                                    {{ $row->last_sold_at ? \Illuminate\Support\Carbon::parse($row->last_sold_at)->format('d M Y, H:i') : '—' }}
+                                    {{ $row->last_sold_at ? \Illuminate\Support\Carbon::parse($row->last_sold_at)->setTimezone(config('reporting.timezone'))->format('d M Y, H:i') : '—' }}
                                 </td>
                                 <td class="px-6 py-3 text-right text-gray-700 dark:text-gray-300">{{ number_format($estimatedCounts[$row->product_id] ?? 0) }}</td>
                             </tr>
@@ -78,7 +78,7 @@
                             <tr class="text-sm">
                                 <td class="px-6 py-3">
                                     <p class="font-medium text-gray-900 dark:text-white">{{ $sale->reference }}</p>
-                                    <p class="text-xs text-gray-400 dark:text-gray-500">{{ $sale->completed_at ? \Illuminate\Support\Carbon::parse($sale->completed_at)->format('d M Y, H:i') : '' }}</p>
+                                    <p class="text-xs text-gray-400 dark:text-gray-500">{{ $sale->completed_at ? \Illuminate\Support\Carbon::parse($sale->completed_at)->setTimezone(config('reporting.timezone'))->format('d M Y, H:i') : '' }}</p>
                                 </td>
                                 <td class="px-4 py-3 text-gray-700 dark:text-gray-300">{{ $sale->product_name }}</td>
                                 <td class="px-4 py-3 text-right text-gray-700 dark:text-gray-300">

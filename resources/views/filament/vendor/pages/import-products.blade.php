@@ -484,7 +484,7 @@
                 <p class="text-lg font-semibold text-gray-900 dark:text-white">{{ $log->summary() }}</p>
                 <p class="mt-1 text-sm font-medium text-gray-700 dark:text-gray-300">{{ $log->unitsSummary() }}</p>
                 <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">
-                    From <strong>{{ $log->file_name }}</strong> on {{ $log->created_at->format('d M Y, g:ia') }}@if ($log->store), into <strong>{{ $log->store->name }}</strong>@endif.
+                    From <strong>{{ $log->file_name }}</strong> on {{ $log->created_at->setTimezone(config('reporting.timezone'))->format('d M Y, g:ia') }}@if ($log->store), into <strong>{{ $log->store->name }}</strong>@endif.
                     Recorded in the import history as run by <strong>{{ $log->actorLabel() }}</strong>.
                 </p>
 

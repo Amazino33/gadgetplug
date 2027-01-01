@@ -4,15 +4,15 @@ declare(strict_types=1);
 
 namespace App\Filament\Vendor\Pages;
 
-use App\Support\Visibility;
 use App\Filament\Vendor\Resources\Products\ProductResource;
 use App\Filament\Vendor\Resources\Products\Schemas\ProductForm;
 use App\Models\Store;
 use App\Services\ActiveStore;
 use App\Services\Inventory\StoreStockMetrics;
 use App\Services\Reporting\StoreSalesQuery;
+use App\Support\Pos\BusinessDate;
+use App\Support\Visibility;
 use BackedEnum;
-use Carbon\CarbonImmutable;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Illuminate\Support\Collection;
@@ -72,8 +72,8 @@ class StoreSelector extends Page
         }
 
         $vendorId = filament()->getTenant()->id;
-        $start = CarbonImmutable::now()->startOfDay();
-        $end = CarbonImmutable::now()->endOfDay();
+        // Today on the shop's clock, not the server's UTC one.
+        [$start, $end] = BusinessDate::boundsFor(BusinessDate::today());
 
         return $this->stores()->mapWithKeys(fn (Store $store) => [
             $store->id => StoreSalesQuery::totals($vendorId, $store->id, $start, $end),

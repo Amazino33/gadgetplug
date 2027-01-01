@@ -28,7 +28,7 @@
     <a href="{{ $viewUrl }}" class="mb-3 flex items-start justify-between gap-3">
         <div class="min-w-0">
             <p class="font-montserrat text-[15px] font-bold text-gray-900 dark:text-white">{{ $order->reference }}</p>
-            <p class="text-xs text-gray-500 dark:text-gray-400">{{ $order->created_at->format('d M Y, g:ia') }}</p>
+            <p class="text-xs text-gray-500 dark:text-gray-400">{{ $order->created_at->setTimezone(config('reporting.timezone'))->format('d M Y, g:ia') }}</p>
         </div>
         <span class="shrink-0 inline-flex items-center rounded px-2 py-0.5 text-[11px] font-semibold {{ $statusClasses }}">{{ $statusLabel }}</span>
     </a>

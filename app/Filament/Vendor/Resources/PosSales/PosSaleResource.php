@@ -5,11 +5,10 @@ namespace App\Filament\Vendor\Resources\PosSales;
 use App\Actions\Finance\RecognizePosSaleRevenueAction;
 use App\Actions\Inventory\AdjustStockAction;
 use App\Actions\Pos\RecordSaleReversalAction;
-use App\Support\Visibility;
 use App\Actions\Pos\ReverseCustomerDebtAction;
-use App\Models\PosCustomer;
 use App\Models\PosSale;
-use App\Services\ActiveStore;
+use App\Support\Pos\BusinessDate;
+use App\Support\Visibility;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Textarea;
@@ -241,8 +240,10 @@ class PosSaleResource extends Resource
                 // trade rather than on every sale ever rung.
                 Filter::make('period')
                     ->schema([
-                        DatePicker::make('from')->label('From')->default(today())->maxDate(now()),
-                        DatePicker::make('until')->label('Until')->default(today())->maxDate(now()),
+                        // Today in Lagos, not on the server's UTC clock, which
+                        // is still yesterday for the first hour of every day.
+                        DatePicker::make('from')->label('From')->default(BusinessDate::today())->maxDate(BusinessDate::today()),
+                        DatePicker::make('until')->label('Until')->default(BusinessDate::today())->maxDate(BusinessDate::today()),
                     ])
                     ->query(fn (Builder $query, array $data): Builder => $query
                         // COALESCE because an offline sale replayed later has a
@@ -252,14 +253,14 @@ class PosSaleResource extends Resource
                             $data['from'] ?? null,
                             fn (Builder $q, $date) => $q->whereRaw(
                                 'COALESCE(pos_sales.completed_at, pos_sales.created_at) >= ?',
-                                [Carbon::parse($date)->startOfDay()],
+                                [BusinessDate::boundsFor($date)[0]],
                             ),
                         )
                         ->when(
                             $data['until'] ?? null,
                             fn (Builder $q, $date) => $q->whereRaw(
                                 'COALESCE(pos_sales.completed_at, pos_sales.created_at) <= ?',
-                                [Carbon::parse($date)->endOfDay()],
+                                [BusinessDate::boundsFor($date)[1]],
                             ),
                         ))
                     ->indicateUsing(function (array $data): ?string {

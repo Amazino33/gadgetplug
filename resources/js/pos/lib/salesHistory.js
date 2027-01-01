@@ -1,4 +1,5 @@
 import { db } from './db';
+import { serverNow } from './clock';
 import { cartLinesFromSale } from './recoverSale';
 
 // How long a till keeps its own sales. Seven days is a working week: long
@@ -37,7 +38,7 @@ export async function recordSale(sale, cashierId) {
         // The address the printed QR opens. Kept so a reprint draws the very
         // same code as the original.
         public_token:    sale.public_token ?? null,
-        completed_at:    sale.completed_at ?? new Date().toISOString(),
+        completed_at:    sale.completed_at ?? serverNow().toISOString(),
         total:           sale.total ?? 0,
         subtotal:        sale.subtotal ?? null,
         discount_amount: sale.discount_amount ?? 0,
@@ -270,7 +271,7 @@ export async function recordRefund(refund, cashierId) {
         // cash | card | bank_transfer | store_credit. Store credit moves no
         // money at all, so the drawer figure has to be able to tell them apart.
         refund_method:  refund.refund_method ?? null,
-        created_at:     refund.created_at ?? new Date().toISOString(),
+        created_at:     refund.created_at ?? serverNow().toISOString(),
     });
 }
 

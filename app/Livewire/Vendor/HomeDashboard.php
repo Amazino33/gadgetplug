@@ -12,12 +12,13 @@ use App\Models\Order;
 use App\Models\Product;
 use App\Services\ActiveStore;
 use App\Services\Pos\CustomerDebtService;
-use App\Support\Visibility;
+use App\Services\Reporting\ProfitNotes;
 use App\Services\Reporting\SalesReportService;
 use App\Support\Pos\BusinessDate;
 use App\Support\Quantity;
+use App\Support\Visibility;
 use Carbon\Carbon;
-use Illuminate\Support\Collection;
+use Illuminate\Contracts\View\View;
 use Livewire\Attributes\Lazy;
 use Livewire\Component;
 
@@ -29,7 +30,7 @@ use Livewire\Component;
 #[Lazy]
 class HomeDashboard extends Component
 {
-    public function placeholder(): \Illuminate\Contracts\View\View
+    public function placeholder(): View
     {
         return view('livewire.vendor.home-dashboard-skeleton');
     }
@@ -148,11 +149,11 @@ class HomeDashboard extends Component
                 'label' => "Today's Sales",
                 'icon' => 'heroicon-o-banknotes',
                 'route' => null,
-                'value' => '₦' . number_format($summary['revenue']),
+                'value' => '₦'.number_format($summary['revenue']),
                 'subtext' => Visibility::profit($user, $vendor)
-                    ? 'Profit: ₦' . number_format($summary['profit'])
-                        . ($summary['no_cost_revenue'] > 0 ? ' · ₦' . number_format($summary['no_cost_revenue']) . ' no cost' : '')
-                        . (\App\Services\Reporting\ProfitNotes::correction() ? ' (corrected for refunds)' : '')
+                    ? 'Profit: ₦'.number_format($summary['profit'])
+                        .($summary['no_cost_revenue'] > 0 ? ' · ₦'.number_format($summary['no_cost_revenue']).' no cost' : '')
+                        .(ProfitNotes::correction() ? ' (corrected for refunds)' : '')
                     : null,
                 'permission' => 'view_inventory_reports',
                 'owner_prominence' => 'hidden',
@@ -260,13 +261,13 @@ class HomeDashboard extends Component
         $alerts = [];
 
         // First, and red: money is owed and nobody is down as owing it.
-        if ($debtReview = \App\Filament\Vendor\Resources\CustomerDebts\CustomerDebtResource::needsReviewLabel()) {
+        if ($debtReview = CustomerDebtResource::needsReviewLabel()) {
             $alerts[] = [
                 'id' => 'debts_need_review',
                 'label' => $debtReview,
                 'icon' => 'heroicon-s-exclamation-circle',
                 'color' => 'text-white bg-red-600',
-                'route' => \App\Filament\Vendor\Resources\CustomerDebts\CustomerDebtResource::getUrl('index'),
+                'route' => CustomerDebtResource::getUrl('index'),
             ];
         }
 

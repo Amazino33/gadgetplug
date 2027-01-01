@@ -54,7 +54,7 @@ new class extends Component {
                             <a href="{{ route('track-order', ['ref' => $order->reference]) }}" class="hover:underline">{{ $order->reference }}</a>
                         </span>
                         <span class="text-[11px] text-brand-muted ml-2">
-                            {{ $order->created_at->format('d M Y, g:ia') }}
+                            {{ $order->created_at->setTimezone(config('reporting.timezone'))->format('d M Y, g:ia') }}
                         </span>
                     </div>
                     <div class="flex items-center gap-2">
