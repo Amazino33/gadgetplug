@@ -133,8 +133,10 @@ test('another shop\'s sale with the same short reference never hides this one', 
         'subtotal' => 1, 'total' => 1, 'payment_method' => 'cash', 'amount_tendered' => 1, 'status' => 'completed',
     ]);
 
-    expect(stuckSync($ctx, ['offline_id' => 'clash'])['code'])->toBe(StuckReason::SERVER)
-        ->and(PosSyncRejection::outstanding()->count())->toBe(1);
+    // Saved under its own full id, with a fresh reference.
+    expect(stuckSync($ctx, ['offline_id' => 'clash'])['status'])->toBe('synced')
+        ->and(PosSale::where('vendor_id', $ctx['vendor']->id)->sole()->offline_id)->toBe('clash')
+        ->and(PosSyncRejection::outstanding()->count())->toBe(0);
 });
 
 test('the update clears only the false alarms', function () {
