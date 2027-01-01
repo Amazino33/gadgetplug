@@ -6,10 +6,10 @@ namespace App\Filament\Vendor\Resources\CountSchedules;
 
 use App\Filament\Vendor\Resources\CountSchedules\Pages\ManageCountSchedules;
 use App\Models\Aisle;
-use App\Models\Category;
 use App\Models\Product;
 use App\Models\StockTakeSchedule;
 use App\Services\ActiveStore;
+use App\Services\Categories\ShopCategories;
 use App\Services\StockTake\StockTakeAccess;
 use App\Support\Pos\BusinessDate;
 use BackedEnum;
@@ -144,11 +144,8 @@ class CountScheduleResource extends Resource
                     ->label('Categories')
                     ->multiple()
                     ->searchable()
-                    ->options(fn (): array => Category::query()
-                        ->whereIn('id', Product::query()->where('vendor_id', filament()->getTenant()?->id)->select('category_id'))
-                        ->orderBy('name')
-                        ->pluck('name', 'id')
-                        ->all())
+                    ->options(fn (): array => app(ShopCategories::class)->options((int) filament()->getTenant()?->id))
+                    ->helperText('A main category takes in everything under it.')
                     ->required()
                     ->visible(fn (Get $get): bool => $get('scope') === StockTakeSchedule::SCOPE_CATEGORIES),
             ]),

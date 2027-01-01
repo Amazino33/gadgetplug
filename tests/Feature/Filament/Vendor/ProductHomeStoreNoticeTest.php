@@ -62,11 +62,11 @@ function homeStoreActAs(array $ctx, User $user, ?Store $working = null): void
     }
 }
 
-function homeStoreFields(string $name, array $extra = []): array
+function homeStoreFields(array $ctx, string $name, array $extra = []): array
 {
     return array_merge([
         'name' => $name,
-        'category_id' => Category::create(['name' => 'Audio '.uniqid()])->id,
+        'category_id' => Category::create(['name' => 'Audio '.uniqid(), 'vendor_id' => $ctx['vendor']->id])->id,
         'price' => 2500,
     ], $extra);
 }
@@ -89,7 +89,7 @@ test('a product is homed in the branch staff picked, not the one they were worki
     homeStoreActAs($ctx, $manager, $ctx['main']);
 
     Livewire::test(CreateProduct::class)
-        ->fillForm(homeStoreFields('Picked Earphone', ['store_id' => $ctx['phones']->id]))
+        ->fillForm(homeStoreFields($ctx, 'Picked Earphone', ['store_id' => $ctx['phones']->id]))
         ->call('create')
         ->assertHasNoFormErrors();
 
@@ -104,7 +104,7 @@ test('staff cannot home a product in a branch they are not assigned to', functio
 
     Livewire::test(CreateProduct::class)
         ->assertDontSee('Uyo Branch')
-        ->fillForm(homeStoreFields('Sneaky Earphone', ['store_id' => $uyo->id]))
+        ->fillForm(homeStoreFields($ctx, 'Sneaky Earphone', ['store_id' => $uyo->id]))
         ->call('create')
         ->assertHasFormErrors(['store_id']);
 
@@ -123,7 +123,7 @@ test('staff with a single branch in a multi-branch shop are told where it goes',
         ->assertDontSee('Home store');
 
     Livewire::test(CreateProduct::class)
-        ->fillForm(homeStoreFields('Single Branch Earphone'))
+        ->fillForm(homeStoreFields($ctx, 'Single Branch Earphone'))
         ->call('create')
         ->assertHasNoFormErrors();
 
@@ -159,7 +159,7 @@ test('editing: staff see the product\'s branch but cannot move it', function () 
     $product = Product::create([
         'vendor_id' => $ctx['vendor']->id,
         'store_id' => $ctx['phones']->id,
-        'category_id' => Category::create(['name' => 'Audio '.uniqid()])->id,
+        'category_id' => Category::create(['name' => 'Audio '.uniqid(), 'vendor_id' => $ctx['vendor']->id])->id,
         'name' => 'Homed At Phones',
         'price' => 1000,
         'status' => 'published',

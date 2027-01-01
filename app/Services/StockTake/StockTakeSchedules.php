@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\StockTake;
 
 use App\Models\Aisle;
+use App\Models\Category;
 use App\Models\Product;
 use App\Models\StockTake;
 use App\Models\StockTakeResult;
@@ -98,10 +99,11 @@ final class StockTakeSchedules
                 ->where('aisles.is_active', true)
                 ->pluck('aisle_products.product_id')
                 ->map(fn ($id) => (int) $id),
-            // What the branch holds or has on a shelf, in those categories.
+            // What the branch holds or has on a shelf, in those categories and
+            // the sub-categories under them.
             StockTakeSchedule::SCOPE_CATEGORIES => Product::query()
                 ->where('vendor_id', $vendorId)
-                ->whereIn('category_id', $ids->all() ?: [0])
+                ->whereIn('category_id', self::categoriesFor($vendorId, $ids) ?: [0])
                 ->whereIn('id', $atBranch()->all() ?: [0])
                 ->pluck('id')
                 ->map(fn ($id) => (int) $id),
@@ -126,6 +128,32 @@ final class StockTakeSchedules
             ->pluck('id')
             ->map(fn ($id) => (int) $id)
             ->values();
+    }
+
+    /**
+     * The categories a schedule covers: the chosen ones and every sub-category
+     * under them. A schedule saved before each shop had its own categories names
+     * shared ones, so the shop's copies of those count too. The chosen ids stay
+     * in the list for products that have not been moved to the copies yet.
+     *
+     * @param  Collection<int, int>  $ids
+     * @return array<int, int>
+     */
+    private static function categoriesFor(int $vendorId, Collection $ids): array
+    {
+        if ($ids->isEmpty()) {
+            return [];
+        }
+
+        $copies = Category::forShop($vendorId)->whereIn('market_category_id', $ids->all())->pluck('id');
+        $chosen = $ids->merge($copies)->unique();
+
+        return $chosen
+            ->merge(Category::forShop($vendorId)->whereIn('parent_id', $chosen->all())->pluck('id'))
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
     }
 
     /**

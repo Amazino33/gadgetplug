@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Categories;
 
 use App\Models\Category;
+use App\Models\StockTakeSchedule;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -44,6 +45,8 @@ class ShopCategorySplitter
             ->get();
 
         if ($foreign->isEmpty()) {
+            $this->moveSchedules($vendorId, fn (int $id) => $this->categories->intoShop($id, $vendorId));
+
             return ['categories' => 0, 'products' => 0];
         }
 
@@ -81,7 +84,29 @@ class ShopCategorySplitter
                 ]);
         }
 
+        $this->moveSchedules($vendorId, fn (int $id) => $this->categories->intoShop($id, $vendorId));
+
         return ['categories' => $made, 'products' => $moved];
+    }
+
+    /**
+     * Count schedules by category hold category ids of their own, so they move
+     * with the products. Left behind, they would find nothing to count.
+     */
+    private function moveSchedules(int $vendorId, callable $to): void
+    {
+        StockTakeSchedule::query()
+            ->where('vendor_id', $vendorId)
+            ->where('scope', StockTakeSchedule::SCOPE_CATEGORIES)
+            ->get()
+            ->each(function (StockTakeSchedule $schedule) use ($to) {
+                $before = array_map('intval', $schedule->scope_ids ?? []);
+                $after = array_values(array_unique(array_map($to, $before)));
+
+                if ($after !== $before) {
+                    $schedule->update(['scope_ids' => $after]);
+                }
+            });
     }
 
     /**
@@ -102,6 +127,9 @@ class ShopCategorySplitter
                 ->where('category_id', $copy->id)
                 ->update(['category_id' => $copy->market_category_id, 'updated_at' => now()]);
         }
+
+        $marketIds = $copies->pluck('market_category_id', 'id');
+        $this->moveSchedules($vendorId, fn (int $id) => (int) ($marketIds[$id] ?? $id));
 
         $removed = 0;
 

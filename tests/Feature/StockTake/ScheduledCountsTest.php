@@ -147,7 +147,7 @@ test('everything includes this branch\'s own products at zero, and anything belo
     $aisle = stAisle($ctx, 'Aisle 1');
     \DB::table('aisle_products')->insert(['vendor_id' => $ctx['vendor']->id, 'aisle_id' => $aisle->id, 'product_id' => $archived->id, 'mapped_at' => now(), 'created_at' => now(), 'updated_at' => now()]);
 
-    $phones = Category::create(['name' => 'Phones']);
+    $phones = Category::create(['name' => 'Phones', 'vendor_id' => $ctx['vendor']->id]);
     $archivedHeld->update(['category_id' => $phones->id]);
     $archived->update(['category_id' => $phones->id]);
 
@@ -218,7 +218,7 @@ test('chosen products, aisles and categories become the count\'s list; services 
     $service = stProduct($ctx, 'Screen repair');
     $service->update(['is_service' => true]);
 
-    $phones = Category::create(['name' => 'Phones']);
+    $phones = Category::create(['name' => 'Phones', 'vendor_id' => $ctx['vendor']->id]);
     $phone->update(['category_id' => $phones->id]);
 
     $aisle = stAisle($ctx, 'Aisle 1');
@@ -229,6 +229,45 @@ test('chosen products, aisles and categories become the count\'s list; services 
     expect($ids(['scope' => StockTakeSchedule::SCOPE_PRODUCTS, 'scope_ids' => [$phone->id, $service->id]]))->toBe([$phone->id])
         ->and($ids(['scope' => StockTakeSchedule::SCOPE_CATEGORIES, 'scope_ids' => [$phones->id]]))->toBe([$phone->id])
         ->and($ids(['scope' => StockTakeSchedule::SCOPE_AISLES, 'scope_ids' => [$aisle->id]]))->toBe([$other->id]);
+
+    // A main category takes in its sub-categories; a sub-category only itself.
+    $chargers = Category::create(['name' => 'Chargers', 'vendor_id' => $ctx['vendor']->id, 'parent_id' => $phones->id]);
+    $other->update(['category_id' => $chargers->id]);
+
+    expect($ids(['scope' => StockTakeSchedule::SCOPE_CATEGORIES, 'scope_ids' => [$phones->id]]))->toBe([$phone->id, $other->id])
+        ->and($ids(['scope' => StockTakeSchedule::SCOPE_CATEGORIES, 'scope_ids' => [$chargers->id]]))->toBe([$other->id]);
+});
+
+test('a schedule saved on a shared category keeps counting its products before, during and after the split', function () {
+    $ctx = stockTakeContext();
+    $phone = stProduct($ctx, 'Itel A70');
+    $tv = stProduct($ctx, 'TV');
+    $shared = Category::create(['name' => 'Shared phones']);
+    // As the live rows are before the split: on the shared category itself.
+    \DB::table('products')->where('id', $phone->id)->update(['category_id' => $shared->id]);
+    $schedule = scSchedule($ctx, ['scope' => StockTakeSchedule::SCOPE_CATEGORIES, 'scope_ids' => [$shared->id]]);
+    $counted = fn () => StockTakeSchedules::productsFor($schedule->fresh())->all();
+
+    expect($counted())->toBe([$phone->id]);
+
+    // A product saved between deploying and splitting is already on the copy.
+    $phone->refresh()->update(['category_id' => $shared->id, 'name' => 'Itel A70 Pro']);
+    $copyId = (int) $phone->fresh()->category_id;
+    expect($counted())->toBe([$phone->id]);
+
+    $this->artisan('categories:split-per-shop')->assertSuccessful();
+    expect($schedule->fresh()->scope_ids)->toBe([$shared->id]);
+
+    $this->artisan('categories:split-per-shop', ['--force' => true])->assertSuccessful();
+    $own = $schedule->fresh()->scope_ids;
+    expect($own)->toBe([(int) $phone->fresh()->category_id])
+        ->and($own)->not->toBe([$shared->id])
+        ->and(Category::find($own[0])->vendor_id)->toBe($ctx['vendor']->id)
+        ->and($counted())->toBe([$phone->id]);
+
+    $this->artisan('categories:split-per-shop', ['--undo' => true, '--force' => true])->assertSuccessful();
+    expect($schedule->fresh()->scope_ids)->toBe([$shared->id])
+        ->and($counted())->toBe([$phone->id]);
 });
 
 test('dearest first lists the task\'s products by price, highest first', function () {
