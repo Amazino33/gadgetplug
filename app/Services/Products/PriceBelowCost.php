@@ -172,18 +172,7 @@ final class PriceBelowCost
             return null;
         }
 
-        $packs = collect($units)
-            ->map(fn ($u) => [
-                'name' => trim((string) ($u['name'] ?? '')),
-                'price' => is_numeric($u['price'] ?? null) ? (float) $u['price'] : 0.0,
-                'factor' => max(1, (int) ($u['conversion_factor'] ?? 1)),
-            ])
-            ->filter(fn (array $u) => $u['name'] !== '' && $u['factor'] > 1);
-
-        // The pack this cost most likely belongs to: the cheapest one that
-        // still sells for at least the cost, otherwise the biggest.
-        $pack = $packs->filter(fn (array $u) => $u['price'] >= $cost)->sortBy('price')->first()
-            ?? $packs->sortByDesc('factor')->first();
+        $pack = self::packFor($cost, $units);
 
         $word = mb_strtolower($unitWord);
 
@@ -199,6 +188,29 @@ final class PriceBelowCost
             number_format($cost, 2),
             $pack['factor'],
         );
+    }
+
+    /**
+     * The pack a cost per piece most likely belongs to: the cheapest pack that
+     * still sells for at least that cost, otherwise the biggest. Null when the
+     * product has no pack at all. The product form's warning and the
+     * stock:fix-pack-costs repair both ask this, so they always agree.
+     *
+     * @param  iterable<array{name?: mixed, price?: mixed, conversion_factor?: mixed}>  $units  the product's other units
+     * @return array{name: string, price: float, factor: int}|null
+     */
+    public static function packFor(float $cost, iterable $units): ?array
+    {
+        $packs = collect($units)
+            ->map(fn ($u) => [
+                'name' => trim((string) ($u['name'] ?? '')),
+                'price' => is_numeric($u['price'] ?? null) ? (float) $u['price'] : 0.0,
+                'factor' => max(1, (int) ($u['conversion_factor'] ?? 1)),
+            ])
+            ->filter(fn (array $u) => $u['name'] !== '' && $u['factor'] > 1);
+
+        return $packs->filter(fn (array $u) => $u['price'] >= $cost)->sortBy('price')->first()
+            ?? $packs->sortByDesc('factor')->first();
     }
 
     /**
