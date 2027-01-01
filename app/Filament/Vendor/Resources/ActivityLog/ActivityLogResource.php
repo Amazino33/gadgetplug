@@ -6,6 +6,7 @@ use App\Filament\Vendor\Resources\ActivityLog\Pages\ListActivities;
 use App\Models\User;
 use App\Models\VendorActivity;
 use App\Support\Auth\SecurityLog;
+use App\Support\ProductExportLog;
 use BackedEnum;
 use Filament\Forms\Components\DatePicker;
 use Filament\Resources\Resource;
@@ -172,6 +173,12 @@ class ActivityLogResource extends Resource
                     ->label('Sign-ins & passwords only')
                     ->toggle()
                     ->query(fn (Builder $query) => $query->where('log_name', SecurityLog::LOG_NAME)),
+
+                // Who took a copy of the products and prices (ProductExportLog).
+                Filter::make('product_exports')
+                    ->label('Product exports only')
+                    ->toggle()
+                    ->query(fn (Builder $query) => $query->where('log_name', ProductExportLog::LOG_NAME)),
 
                 // "Who did this?" is the question this page exists to answer,
                 // so the people who actually appear in the feed are the options

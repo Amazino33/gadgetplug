@@ -31,7 +31,7 @@ class ProductExporter
 
     /**
      * @param  array{category_id?: int|null, status?: string|null, low_stock_only?: bool, ids?: array<int, int>}  $filters
-     * @return string  absolute path to the written file
+     * @return string absolute path to the written file
      */
     public function export(Vendor $vendor, string $format = 'csv', array $filters = [], ?string $path = null): string
     {
@@ -46,6 +46,12 @@ class ProductExporter
         });
 
         return $path;
+    }
+
+    /** How many products export() writes for the same filters. */
+    public function count(Vendor $vendor, array $filters = []): int
+    {
+        return $this->query($vendor, $filters)->count();
     }
 
     /**
