@@ -3,6 +3,7 @@
 namespace App\Providers\Filament;
 
 use App\Filament\Staff\Resources\Products\Pages\ListProducts;
+use App\Http\Middleware\ConfineCountingCodeSession;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
@@ -34,7 +35,10 @@ class StaffPanelProvider extends PanelProvider
         return $panel
             ->id('staff')
             // The site's offline helper: saved pages open with no network (public/sw.js).
-            ->renderHook(\Filament\View\PanelsRenderHook::BODY_END, fn () => view('filament.offline-worker'))
+            ->renderHook(PanelsRenderHook::BODY_END, fn () => view('filament.offline-worker'))
+            // An expired page: Livewire asks once to refresh. Filament's own notice
+            // is a request too, so it would fail and repeat (see bootstrap/app.php).
+            ->disabledErrorNotification(419)
             ->path('staff')
             ->login()
             ->databaseNotifications()
@@ -50,7 +54,7 @@ class StaffPanelProvider extends PanelProvider
                 AddQueuedCookiesToResponse::class,
                 StartSession::class,
                 AuthenticateSession::class,
-                \App\Http\Middleware\ConfineCountingCodeSession::class,
+                ConfineCountingCodeSession::class,
                 ShareErrorsFromSession::class,
                 VerifyCsrfToken::class,
                 SubstituteBindings::class,

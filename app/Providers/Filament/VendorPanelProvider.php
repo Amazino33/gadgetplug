@@ -2,15 +2,21 @@
 
 namespace App\Providers\Filament;
 
+use App\Filament\Vendor\Pages\Dashboard;
+use App\Filament\Vendor\Resources\Products\Pages\ListProducts;
 use App\Filament\Vendor\Widgets\CustomerDebtOverview;
 use App\Filament\Vendor\Widgets\EarningsWidget;
 use App\Filament\Vendor\Widgets\InventoryOverviewWidget;
 use App\Filament\Vendor\Widgets\RevenueTrendChart;
 use App\Filament\Vendor\Widgets\SalesChannelChart;
 use App\Filament\Vendor\Widgets\StoreMetricsOverview;
+use App\Http\Middleware\ConfineCountingCodeSession;
+use App\Http\Middleware\EnforceFreePlan;
 use App\Http\Middleware\EnsureUserBelongsToVendor;
 use App\Http\Middleware\TrackStorePresence;
+use App\Models\StockTakeTask;
 use App\Models\Vendor;
+use App\Services\StockTake\StockTakePending;
 use BezhanSalleh\FilamentShield\FilamentShieldPlugin;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
@@ -37,7 +43,10 @@ class VendorPanelProvider extends PanelProvider
         return $panel
             ->id('vendor')
             // The site's offline helper: saved pages open with no network (public/sw.js).
-            ->renderHook(\Filament\View\PanelsRenderHook::BODY_END, fn () => view('filament.offline-worker'))
+            ->renderHook(PanelsRenderHook::BODY_END, fn () => view('filament.offline-worker'))
+            // An expired page: Livewire asks once to refresh. Filament's own notice
+            // is a request too, so it would fail and repeat (see bootstrap/app.php).
+            ->disabledErrorNotification(419)
             ->path('plug')
             // Off for staff: no vendor resource declares searchable attributes, so
             // this box could only ever answer "No search results found" — worse
@@ -64,7 +73,7 @@ class VendorPanelProvider extends PanelProvider
                 AddQueuedCookiesToResponse::class,
                 StartSession::class,
                 AuthenticateSession::class,
-                \App\Http\Middleware\ConfineCountingCodeSession::class,
+                ConfineCountingCodeSession::class,
                 ShareErrorsFromSession::class,
                 VerifyCsrfToken::class,
                 SubstituteBindings::class,
@@ -90,7 +99,7 @@ class VendorPanelProvider extends PanelProvider
                 EnsureUserBelongsToVendor::class,
                 // After the membership/block check. A no-op for every vendor
                 // that is not on the free (self-signup) plan.
-                \App\Http\Middleware\EnforceFreePlan::class,
+                EnforceFreePlan::class,
             ], isPersistent: true)
             ->tenant(Vendor::class, slugAttribute: 'slug', ownershipRelationship: 'vendors')
             // No ->icon() on the groups: Filament refuses to render a sidebar
@@ -160,7 +169,7 @@ class VendorPanelProvider extends PanelProvider
                 // counting. Outside the panel, so a link. Shown to anyone with
                 // a Stock Take permission or an open task given to them.
                 NavigationItem::make('Stock Take (phone)')
-                    ->url(fn(): string => route('stock-take.index', ['vendor' => filament()->getTenant()?->slug ?? '']))
+                    ->url(fn (): string => route('stock-take.index', ['vendor' => filament()->getTenant()?->slug ?? '']))
                     ->icon('heroicon-o-device-phone-mobile')
                     ->group('Inventory')
                     ->sort(5)
@@ -168,17 +177,22 @@ class VendorPanelProvider extends PanelProvider
                     ->badge(function (): ?string {
                         $user = auth()->user();
                         $vendor = filament()->getTenant();
-                        $pending = $user && $vendor ? \App\Services\StockTake\StockTakePending::for($user, $vendor) : null;
+                        $pending = $user && $vendor ? StockTakePending::for($user, $vendor) : null;
 
                         return $pending ? (string) $pending['tasks'] : null;
                     })
                     ->visible(function () {
                         $user = auth()->user();
                         $vendor = filament()->getTenant();
-                        if (! $user || ! $vendor || ! $vendor->hasStockTake()) return false;
-                        if ($user->isSuperAdmin()) return true;
+                        if (! $user || ! $vendor || ! $vendor->hasStockTake()) {
+                            return false;
+                        }
+                        if ($user->isSuperAdmin()) {
+                            return true;
+                        }
+
                         return $user->hasVendorPermission($vendor->id, ['manage_stock_takes', 'perform_stock_takes', 'map_aisles'])
-                            || \App\Models\StockTakeTask::query()
+                            || StockTakeTask::query()
                                 ->where('vendor_id', $vendor->id)
                                 ->where('assigned_to', $user->id)
                                 ->open()
@@ -195,14 +209,14 @@ class VendorPanelProvider extends PanelProvider
             // load behind it. Apps outside the panel still open as full pages.
             ->spa()
             ->spaUrlExceptions(fn (): array => [
-                url('/sales-point') . '*',
-                url('/purchases') . '*',
-                url('/stock-take') . '*',
-                url('/pos') . '*',
-                url('/procurement') . '*',
-                url('/admin') . '*',
+                url('/sales-point').'*',
+                url('/purchases').'*',
+                url('/stock-take').'*',
+                url('/pos').'*',
+                url('/procurement').'*',
+                url('/admin').'*',
                 // The Products list runs its own scripts that expect a full load.
-                url('/plug/*/products') . '*',
+                url('/plug/*/products').'*',
             ])
             ->databaseNotifications()
             ->databaseNotificationsPolling('30s')
@@ -226,12 +240,12 @@ class VendorPanelProvider extends PanelProvider
             // vendors.
             ->renderHook(
                 PanelsRenderHook::CONTENT_START,
-                fn() => view('filament.vendor.partials.free-shop-banner', ['vendor' => filament()->getTenant()]),
+                fn () => view('filament.vendor.partials.free-shop-banner', ['vendor' => filament()->getTenant()]),
             )
             // A stock count waiting for this person (Phase 5), on every page.
             ->renderHook(
                 PanelsRenderHook::CONTENT_START,
-                fn() => view('filament.vendor.partials.stock-take-banner'),
+                fn () => view('filament.vendor.partials.stock-take-banner'),
             )
             // driver.js and the tour registry, scoped to this panel. Deliberately
             // not in resources/js/app.js: that bundle is shared with the
@@ -256,15 +270,15 @@ class VendorPanelProvider extends PanelProvider
             ->renderHook(
                 PanelsRenderHook::PAGE_HEADER_WIDGETS_BEFORE,
                 fn (): string => Blade::render('@livewire(\App\Livewire\Engagement\LearnProgressCard::class)'),
-                scopes: \App\Filament\Vendor\Pages\Dashboard::class,
+                scopes: Dashboard::class,
             )
             // The product pop-up's and the list's scripts, on the Products list only. In <head>
             // so its alpine:init listener is in place before Livewire starts
             // Alpine.
             ->renderHook(
                 PanelsRenderHook::HEAD_END,
-                fn() => Blade::render("@vite(['resources/js/product-quick-form.js', 'resources/js/products-list.js'])"),
-                scopes: \App\Filament\Vendor\Resources\Products\Pages\ListProducts::class,
+                fn () => Blade::render("@vite(['resources/js/product-quick-form.js', 'resources/js/products-list.js'])"),
+                scopes: ListProducts::class,
             )
             // Replaces the global search removed above: filters the sidebar itself
             // so staff can jump to a page without scrolling the whole menu.

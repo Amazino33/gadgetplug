@@ -90,3 +90,28 @@ test('a vendor owner still reaches their own plug panel', function () {
     // Whatever the panel decides, it must not be a dead-end 403.
     expect($response->status())->not->toBe(403);
 });
+
+// A tab left open with an old token used to loop: expired -> login page ->
+// dashboard (405) -> an error notice, itself a request with the old token.
+test('a signed-in page with an old token gets a plain 419, not a trip through login', function () {
+    Route::middleware('web')->post('/__expired-livewire', fn () => throw new TokenMismatchException('CSRF token mismatch.'));
+
+    $this->actingAs(User::factory()->create())
+        ->withHeaders(['X-Livewire' => '1'])
+        ->post('/__expired-livewire')
+        ->assertStatus(419);
+});
+
+test('a page whose person is signed out still goes to the login form', function () {
+    Route::middleware('web')->post('/__expired-livewire', fn () => throw new TokenMismatchException('CSRF token mismatch.'));
+
+    $this->withHeaders(['X-Livewire' => '1'])
+        ->post('/__expired-livewire')
+        ->assertRedirect(route('login'));
+});
+
+test('every panel leaves an expired page to Livewire, which asks once', function () {
+    foreach (Filament\Facades\Filament::getPanels() as $panel) {
+        expect($panel->getErrorNotifications()[419]['isDisabled'] ?? false)->toBeTrue($panel->getId());
+    }
+});

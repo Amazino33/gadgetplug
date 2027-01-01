@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\ConfineCountingCodeSession;
 use App\Http\Middleware\EnsureDeviceToken;
 use App\Http\Middleware\TrackAffiliateEngagement;
 use App\Http\Responses\LoginResponse;
@@ -34,7 +35,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
             return $join !== '' && str_starts_with($join, url('/stock-take/')) ? $join : route('login');
         });
-        $middleware->redirectUsersTo(fn (Request $request) => \App\Http\Responses\LoginResponse::resolveDashboardUrl($request->user() ?? auth()->user()));
+        $middleware->redirectUsersTo(fn (Request $request) => LoginResponse::resolveDashboardUrl($request->user() ?? auth()->user()));
 
         // No statefulApi(): the only API is the till's, and it authenticates
         // by bearer token alone (see config/sanctum.php 'guard'). Starting the
@@ -53,7 +54,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
         // A session started with a counting code opens only Stock Take. Also
         // on each Filament panel's own middleware list.
-        $middleware->web(append: [\App\Http\Middleware\ConfineCountingCodeSession::class]);
+        $middleware->web(append: [ConfineCountingCodeSession::class]);
 
         // Paystack's webhook carries no session or token; it is authenticated by
         // its HMAC signature header (PaystackWebhookController).
@@ -179,6 +180,17 @@ return Application::configure(basePath: dirname(__DIR__))
                 || ($e instanceof HttpExceptionInterface && $e->getStatusCode() === 419);
 
             if (! $isExpired || $request->expectsJson()) {
+                return null;
+            }
+
+            // A page left open, still signed in, but with an old token (they
+            // signed in again in another tab). The login page would send its
+            // background request straight on to the dashboard, which answers
+            // 405; the panel then reports the error with another request that
+            // fails the same way, every few seconds, all night. A plain 419
+            // lets Livewire ask once whether to refresh the page. Each panel
+            // must also leave 419 to Livewire (disabledErrorNotification).
+            if ($request->hasHeader('X-Livewire') && auth()->check()) {
                 return null;
             }
 
