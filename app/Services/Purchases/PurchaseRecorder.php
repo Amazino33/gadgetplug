@@ -4,19 +4,19 @@ declare(strict_types=1);
 
 namespace App\Services\Purchases;
 
-use App\Support\Quantity;
 use App\Actions\Procurement\ApproveProcurementAction;
 use App\Models\Procurement;
 use App\Models\ProcurementItem;
 use App\Models\ProcurementItemSerial;
 use App\Models\Product;
 use App\Models\ProductUnit;
-use App\Services\Products\PriceHistoryRecorder;
 use App\Models\PurchasePayment;
 use App\Models\Store;
 use App\Models\Supplier;
 use App\Models\User;
 use App\Models\Vendor;
+use App\Services\Products\PriceHistoryRecorder;
+use App\Support\Quantity;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -35,7 +35,8 @@ use Illuminate\Validation\ValidationException;
  */
 class PurchaseRecorder
 {
-    public const ACTION_DRAFT   = 'draft';
+    public const ACTION_DRAFT = 'draft';
+
     public const ACTION_RECEIVE = 'receive';
 
     /**
@@ -43,7 +44,7 @@ class PurchaseRecorder
      * is saved complete and waits, as `pending`, for an approver to receive it
      * from Purchase History. No stock, cost or price moves until then.
      */
-    public const ACTION_SUBMIT  = 'submit';
+    public const ACTION_SUBMIT = 'submit';
 
     public function __construct(
         private readonly ApproveProcurementAction $approve,
@@ -62,7 +63,7 @@ class PurchaseRecorder
     public function save(Vendor $vendor, User $user, Store $store, array $data, string $action, bool $canApprove = true): Procurement
     {
         $receive = $action === self::ACTION_RECEIVE;
-        $submit  = $action === self::ACTION_SUBMIT;
+        $submit = $action === self::ACTION_SUBMIT;
 
         return DB::transaction(function () use ($vendor, $user, $store, $data, $receive, $submit, $canApprove) {
             $procurement = $this->draftFor($vendor, $data['id'] ?? null, $canApprove);
@@ -73,27 +74,27 @@ class PurchaseRecorder
 
             // Submitted is held to the same standard as received — serials and
             // all — so the approver is never handed something incomplete.
-            $lines   = $this->resolveLines($vendor, $data['lines'], $receive || $submit);
-            $total   = round(array_sum(array_column($lines, 'line_total')), 2);
+            $lines = $this->resolveLines($vendor, $data['lines'], $receive || $submit);
+            $total = round(array_sum(array_column($lines, 'line_total')), 2);
             // Asked for on receipt only, and never optional there: what was
             // paid, or that nothing was, is decided before stock moves.
             $payment = $receive ? $this->resolvePayment($data['payment'] ?? null, $total) : null;
 
             $procurement->fill([
-                'vendor_id'      => $vendor->id,
-                'store_id'       => $procurement->store_id ?? $store->id,
-                'supplier_id'    => (int) $data['supplier_id'],
+                'vendor_id' => $vendor->id,
+                'store_id' => $procurement->store_id ?? $store->id,
+                'supplier_id' => (int) $data['supplier_id'],
                 'invoice_number' => filled($data['invoice_number'] ?? null) ? trim((string) $data['invoice_number']) : null,
-                'purchased_on'   => $data['purchased_on'] ?? null,
-                'notes'          => $data['notes'] ?? null,
-                'total_cost'     => $total,
+                'purchased_on' => $data['purchased_on'] ?? null,
+                'notes' => $data['notes'] ?? null,
+                'total_cost' => $total,
                 // Paid is the sum of the payment rows, written by
                 // syncPayments() once there are any. A draft has none.
-                'amount_paid'    => 0,
+                'amount_paid' => 0,
                 'payment_status' => 'credit',
                 'payment_method' => self::procurementMethod($payment['method'] ?? null),
-                'status'         => $submit ? Procurement::STATUS_PENDING : Procurement::STATUS_DRAFT,
-                'submitted_at'   => $submit ? now() : null,
+                'status' => $submit ? Procurement::STATUS_PENDING : Procurement::STATUS_DRAFT,
+                'submitted_at' => $submit ? now() : null,
             ]);
             $procurement->created_by ??= $user->id;
             $procurement->save();
@@ -105,24 +106,24 @@ class PurchaseRecorder
 
             foreach ($lines as $line) {
                 $item = ProcurementItem::create([
-                    'procurement_id'  => $procurement->id,
-                    'product_id'      => $line['product']->id,
-                    'barcode'         => $line['product']->barcode,
-                    'quantity'        => $line['base_qty'],
-                    'unit_cost'       => $line['base_cost'],
-                    'selling_price'   => $line['selling_price'],
+                    'procurement_id' => $procurement->id,
+                    'product_id' => $line['product']->id,
+                    'barcode' => $line['product']->barcode,
+                    'quantity' => $line['base_qty'],
+                    'unit_cost' => $line['base_cost'],
+                    'selling_price' => $line['selling_price'],
                     'product_unit_id' => $line['unit']?->id,
-                    'unit_qty'        => $line['unit'] ? $line['qty'] : null,
-                    'cost_per_unit'   => $line['unit'] ? $line['cost'] : null,
-                    'unit_prices'     => $line['unit_prices'] ?: null,
+                    'unit_qty' => $line['unit'] ? $line['qty'] : null,
+                    'cost_per_unit' => $line['unit'] ? $line['cost'] : null,
+                    'unit_prices' => $line['unit_prices'] ?: null,
                 ]);
 
                 foreach ($line['serials'] as $serial) {
                     ProcurementItemSerial::create([
                         'procurement_item_id' => $item->id,
-                        'product_id'          => $line['product']->id,
-                        'vendor_id'           => $vendor->id,
-                        'serial'              => $serial,
+                        'product_id' => $line['product']->id,
+                        'vendor_id' => $vendor->id,
+                        'serial' => $serial,
                     ]);
                 }
             }
@@ -165,6 +166,57 @@ class PurchaseRecorder
     }
 
     /**
+     * An approver turns down a purchase someone submitted. Nothing had moved
+     * — no stock, cost, price or payment — so there is nothing to undo: the
+     * purchase is closed as voided, with the reason, and stays in History so
+     * the person who submitted it can see why.
+     */
+    public function reject(Procurement $procurement, User $user, string $reason): Procurement
+    {
+        return DB::transaction(function () use ($procurement, $user, $reason) {
+            $row = Procurement::whereKey($procurement->getKey())->lockForUpdate()->firstOrFail();
+
+            // Locked and checked again: an approver may have received it a
+            // moment ago on another screen.
+            if (! $row->isAwaitingApproval()) {
+                throw ValidationException::withMessages([
+                    'id' => "{$row->reference} is not waiting for approval, so it cannot be rejected.",
+                ]);
+            }
+
+            $row->update([
+                'status' => Procurement::STATUS_VOIDED,
+                'void_reason' => trim($reason),
+                'voided_by' => $user->id,
+                'voided_at' => now(),
+            ]);
+
+            return $row->fresh();
+        });
+    }
+
+    /**
+     * A draft thrown away. A draft is only a list — nothing was received or
+     * paid against it — so it goes completely, lines and serials with it.
+     */
+    public function deleteDraft(Procurement $procurement): void
+    {
+        DB::transaction(function () use ($procurement) {
+            $row = Procurement::whereKey($procurement->getKey())->lockForUpdate()->firstOrFail();
+
+            if (! $row->isDraft()) {
+                throw ValidationException::withMessages([
+                    'id' => "{$row->reference} is no longer a draft, so it cannot be deleted.",
+                ]);
+            }
+
+            ProcurementItemSerial::whereIn('procurement_item_id', $row->items()->select('id'))->delete();
+            $row->items()->delete();
+            $row->delete();
+        });
+    }
+
+    /**
      * Stock on the shelf, prices set, payment taken — the one place a purchase
      * is received, whether straight from the terminal or after approval.
      *
@@ -175,8 +227,8 @@ class PurchaseRecorder
         $this->approve->execute($procurement, $storeId);
 
         $procurement->forceFill([
-            'approved_by'    => $user->id,
-            'approved_at'    => $procurement->approved_at ?? now(),
+            'approved_by' => $user->id,
+            'approved_at' => $procurement->approved_at ?? now(),
             'payment_method' => self::procurementMethod($payment['method']),
         ])->save();
 
@@ -199,12 +251,12 @@ class PurchaseRecorder
         if ($payment['amount'] > 0) {
             PurchasePayment::create([
                 'purchase_id' => $procurement->id,
-                'vendor_id'   => $procurement->vendor_id,
-                'amount'      => $payment['amount'],
-                'method'      => $payment['method'],
-                'paid_at'     => now(),
+                'vendor_id' => $procurement->vendor_id,
+                'amount' => $payment['amount'],
+                'method' => $payment['method'],
+                'paid_at' => now(),
                 'recorded_by' => $user->id,
-                'note'        => $payment['note'],
+                'note' => $payment['note'],
             ]);
         }
 
@@ -227,7 +279,7 @@ class PurchaseRecorder
                 ]);
             }
 
-            $amount  = round((float) $data['amount'], 2);
+            $amount = round((float) $data['amount'], 2);
             $balance = $row->balance();
 
             if ($amount <= 0) {
@@ -242,12 +294,12 @@ class PurchaseRecorder
 
             $payment = PurchasePayment::create([
                 'purchase_id' => $row->id,
-                'vendor_id'   => $row->vendor_id,
-                'amount'      => $amount,
-                'method'      => $data['method'],
-                'paid_at'     => now(),
+                'vendor_id' => $row->vendor_id,
+                'amount' => $amount,
+                'method' => $data['method'],
+                'paid_at' => now(),
                 'recorded_by' => $user->id,
-                'note'        => $data['note'] ?? null,
+                'note' => $data['note'] ?? null,
             ]);
 
             $row->syncPayments();
@@ -299,11 +351,11 @@ class PurchaseRecorder
     private static function procurementMethod(?string $method): string
     {
         return match ($method) {
-            'cash'     => 'cash',
+            'cash' => 'cash',
             'transfer' => 'bank_transfer',
-            'pos'      => 'pos',
-            'other'    => 'other',
-            default    => 'credit',
+            'pos' => 'pos',
+            'other' => 'other',
+            default => 'credit',
         };
     }
 
@@ -311,7 +363,7 @@ class PurchaseRecorder
     private function draftFor(Vendor $vendor, mixed $id, bool $canApprove = true): Procurement
     {
         if (blank($id)) {
-            return new Procurement();
+            return new Procurement;
         }
 
         $procurement = Procurement::where('vendor_id', $vendor->id)
@@ -354,14 +406,15 @@ class PurchaseRecorder
             ->keyBy('id');
 
         $errors = [];
-        $lines  = [];
-        $seen   = [];
+        $lines = [];
+        $seen = [];
 
         foreach ($input as $i => $row) {
             $product = $products->get((int) $row['product_id']);
 
             if (! $product) {
                 $errors["lines.{$i}.product_id"] = 'That product is not one this shop can receive.';
+
                 continue;
             }
 
@@ -372,13 +425,14 @@ class PurchaseRecorder
 
                 if (! $unit) {
                     $errors["lines.{$i}.product_unit_id"] = "That unit does not belong to {$product->name}.";
+
                     continue;
                 }
             }
 
-            $factor  = $unit ? max(1, (int) $unit->conversion_factor) : 1;
-            $qty     = Quantity::of($row['quantity']);
-            $cost    = round((float) $row['unit_cost'], 2);
+            $factor = $unit ? max(1, (int) $unit->conversion_factor) : 1;
+            $qty = Quantity::of($row['quantity']);
+            $cost = round((float) $row['unit_cost'], 2);
             $baseQty = Quantity::mul($qty, $factor);
 
             $serials = collect($row['serials'] ?? [])
@@ -421,10 +475,11 @@ class PurchaseRecorder
 
             foreach ($row['unit_prices'] ?? [] as $up) {
                 $unitId = (int) ($up['unit_id'] ?? 0);
-                $match  = $product->units->firstWhere('id', $unitId);
+                $match = $product->units->firstWhere('id', $unitId);
 
                 if (! $match) {
                     $errors["lines.{$i}.unit_prices"] = "A price was given for a unit {$product->name} does not have.";
+
                     continue;
                 }
 
@@ -434,18 +489,18 @@ class PurchaseRecorder
             }
 
             $lines[] = [
-                'unit_prices'   => $unitPrices,
-                'product'       => $product,
-                'unit'          => $unit,
-                'qty'           => $qty,
-                'cost'          => $cost,
-                'base_qty'      => $baseQty,
+                'unit_prices' => $unitPrices,
+                'product' => $product,
+                'unit' => $unit,
+                'qty' => $qty,
+                'cost' => $cost,
+                'base_qty' => $baseQty,
                 // Per base unit, which is what stock, cost layers and
                 // cost_price are all kept in: ₦3,600 a carton of 12 is ₦300.
-                'base_cost'     => round($cost / $factor, 2),
-                'line_total'    => round($qty * $cost, 2),
+                'base_cost' => round($cost / $factor, 2),
+                'line_total' => round($qty * $cost, 2),
                 'selling_price' => round((float) $row['selling_price'], 2),
-                'serials'       => $serials->all(),
+                'serials' => $serials->all(),
             ];
         }
 

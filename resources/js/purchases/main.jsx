@@ -19,6 +19,8 @@ function App() {
     const [tab, setTab] = useState(() => (window.location.hash === '#history' ? 'history' : 'terminal'));
     const [resume, setResume] = useState(null);
     const [refreshKey, setRefreshKey] = useState(0);
+    // A purchase rejected or deleted in History, so the terminal lets go of it.
+    const [gone, setGone] = useState(null);
     const [isDark, setIsDark] = useState(() => document.documentElement.classList.contains('dark'));
 
     useEffect(() => {
@@ -34,6 +36,7 @@ function App() {
 
     const onResumed = useCallback(() => setResume(null), []);
     const onSaved = useCallback(() => setRefreshKey((k) => k + 1), []);
+    const onGone = useCallback((id) => { setGone({ id, at: Date.now() }); setRefreshKey((k) => k + 1); }, []);
 
     return (
         <div className="flex h-dvh flex-col overflow-hidden bg-[#F9FAFB] dark:bg-gray-950" style={{ fontFamily: 'Inter, sans-serif' }}>
@@ -80,6 +83,7 @@ function App() {
                 resume={resume}
                 onResumed={onResumed}
                 onSaved={onSaved}
+                gone={gone}
                 refreshKey={refreshKey}
             />
             <History
@@ -87,6 +91,7 @@ function App() {
                 refreshKey={refreshKey}
                 onContinue={(purchase) => { setResume(purchase); setTab('terminal'); }}
                 onPaid={onSaved}
+                onGone={onGone}
             />
         </div>
     );

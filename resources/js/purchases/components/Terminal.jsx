@@ -85,7 +85,7 @@ const selectAll = {
  * the till loads its own, and every barcode, unit barcode and SKU is keyed in
  * a Map; the server is asked only about a code the Map does not know.
  */
-export default function Terminal({ active, resume, onResumed, onSaved, refreshKey = 0 }) {
+export default function Terminal({ active, resume, onResumed, onSaved, gone = null, refreshKey = 0 }) {
     // What was being typed before a reload, kept on this device.
     const kept = useRef(undefined);
     if (kept.current === undefined) kept.current = readWork();
@@ -240,6 +240,16 @@ export default function Terminal({ active, resume, onResumed, onSaved, refreshKe
         focusScan();
     }, [focusScan]);
 
+    // ── Rejected or deleted in History while open here ───────
+    // It is closed now: autosaving onto it would only fail, and receiving it
+    // must not be possible. The screen is cleared and says why.
+    useEffect(() => {
+        if (!gone || draftRef.current?.id !== gone.id) return;
+        const ref = draftRef.current.reference;
+        reset();
+        say('ok', `${ref} was closed in Purchase History, so the terminal has been cleared.`);
+    }, [gone, reset, say]);
+
     // Name search as the person types — from memory when the catalogue is in,
     // from the server until then. A barcode is never searched this way: a
     // scanner types a whole code in milliseconds and Enter settles it.
@@ -383,6 +393,29 @@ export default function Terminal({ active, resume, onResumed, onSaved, refreshKe
             ? { lines, footer, draft, at: Date.now(), savedAt: auto?.state === 'saved' ? auto.at : null }
             : null);
     }, [lines, footer, draft, auto]);
+
+    // Clearing a purchase that is already a draft on the server throws the
+    // draft away too, or it would sit in History forever. A submission being
+    // reviewed is only put down: it still waits for approval.
+    const clearPurchase = async () => {
+        const saved = draftRef.current?.id && !draftRef.current.awaiting ? draftRef.current : null;
+        if (!window.confirm(saved ? `Clear this purchase and delete draft ${saved.reference}?` : 'Clear every line from this purchase?')) return;
+
+        clearTimeout(autoTimer.current);
+        // A first autosave on its way may be creating the draft right now.
+        if (inflight.current) await inflight.current;
+        const d = draftRef.current;
+        reset();
+
+        if (!d?.id || d.awaiting) return;
+        try {
+            await api.delete(`/purchases/${d.id}`);
+            onSaved?.();
+            say('ok', `Draft ${d.reference} deleted.`);
+        } catch (err) {
+            say('error', `Cleared here, but draft ${d.reference} is still in Purchase History: ${errorMessage(err)}`);
+        }
+    };
 
     // ── Saved as a draft on the server, a moment after the last change ──
     // Only once it can be (a supplier, good quantities), and never for a
@@ -736,7 +769,7 @@ export default function Terminal({ active, resume, onResumed, onSaved, refreshKe
                         {CAN_APPROVE ? "You'll be asked how it was paid." : 'Stock goes in once a manager approves it.'}
                     </p>
                     {lines.length > 0 && (
-                        <button type="button" onClick={() => { if (window.confirm('Clear every line from this purchase?')) reset(); }} className="w-full pt-1 text-xs font-semibold text-gray-400 hover:text-red-600">
+                        <button type="button" onClick={clearPurchase} className="w-full pt-1 text-xs font-semibold text-gray-400 hover:text-red-600">
                             Clear purchase
                         </button>
                     )}

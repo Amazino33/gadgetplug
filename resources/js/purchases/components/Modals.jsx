@@ -94,6 +94,90 @@ export function CreateProductModal({ code = '', name: initialName = '', onCreate
     );
 }
 
+/**
+ * An approver turns a submitted purchase down. The reason is required: it is
+ * what the person who submitted it reads in Purchase History.
+ */
+export function RejectModal({ purchase, busy = false, error = '', onConfirm, onClose }) {
+    const [reason, setReason] = useState('');
+    const ref = useRef(null);
+
+    useEscape(onClose);
+    useEffect(() => { ref.current?.focus(); }, []);
+
+    const submit = (e) => {
+        e?.preventDefault();
+        if (!busy) onConfirm(reason.trim());
+    };
+
+    return (
+        <ModalShell
+            title={`Reject ${purchase.reference}`}
+            onClose={onClose}
+            footer={(
+                <div className="flex gap-2">
+                    <button type="button" onClick={onClose} className="flex-1 rounded-xl border border-gray-200 py-2.5 text-sm font-semibold text-gray-700 dark:border-gray-700 dark:text-gray-300">
+                        Cancel
+                    </button>
+                    <button type="submit" form="reject-purchase" disabled={busy || reason.trim().length < 3} className="flex-1 rounded-xl bg-red-600 py-2.5 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-50">
+                        {busy ? 'Rejecting…' : 'Reject'}
+                    </button>
+                </div>
+            )}
+        >
+            <form id="reject-purchase" onSubmit={submit} className="space-y-3">
+                <p className="text-sm text-gray-600 dark:text-gray-300">
+                    Nothing goes into stock and nothing is owed to {purchase.supplier ?? 'the supplier'}.
+                    {purchase.recorded_by ? ` ${purchase.recorded_by} will see it as Rejected, with your reason.` : ' It stays in Purchase History as Rejected, with your reason.'}
+                </p>
+                <div>
+                    <label className={label} htmlFor="reject-reason">Why?</label>
+                    <textarea
+                        id="reject-reason"
+                        ref={ref}
+                        rows={3}
+                        maxLength={500}
+                        className={input}
+                        placeholder="e.g. Wrong supplier, goods were returned, quantities don't match the waybill"
+                        value={reason}
+                        onChange={(e) => setReason(e.target.value)}
+                    />
+                </div>
+                {error && <p className="text-xs font-semibold text-red-600">{error}</p>}
+            </form>
+        </ModalShell>
+    );
+}
+
+/** A draft thrown away for good. Said plainly, because it cannot be undone. */
+export function DeleteDraftModal({ purchase, busy = false, error = '', onConfirm, onClose }) {
+    useEscape(onClose);
+
+    const n = purchase.items_count ?? purchase.lines?.length ?? 0;
+
+    return (
+        <ModalShell
+            title={`Delete draft ${purchase.reference}?`}
+            onClose={onClose}
+            footer={(
+                <div className="flex gap-2">
+                    <button type="button" onClick={onClose} className="flex-1 rounded-xl border border-gray-200 py-2.5 text-sm font-semibold text-gray-700 dark:border-gray-700 dark:text-gray-300">
+                        Keep it
+                    </button>
+                    <button type="button" onClick={onConfirm} disabled={busy} className="flex-1 rounded-xl bg-red-600 py-2.5 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-50">
+                        {busy ? 'Deleting…' : 'Delete draft'}
+                    </button>
+                </div>
+            )}
+        >
+            <p className="text-sm text-gray-600 dark:text-gray-300">
+                The draft{purchase.supplier ? ` for ${purchase.supplier}` : ''} and its {n} line{n === 1 ? '' : 's'} will be removed. Nothing was received from it, so stock is not affected. This cannot be undone.
+            </p>
+            {error && <p className="mt-3 text-xs font-semibold text-red-600">{error}</p>}
+        </ModalShell>
+    );
+}
+
 export function SupplierModal({ onCreated, onClose }) {
     const [name, setName] = useState('');
     const [phone, setPhone] = useState('');

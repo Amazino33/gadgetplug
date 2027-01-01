@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import ModalShell from '../../pos/components/ModalShell';
 import api, { errorMessage, fieldErrors } from '../lib/api';
-import { PaymentModal } from './Modals';
+import { DeleteDraftModal, PaymentModal, RejectModal } from './Modals';
 import { printGrn } from '../lib/grn';
 import { fmt } from '../../pos/lib/format';
 import { useWide } from '../lib/device';
@@ -41,7 +41,7 @@ export function StatusBadge({ status, label }) {
  * Purchase History: every delivery, from this terminal and from the old
  * procurement screens alike.
  */
-export default function History({ active, refreshKey, onContinue, onPaid }) {
+export default function History({ active, refreshKey, onContinue, onPaid, onGone }) {
     const [filters, setFilters] = useState({ from: '', to: '', supplier_id: '', status: '', payment: '', q: '' });
     const [rows, setRows] = useState([]);
     const [meta, setMeta] = useState({ current_page: 1, last_page: 1, total: 0 });
@@ -55,6 +55,11 @@ export default function History({ active, refreshKey, onContinue, onPaid }) {
     const [paying, setPaying] = useState(null); // { mode, purchase }
     const [payBusy, setPayBusy] = useState(false);
     const [payError, setPayError] = useState('');
+    // An approver rejecting a submission ('reject'), or a draft being thrown
+    // away ('delete'). Each has its own small modal.
+    const [acting, setActing] = useState(null); // { mode, purchase }
+    const [actBusy, setActBusy] = useState(false);
+    const [actError, setActError] = useState('');
     // Phones: purchases as cards, and the filters folded away behind a button
     // so the list starts at the top of the screen, not halfway down.
     const wide = useWide();
@@ -121,6 +126,43 @@ export default function History({ active, refreshKey, onContinue, onPaid }) {
         }
     };
 
+    const startAct = (mode, purchase) => { setActError(''); setActing({ mode, purchase }); };
+
+    const reject = async (reason) => {
+        const { purchase } = acting;
+        setActBusy(true);
+        setActError('');
+        try {
+            const { data } = await api.post(`/purchases/${purchase.id}/reject`, { reason });
+            setActing(null);
+            if (open?.id === purchase.id) setOpen(data.purchase);
+            load();
+            // The terminal may have it open for correcting: it is closed now.
+            onGone?.(purchase.id);
+        } catch (err) {
+            setActError(errorMessage(err));
+        } finally {
+            setActBusy(false);
+        }
+    };
+
+    const deleteDraft = async () => {
+        const { purchase } = acting;
+        setActBusy(true);
+        setActError('');
+        try {
+            await api.delete(`/purchases/${purchase.id}`);
+            setActing(null);
+            if (open?.id === purchase.id) setOpen(null);
+            load();
+            onGone?.(purchase.id);
+        } catch (err) {
+            setActError(errorMessage(err));
+        } finally {
+            setActBusy(false);
+        }
+    };
+
     return (
         <div className={`${active ? 'flex' : 'hidden'} min-h-0 flex-1 flex-col bg-white dark:bg-gray-900`}>
             <div className="flex shrink-0 flex-wrap items-end gap-2 border-b border-gray-100 dark:border-gray-800 px-3 py-3 sm:px-4">
@@ -178,7 +220,7 @@ export default function History({ active, refreshKey, onContinue, onPaid }) {
                                         <PaymentBadge status={r.payment_status} label={r.payment_label} />
                                         {r.received_by && <span className="text-[11px] text-gray-400">by {r.received_by}</span>}
                                     </div>
-                                    {(r.can_receive || r.can_pay) && (
+                                    {(r.can_receive || r.can_pay || r.can_delete) && (
                                         <div className="mt-2 flex gap-2">
                                             {r.can_receive && (
                                                 <button
@@ -189,6 +231,15 @@ export default function History({ active, refreshKey, onContinue, onPaid }) {
                                                     Approve &amp; Receive
                                                 </button>
                                             )}
+                                            {r.can_reject && (
+                                                <button
+                                                    type="button"
+                                                    onClick={(e) => { e.stopPropagation(); startAct('reject', r); }}
+                                                    className="rounded-lg border border-red-300 px-4 py-2.5 text-sm font-bold text-red-700 dark:text-red-400"
+                                                >
+                                                    Reject
+                                                </button>
+                                            )}
                                             {r.can_pay && (
                                                 <button
                                                     type="button"
@@ -196,6 +247,15 @@ export default function History({ active, refreshKey, onContinue, onPaid }) {
                                                     className="flex-1 rounded-lg border border-orange-300 py-2.5 text-sm font-bold text-orange-700 dark:text-orange-400"
                                                 >
                                                     Record Payment
+                                                </button>
+                                            )}
+                                            {r.can_delete && (
+                                                <button
+                                                    type="button"
+                                                    onClick={(e) => { e.stopPropagation(); startAct('delete', r); }}
+                                                    className="ml-auto rounded-lg border border-red-200 px-4 py-2 text-xs font-bold text-red-600 dark:border-red-900 dark:text-red-400"
+                                                >
+                                                    Delete draft
                                                 </button>
                                             )}
                                         </div>
@@ -250,6 +310,24 @@ export default function History({ active, refreshKey, onContinue, onPaid }) {
                                             Approve
                                         </button>
                                     )}
+                                    {r.can_reject && (
+                                        <button
+                                            type="button"
+                                            onClick={(e) => { e.stopPropagation(); startAct('reject', r); }}
+                                            className="ml-1.5 whitespace-nowrap rounded-lg border border-red-300 px-2.5 py-1 text-[11px] font-bold text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
+                                        >
+                                            Reject
+                                        </button>
+                                    )}
+                                    {r.can_delete && (
+                                        <button
+                                            type="button"
+                                            onClick={(e) => { e.stopPropagation(); startAct('delete', r); }}
+                                            className="whitespace-nowrap rounded-lg border border-red-200 px-2.5 py-1 text-[11px] font-bold text-red-600 hover:bg-red-50 dark:border-red-900 dark:text-red-400 dark:hover:bg-red-950/40"
+                                        >
+                                            Delete
+                                        </button>
+                                    )}
                                     {r.can_pay && (
                                         <button
                                             type="button"
@@ -279,13 +357,35 @@ export default function History({ active, refreshKey, onContinue, onPaid }) {
                 </div>
             </div>
 
-            {open && !paying && (
+            {open && !paying && !acting && (
                 <DetailModal
                     purchase={open}
                     onClose={() => setOpen(null)}
                     onContinue={() => { const p = open; setOpen(null); onContinue(p); }}
                     onPay={() => { setPayError(''); setPaying({ mode: 'pay', purchase: open }); }}
                     onReceive={() => { setPayError(''); setPaying({ mode: 'receive', purchase: open }); }}
+                    onReject={() => startAct('reject', open)}
+                    onDelete={() => startAct('delete', open)}
+                />
+            )}
+
+            {acting?.mode === 'reject' && (
+                <RejectModal
+                    purchase={acting.purchase}
+                    busy={actBusy}
+                    error={actError}
+                    onConfirm={reject}
+                    onClose={() => setActing(null)}
+                />
+            )}
+
+            {acting?.mode === 'delete' && (
+                <DeleteDraftModal
+                    purchase={acting.purchase}
+                    busy={actBusy}
+                    error={actError}
+                    onConfirm={deleteDraft}
+                    onClose={() => setActing(null)}
                 />
             )}
 
@@ -307,7 +407,7 @@ export default function History({ active, refreshKey, onContinue, onPaid }) {
     );
 }
 
-function DetailModal({ purchase: p, onClose, onContinue, onPay, onReceive }) {
+function DetailModal({ purchase: p, onClose, onContinue, onPay, onReceive, onReject, onDelete }) {
     useEffect(() => {
         const onKey = (e) => { if (e.key === 'Escape') onClose(); };
         window.addEventListener('keydown', onKey);
@@ -329,6 +429,11 @@ function DetailModal({ purchase: p, onClose, onContinue, onPay, onReceive }) {
                             Approve &amp; Receive
                         </button>
                     )}
+                    {p.can_reject && (
+                        <button type="button" onClick={onReject} className="flex-1 rounded-xl border border-red-300 py-2.5 text-sm font-bold text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40">
+                            Reject
+                        </button>
+                    )}
                     {p.can_resume && (
                         <button type="button" onClick={onContinue} className={`flex-1 rounded-xl py-2.5 text-sm font-bold ${isDraft ? 'bg-orange-600 text-white hover:bg-orange-700' : 'border border-orange-300 text-orange-700 hover:bg-orange-50 dark:text-orange-400'}`}>
                             {isDraft ? 'Continue in terminal' : 'Correct in terminal'}
@@ -347,6 +452,11 @@ function DetailModal({ purchase: p, onClose, onContinue, onPay, onReceive }) {
                     <button type="button" onClick={() => printGrn(p)} className="flex-1 rounded-xl border border-orange-300 py-2.5 text-sm font-bold text-orange-700 dark:text-orange-400 hover:bg-orange-50 dark:hover:bg-orange-950/40">
                         {p.status === 'approved' ? 'Reprint GRN' : 'Print'}
                     </button>
+                    {p.can_delete && (
+                        <button type="button" onClick={onDelete} className="flex-1 rounded-xl border border-red-200 py-2.5 text-sm font-bold text-red-600 hover:bg-red-50 dark:border-red-900 dark:text-red-400 dark:hover:bg-red-950/40">
+                            Delete draft
+                        </button>
+                    )}
                 </div>
             )}
         >
@@ -363,6 +473,14 @@ function DetailModal({ purchase: p, onClose, onContinue, onPay, onReceive }) {
 
             {p.status === 'approved' && (
                 <p className="mb-3 text-[11px] text-gray-400">Received purchases are read-only.</p>
+            )}
+            {p.status === 'voided' && (
+                <div className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-800 dark:bg-red-950/40 dark:text-red-300">
+                    <strong>{p.status_label}</strong>
+                    {p.voided_by ? ` by ${p.voided_by}` : ''}
+                    {p.voided_at ? ` on ${new Date(p.voided_at).toLocaleString('en-NG')}` : ''}. Nothing from it went into stock.
+                    {p.void_reason && <span className="mt-1 block"><strong>Reason:</strong> {p.void_reason}</span>}
+                </div>
             )}
             {p.awaiting_approval && (
                 <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">

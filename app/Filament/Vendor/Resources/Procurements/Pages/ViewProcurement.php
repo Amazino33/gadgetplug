@@ -240,7 +240,7 @@ class ViewProcurement extends ViewRecord
                     ])
                     ->visible(fn () => $this->record->isOpen() && $user->hasVendorPermission($vendor->id, 'manage_inventory'))
                     ->action(function (array $data) {
-                        $this->record->update(['status' => 'voided', 'void_reason' => $data['void_reason']]);
+                        $this->record->update(['status' => 'voided', 'void_reason' => $data['void_reason'], 'voided_by' => auth()->id(), 'voided_at' => now()]);
                         Notification::make()->title('Procurement Voided')
                             ->warning()->send();
                         $this->refreshFormData(['status', 'void_reason']);

@@ -308,6 +308,10 @@ Route::middleware(['auth', EnsureCanRecordPurchases::class])
             ->whereNumber('purchase')->name('detail');
         Route::post('/api/purchases/{purchase}/receive', [PurchaseController::class, 'receiveSubmitted'])
             ->whereNumber('purchase')->name('receive');
+        Route::post('/api/purchases/{purchase}/reject', [PurchaseController::class, 'reject'])
+            ->whereNumber('purchase')->name('reject');
+        Route::delete('/api/purchases/{purchase}', [PurchaseController::class, 'destroy'])
+            ->whereNumber('purchase')->name('destroy');
         Route::post('/api/purchases/{purchase}/payments', [PurchaseController::class, 'storePayment'])
             ->whereNumber('purchase')->name('payments.store');
     });

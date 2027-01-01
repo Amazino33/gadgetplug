@@ -2,6 +2,8 @@
 
 use App\Models\Category;
 use App\Models\Procurement;
+use App\Models\ProcurementItem;
+use App\Models\ProcurementItemSerial;
 use App\Models\Product;
 use App\Models\ProductStoreStock;
 use App\Models\ProductUnit;
@@ -17,9 +19,9 @@ use Spatie\Permission\Models\Role;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
-    (new VendorPermissionsSeeder())->run();
+    (new VendorPermissionsSeeder)->run();
 
-    $this->owner  = User::factory()->create();
+    $this->owner = User::factory()->create();
     $this->vendor = Vendor::create(['user_id' => $this->owner->id, 'name' => 'Approval Shop '.uniqid()]);
     VendorRoles::seedFor($this->vendor);
     $this->store = $this->vendor->defaultStore;
@@ -59,9 +61,9 @@ beforeEach(function () {
     $this->api = fn (string $path = '') => "/purchases/{$this->vendor->slug}/api{$path}";
 
     $this->purchase = fn (string $action, array $extra = []) => array_merge([
-        'action'      => $action,
+        'action' => $action,
         'supplier_id' => $this->supplier->id,
-        'lines'       => [[
+        'lines' => [[
             'product_id' => $this->soap->id, 'product_unit_id' => $this->carton->id,
             'quantity' => 2, 'unit_cost' => 3600, 'selling_price' => 450,
             'unit_prices' => [['unit_id' => $this->carton->id, 'price' => 5400]],
@@ -149,9 +151,9 @@ test('an approver can correct a submission in the terminal and receive it', func
 
     $this->actingAs($this->manager)
         ->postJson(($this->api)('/purchases'), ($this->purchase)('receive', [
-            'id'      => $p['id'],
+            'id' => $p['id'],
             'payment' => ['option' => 'none'],
-            'lines'   => [['product_id' => $this->soap->id, 'quantity' => 10, 'unit_cost' => 310, 'selling_price' => 450]],
+            'lines' => [['product_id' => $this->soap->id, 'quantity' => 10, 'unit_cost' => 310, 'selling_price' => 450]],
         ]))
         ->assertOk()
         ->assertJsonPath('purchase.id', $p['id'])
@@ -185,4 +187,141 @@ test('submitting holds serials to the same standard as receiving', function () {
     $this->actingAs($this->buyer)
         ->postJson(($this->api)('/purchases'), ($this->purchase)('submit'))
         ->assertJsonValidationErrors('lines.0.serials');
+});
+
+// ── Rejecting a submission ──────────────────────────────────────────────
+
+test('an approver rejects a submission with a reason, and nothing moves', function () {
+    $p = ($this->submit)();
+
+    $this->actingAs($this->manager)
+        ->getJson(($this->api)("/purchases/{$p['id']}"))
+        ->assertJsonPath('purchase.can_reject', true);
+
+    // Never without saying why.
+    $this->postJson(($this->api)("/purchases/{$p['id']}/reject"), ['reason' => ''])
+        ->assertJsonValidationErrors('reason');
+
+    $this->postJson(($this->api)("/purchases/{$p['id']}/reject"), ['reason' => 'Wrong supplier on the waybill'])
+        ->assertOk()
+        ->assertJsonPath('purchase.status', 'voided')
+        ->assertJsonPath('purchase.status_label', 'Rejected')
+        ->assertJsonPath('purchase.void_reason', 'Wrong supplier on the waybill')
+        ->assertJsonPath('purchase.voided_by', $this->manager->name)
+        ->assertJsonPath('purchase.can_receive', false)
+        ->assertJsonPath('purchase.can_reject', false)
+        ->assertJsonPath('purchase.can_pay', false)
+        ->assertJsonPath('purchase.can_resume', false);
+
+    $soap = $this->soap->fresh();
+    expect((int) $soap->stock_quantity)->toBe(0)
+        ->and((float) $soap->cost_price)->toBe(280.0)
+        ->and((float) $soap->price)->toBe(400.0)
+        ->and((float) $this->carton->fresh()->price)->toBe(4500.0);
+
+    // Owed nothing for it.
+    expect((float) $this->getJson(($this->api)('/suppliers'))->json('suppliers.0.balance'))->toBe(0.0);
+
+    // The person who submitted it sees why.
+    $this->actingAs($this->buyer)
+        ->getJson(($this->api)("/purchases/{$p['id']}"))
+        ->assertJsonPath('purchase.status_label', 'Rejected')
+        ->assertJsonPath('purchase.void_reason', 'Wrong supplier on the waybill');
+
+    // Rejected is final: it can be neither received nor rejected again.
+    $this->actingAs($this->manager)
+        ->postJson(($this->api)("/purchases/{$p['id']}/receive"), ['payment' => ['option' => 'none']])
+        ->assertJsonValidationErrors('id');
+    $this->postJson(($this->api)("/purchases/{$p['id']}/reject"), ['reason' => 'Again'])
+        ->assertJsonValidationErrors('id');
+    $this->postJson(($this->api)('/purchases'), ($this->purchase)('receive', ['id' => $p['id'], 'payment' => ['option' => 'none']]))
+        ->assertJsonValidationErrors('id');
+
+    expect((int) $this->soap->fresh()->stock_quantity)->toBe(0);
+});
+
+test('only an approver can reject, and only a submission waiting for approval', function () {
+    $p = ($this->submit)();
+
+    $this->actingAs($this->buyer)
+        ->getJson(($this->api)("/purchases/{$p['id']}"))
+        ->assertJsonPath('purchase.can_reject', false);
+    $this->postJson(($this->api)("/purchases/{$p['id']}/reject"), ['reason' => 'Changed my mind'])
+        ->assertForbidden();
+
+    // A received purchase is not rejected; that would need stock taken back out.
+    $this->actingAs($this->manager)
+        ->postJson(($this->api)("/purchases/{$p['id']}/receive"), ['payment' => ['option' => 'none']])
+        ->assertOk();
+    $this->postJson(($this->api)("/purchases/{$p['id']}/reject"), ['reason' => 'Too late'])
+        ->assertJsonValidationErrors('id');
+
+    expect(Procurement::find($p['id'])->status)->toBe(Procurement::STATUS_APPROVED)
+        ->and((int) $this->soap->fresh()->stock_quantity)->toBe(24);
+});
+
+// ── Deleting a draft ────────────────────────────────────────────────────
+
+test('whoever started a draft can delete it, lines and all', function () {
+    $this->soap->update(['track_serial' => true]);
+
+    $draft = $this->actingAs($this->buyer)
+        ->postJson(($this->api)('/purchases'), ($this->purchase)('draft', [
+            'lines' => [['product_id' => $this->soap->id, 'quantity' => 1, 'unit_cost' => 300, 'selling_price' => 450, 'serials' => ['SN-1']]],
+        ]))
+        ->assertOk()
+        ->assertJsonPath('purchase.can_delete', true)
+        ->json('purchase');
+
+    expect(ProcurementItemSerial::count())->toBe(1);
+
+    $this->deleteJson(($this->api)("/purchases/{$draft['id']}"))->assertOk();
+
+    expect(Procurement::find($draft['id']))->toBeNull()
+        ->and(ProcurementItem::count())->toBe(0)
+        ->and(ProcurementItemSerial::count())->toBe(0);
+
+    $this->getJson(($this->api)("/purchases/{$draft['id']}"))->assertNotFound();
+});
+
+test('a manager may delete anyone\'s draft; a colleague may not', function () {
+    $draft = $this->actingAs($this->buyer)
+        ->postJson(($this->api)('/purchases'), ($this->purchase)('draft'))
+        ->assertOk()
+        ->json('purchase');
+
+    // Another buyer in the same branch can open it, but not delete it.
+    $colleague = User::factory()->create();
+    $colleague->stores()->attach($this->store->id);
+    $this->vendor->users()->syncWithoutDetaching([$colleague->id]);
+    setPermissionsTeamId($this->vendor->id);
+    $colleague->assignRole('buyer');
+
+    $this->actingAs($colleague)
+        ->getJson(($this->api)("/purchases/{$draft['id']}"))
+        ->assertJsonPath('purchase.can_delete', false);
+    $this->deleteJson(($this->api)("/purchases/{$draft['id']}"))->assertForbidden();
+
+    expect(Procurement::find($draft['id']))->not->toBeNull();
+
+    $this->actingAs($this->manager)
+        ->deleteJson(($this->api)("/purchases/{$draft['id']}"))
+        ->assertOk();
+
+    expect(Procurement::find($draft['id']))->toBeNull();
+});
+
+test('nothing but a draft is ever deleted', function () {
+    $p = ($this->submit)();
+
+    $this->actingAs($this->manager)
+        ->getJson(($this->api)("/purchases/{$p['id']}"))
+        ->assertJsonPath('purchase.can_delete', false);
+    $this->deleteJson(($this->api)("/purchases/{$p['id']}"))->assertForbidden();
+
+    $this->postJson(($this->api)("/purchases/{$p['id']}/receive"), ['payment' => ['option' => 'none']])->assertOk();
+    $this->deleteJson(($this->api)("/purchases/{$p['id']}"))->assertForbidden();
+
+    expect(Procurement::find($p['id']))->not->toBeNull()
+        ->and((int) $this->soap->fresh()->stock_quantity)->toBe(24);
 });

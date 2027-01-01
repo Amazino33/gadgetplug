@@ -17,7 +17,7 @@ class Procurement extends Model
     public function getActivitylogOptions(): LogOptions
     {
         return LogOptions::defaults()
-            ->logOnly(['status', 'payment_status', 'amount_paid', 'approved_by', 'awaiting_user_id'])
+            ->logOnly(['status', 'payment_status', 'amount_paid', 'approved_by', 'awaiting_user_id', 'void_reason'])
             ->logOnlyDirty()
             ->dontSubmitEmptyLogs();
     }
@@ -26,6 +26,7 @@ class Procurement extends Model
     {
         $activity->vendor_id = $this->vendor_id;
     }
+
     /**
      * Saved from the Purchase Terminal but not received. Nothing has moved:
      * no stock, no cost layer, no ledger entry, and it counts in no money
@@ -55,15 +56,16 @@ class Procurement extends Model
         'reference', 'invoice_number', 'purchased_on', 'vendor_id', 'store_id', 'supplier_id', 'waybill_image',
         'total_cost', 'amount_paid', 'payment_status', 'payment_method', 'status',
         'void_reason', 'notes', 'created_by', 'approved_by', 'approved_at',
-        'awaiting_user_id', 'submitted_at',
+        'awaiting_user_id', 'submitted_at', 'voided_by', 'voided_at',
     ];
 
     protected $casts = [
-        'total_cost'   => 'decimal:2',
-        'amount_paid'  => 'decimal:2',
-        'approved_at'  => 'datetime',
+        'total_cost' => 'decimal:2',
+        'amount_paid' => 'decimal:2',
+        'approved_at' => 'datetime',
         'purchased_on' => 'date',
         'submitted_at' => 'datetime',
+        'voided_at' => 'datetime',
     ];
 
     protected static function booted(): void
@@ -71,7 +73,7 @@ class Procurement extends Model
         // Generate reference after insert: GP-PROC-00001
         static::created(function (self $procurement) {
             $procurement->updateQuietly([
-                'reference' => 'GP-PROC-' . str_pad($procurement->id, 5, '0', STR_PAD_LEFT),
+                'reference' => 'GP-PROC-'.str_pad($procurement->id, 5, '0', STR_PAD_LEFT),
             ]);
         });
     }
@@ -105,9 +107,9 @@ class Procurement extends Model
 
     /** Paid / Part Paid / Unpaid, as the screens say it. */
     public const PAYMENT_LABELS = [
-        'full'         => 'Paid',
+        'full' => 'Paid',
         'part_payment' => 'Part Paid',
-        'credit'       => 'Unpaid',
+        'credit' => 'Unpaid',
     ];
 
     /**
@@ -119,15 +121,15 @@ class Procurement extends Model
      */
     public function syncPayments(): void
     {
-        $paid  = round((float) $this->payments()->sum('amount'), 2);
+        $paid = round((float) $this->payments()->sum('amount'), 2);
         $total = (float) $this->total_cost;
 
         $this->forceFill([
-            'amount_paid'    => $paid,
+            'amount_paid' => $paid,
             'payment_status' => match (true) {
                 $paid >= $total && $total > 0 => 'full',
-                $paid > 0                     => 'part_payment',
-                default                       => 'credit',
+                $paid > 0 => 'part_payment',
+                default => 'credit',
             },
         ])->save();
     }
@@ -171,14 +173,20 @@ class Procurement extends Model
         return $this->belongsTo(User::class, 'approved_by');
     }
 
+    /** Who rejected or voided it. Empty on purchases voided before 2026-12-12. */
+    public function voider(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'voided_by');
+    }
+
     public function recalculate(): void
     {
-        $total  = $this->items()->selectRaw('SUM(quantity * unit_cost) as total')->value('total') ?? 0;
-        $paid   = (float) $this->amount_paid;
+        $total = $this->items()->selectRaw('SUM(quantity * unit_cost) as total')->value('total') ?? 0;
+        $paid = (float) $this->amount_paid;
         $status = match (true) {
             $paid >= $total && $total > 0 => 'full',
-            $paid > 0                     => 'part_payment',
-            default                       => 'credit',
+            $paid > 0 => 'part_payment',
+            default => 'credit',
         };
 
         $this->updateQuietly(['total_cost' => $total, 'payment_status' => $status]);
@@ -196,27 +204,42 @@ class Procurement extends Model
     {
         $this->loadMissing('items.corrections');
 
-        $total  = $this->verifiedTotal();
-        $paid   = (float) $this->amount_paid;
+        $total = $this->verifiedTotal();
+        $paid = (float) $this->amount_paid;
         $status = match (true) {
             $paid >= $total && $total > 0 => 'full',
-            $paid > 0                     => 'part_payment',
-            default                       => 'credit',
+            $paid > 0 => 'part_payment',
+            default => 'credit',
         };
 
         $this->updateQuietly(['total_cost' => $total, 'payment_status' => $status]);
     }
 
-    public function isDraft(): bool    { return $this->status === self::STATUS_DRAFT; }
+    public function isDraft(): bool
+    {
+        return $this->status === self::STATUS_DRAFT;
+    }
 
     /** Sent from the Purchase Terminal and waiting for an approver to receive it. */
     public function isAwaitingApproval(): bool
     {
         return $this->status === self::STATUS_PENDING && $this->submitted_at !== null;
     }
-    public function isPending(): bool  { return $this->status === self::STATUS_PENDING; }
-    public function isApproved(): bool { return $this->status === self::STATUS_APPROVED; }
-    public function isVoided(): bool   { return $this->status === self::STATUS_VOIDED; }
+
+    public function isPending(): bool
+    {
+        return $this->status === self::STATUS_PENDING;
+    }
+
+    public function isApproved(): bool
+    {
+        return $this->status === self::STATUS_APPROVED;
+    }
+
+    public function isVoided(): bool
+    {
+        return $this->status === self::STATUS_VOIDED;
+    }
 
     public function isChangesRequested(): bool
     {
