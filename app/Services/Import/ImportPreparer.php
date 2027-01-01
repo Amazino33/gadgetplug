@@ -6,7 +6,9 @@ namespace App\Services\Import;
 
 use App\Models\Product;
 use App\Models\ProductBarcode;
+use App\Models\ProductUnit;
 use App\Models\Vendor;
+use App\Services\Products\PriceBelowCost;
 use App\Support\Import\ProductField;
 use Illuminate\Support\Collection;
 
@@ -21,6 +23,19 @@ use Illuminate\Support\Collection;
  */
 class ImportPreparer
 {
+    /**
+     * What to do with a cost above its selling price, which is almost always a
+     * pack's cost typed as the cost of one piece (16 November 2026: ₦11,000 a
+     * bottle of Beta Malt, every pack it sold then showing a ₦250,000 loss).
+     */
+    public const PACK_DIVIDE = 'divide'; // a clear pack cost becomes the cost of one; the rest is saved as typed
+
+    public const PACK_BLANK = 'blank';  // left out: blank on a new product, unchanged on an existing one
+
+    public const PACK_KEEP = 'keep';   // saved as typed
+
+    public const PACK_CHOICES = [self::PACK_DIVIDE, self::PACK_BLANK, self::PACK_KEEP];
+
     public function __construct(
         private readonly SpreadsheetReader $reader,
         private readonly RowParser $parser,
@@ -30,9 +45,22 @@ class ImportPreparer
      * @param  array<string, string>  $mapping  header => ProductField value
      * @return Collection<int, ParsedRow>
      */
-    public function prepare(string $path, array $mapping, Vendor $vendor): Collection
+    public function prepare(string $path, array $mapping, Vendor $vendor, string $packCosts = self::PACK_DIVIDE): Collection
     {
         $mapping = $this->usableMapping($mapping);
+        $packCosts = in_array($packCosts, self::PACK_CHOICES, true) ? $packCosts : self::PACK_DIVIDE;
+
+        // For the cost check: what each product sells for now, and its packs,
+        // for a row that does not repeat them.
+        $prices = Product::where('vendor_id', $vendor->id)->pluck('price', 'id')->all();
+        $packs = ProductUnit::query()
+            ->join('products', 'products.id', '=', 'product_units.product_id')
+            ->where('products.vendor_id', $vendor->id)
+            ->where('product_units.is_base', false)
+            ->get(['product_units.product_id', 'product_units.name', 'product_units.price', 'product_units.conversion_factor'])
+            ->groupBy('product_id')
+            ->map(fn ($units) => $units->map(fn ($u) => ['name' => $u->name, 'price' => $u->price, 'conversion_factor' => $u->conversion_factor])->all())
+            ->all();
 
         // Loaded once rather than queried per row: a 2,000-row file would
         // otherwise fire 4,000 lookups to answer questions two indexed columns
@@ -193,6 +221,12 @@ class ImportPreparer
                 }
             }
 
+            [$values, $costNote] = self::packCost($values, $matchedId, $prices, $packs, $packCosts);
+
+            if ($costNote !== null) {
+                $warnings[] = $costNote;
+            }
+
             $rows->push(new ParsedRow(
                 line: $line,
                 values: $values,
@@ -200,6 +234,7 @@ class ImportPreparer
                 warnings: $warnings,
                 matchedProductId: $matchedId,
                 raw: $record,
+                packCost: $costNote !== null,
             ));
         }
 
@@ -299,9 +334,72 @@ class ImportPreparer
      * @param  Collection<int, ParsedRow>  $rows
      * @return array{total: int, create: int, update: int, skip: int}
      */
+    /**
+     * A cost above the selling price, handled as the shop chose, and the
+     * sentence that says what happened to it. Untouched rows come back as
+     * they were, with no sentence.
+     *
+     * "Clear" is the rule stock:fix-pack-costs uses: at least twice the
+     * selling price, and a pack that brings it under the selling price.
+     *
+     * @param  array<string, mixed>  $values
+     * @param  array<int, mixed>  $prices  product id => price today
+     * @param  array<int, list<array>>  $packs  product id => its other units today
+     * @return array{0: array<string, mixed>, 1: ?string}
+     */
+    public static function packCost(array $values, ?int $matchedId, array $prices, array $packs, string $choice): array
+    {
+        $cost = $values[ProductField::CostPrice->value] ?? null;
+        $price = $values[ProductField::Price->value] ?? ($matchedId !== null ? ($prices[$matchedId] ?? null) : null);
+
+        if (! is_numeric($cost) || ! is_numeric($price) || (float) $price <= 0 || (float) $cost <= (float) $price) {
+            return [$values, null];
+        }
+
+        $cost = (float) $cost;
+        $price = (float) $price;
+        $money = fn (float $v) => '₦'.number_format($v, 2);
+        $said = sprintf('Cost %s is more than the selling price %s', $money($cost), $money($price));
+
+        if ($choice === self::PACK_KEEP) {
+            return [$values, $said.'. Saved as typed, as you chose.'];
+        }
+
+        if ($choice === self::PACK_BLANK) {
+            unset($values[ProductField::CostPrice->value]);
+
+            return [$values, $said.($matchedId !== null ? ', so the cost is left as it is.' : ', so it is left blank. Add the cost of one later.')];
+        }
+
+        // Divide: the units in the file, then the ones the product already has.
+        $units = collect(self::unitsFor($values)[0])
+            ->map(fn ($u) => ['name' => $u['name'], 'price' => $u['price'], 'conversion_factor' => $u['contains']]);
+        $known = $units->pluck('name')->map(fn ($n) => mb_strtolower($n))->all();
+        foreach ($matchedId !== null ? ($packs[$matchedId] ?? []) : [] as $unit) {
+            if (! in_array(mb_strtolower((string) $unit['name']), $known, true)) {
+                $units->push($unit);
+            }
+        }
+
+        $pack = PriceBelowCost::packFor($cost, $units->all());
+        $each = $pack !== null ? round($cost / $pack['factor'], 2) : null;
+
+        if ($pack === null || $cost < 2 * $price || $each > $price) {
+            return [$values, $said.'. It does not look like a pack cost, so it is saved as typed: check it.'];
+        }
+
+        $values[ProductField::CostPrice->value] = $each;
+
+        return [$values, sprintf(
+            '%s: it looks like the cost of a %s of %d, so %s (%s ÷ %d) is saved as the cost of one.',
+            $said, $pack['name'], $pack['factor'], $money($each), $money($cost), $pack['factor'],
+        )];
+    }
+
     public function summarise(Collection $rows): array
     {
         return [
+            'pack_costs' => $rows->filter(fn (ParsedRow $r) => $r->packCost)->count(),
             'total' => $rows->count(),
             'create' => $rows->where(fn (ParsedRow $r) => $r->action() === ParsedRow::ACTION_CREATE)->count(),
             'update' => $rows->where(fn (ParsedRow $r) => $r->action() === ParsedRow::ACTION_UPDATE)->count(),

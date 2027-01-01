@@ -391,6 +391,34 @@
                 </table>
             </div>
 
+            {{-- A cost above the selling price is nearly always a pack's cost typed
+                 as the cost of one: asked once for the whole file, shown on each
+                 row's warnings, and the preview updates with the choice. --}}
+            @if (($summary['pack_costs'] ?? 0) > 0)
+                <div class="mt-5 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 dark:border-amber-500/30 dark:bg-amber-500/10">
+                    <p class="text-sm font-semibold text-amber-900 dark:text-amber-200">
+                        {{ number_format($summary['pack_costs']) }} {{ $summary['pack_costs'] === 1 ? 'row has a cost' : 'rows have a cost' }} above the selling price
+                    </p>
+                    <p class="mt-1 text-xs text-amber-800 dark:text-amber-300">
+                        That is usually the cost of a whole pack or carton typed as the cost of one. Saved as it is, every sale of it shows a loss. Each row's warning says what will happen to it.
+                    </p>
+                    <div class="mt-2 space-y-1 text-sm text-amber-900 dark:text-amber-100">
+                        <label class="flex items-start gap-2">
+                            <input type="radio" wire:model.live="packCosts" value="divide" class="mt-1">
+                            <span><strong>Divide by the pack</strong> (recommended): where it clearly is a pack cost, save the cost of one. Anything unclear is saved as typed for you to check.</span>
+                        </label>
+                        <label class="flex items-start gap-2">
+                            <input type="radio" wire:model.live="packCosts" value="blank" class="mt-1">
+                            <span><strong>Leave the cost out</strong>: blank on new products, unchanged on existing ones. Add the cost of one later.</span>
+                        </label>
+                        <label class="flex items-start gap-2">
+                            <input type="radio" wire:model.live="packCosts" value="keep" class="mt-1">
+                            <span><strong>Save as typed</strong>: only if these really cost more than they sell for.</span>
+                        </label>
+                    </div>
+                </div>
+            @endif
+
             @if (($summary['update'] ?? 0) > 0)
                 <p class="mt-3 text-xs text-gray-500 dark:text-gray-400">
                     A copy of your current catalogue is saved before anything changes, so this can be undone.

@@ -6,6 +6,7 @@ use App\Models\InventoryLedger;
 use App\Models\Product;
 use App\Models\ProductBarcode;
 use App\Models\ProductUnit;
+use App\Models\StockCostLayer;
 use App\Models\User;
 use App\Models\Vendor;
 use App\Services\Export\ProductExporter;
@@ -335,4 +336,76 @@ it('on the import page, a row that fails is named by line and the rest of the ba
         ->and($log->units_created_count)->toBe(2);
 
     $page->call('downloadReport')->assertFileDownloaded('import-report-'.$log->id.'.csv');
+});
+
+// ── A cost above the selling price: a pack's cost typed as the cost of one ──
+
+function betaRow(string $cost, string $price = '700'): string
+{
+    return unitsRow(
+        ['Name' => 'Beta Malt 33cl', 'SKU' => 'BETA-33', 'Price' => $price, 'Cost' => $cost, 'Quantity' => '48'],
+        ['Unit 2 Name' => 'Half Pack', 'Unit 2 Contains' => '12', 'Unit 2 Price' => '6250',
+            'Unit 3 Name' => 'Pack', 'Unit 3 Contains' => '24', 'Unit 3 Price' => '12500'],
+    );
+}
+
+function importWithPackCosts(string $path, Vendor $vendor, string $choice): array
+{
+    $reader = app(SpreadsheetReader::class);
+    $mapping = app(ColumnMapper::class)->guess($reader->headers($path));
+    $rows = app(ImportPreparer::class)->prepare($path, $mapping, $vendor, $choice);
+    app(ProductImporter::class)->commit($rows, $vendor, null, basename($path));
+
+    return [$rows, Product::where('vendor_id', $vendor->id)->where('sku', 'BETA-33')->first()];
+}
+
+it('divides a clear pack cost into the cost of one, and says so on the row', function () {
+    $vendor = unitsVendor();
+
+    [$rows, $product] = importWithPackCosts(unitsCsv(betaRow('11000')), $vendor, ImportPreparer::PACK_DIVIDE);
+
+    expect((float) $product->cost_price)->toBe(458.33)
+        ->and($rows->first()->packCost)->toBeTrue()
+        ->and(implode(' ', $rows->first()->warnings))->toContain('cost of a Pack of 24, so ₦458.33 (₦11,000.00 ÷ 24)')
+        // The opening stock is a batch at the cost of one, not the pack's.
+        ->and((float) StockCostLayer::where('product_id', $product->id)->value('unit_cost'))->toBe(458.33)
+        ->and(app(ImportPreparer::class)->summarise($rows)['pack_costs'])->toBe(1);
+});
+
+it('leaves a pack cost out when asked to', function () {
+    [, $product] = importWithPackCosts(unitsCsv(betaRow('11000')), unitsVendor(), ImportPreparer::PACK_BLANK);
+
+    expect($product->cost_price)->toBeNull();
+});
+
+it('saves a pack cost as typed when asked to', function () {
+    [$rows, $product] = importWithPackCosts(unitsCsv(betaRow('11000')), unitsVendor(), ImportPreparer::PACK_KEEP);
+
+    expect((float) $product->cost_price)->toBe(11000.0)
+        ->and(implode(' ', $rows->first()->warnings))->toContain('Saved as typed, as you chose');
+});
+
+it('saves a cost only a little above the price as typed, flagged to check', function () {
+    [$rows, $product] = importWithPackCosts(unitsCsv(betaRow('800')), unitsVendor(), ImportPreparer::PACK_DIVIDE);
+
+    expect((float) $product->cost_price)->toBe(800.0)
+        ->and(implode(' ', $rows->first()->warnings))->toContain('does not look like a pack cost');
+});
+
+it('says nothing about a cost below the price', function () {
+    [$rows, $product] = importWithPackCosts(unitsCsv(betaRow('458')), unitsVendor(), ImportPreparer::PACK_DIVIDE);
+
+    expect((float) $product->cost_price)->toBe(458.0)
+        ->and($rows->first()->packCost)->toBeFalse();
+});
+
+it('checks an update row against the price and packs the product already has', function () {
+    $vendor = unitsVendor();
+    importWithPackCosts(unitsCsv(betaRow('458')), $vendor, ImportPreparer::PACK_DIVIDE);
+
+    // A later file with only the cost column filled.
+    $row = unitsRow(['Name' => 'Beta Malt 33cl', 'SKU' => 'BETA-33', 'Cost' => '11000']);
+    [, $product] = importWithPackCosts(unitsCsv($row), $vendor, ImportPreparer::PACK_DIVIDE);
+
+    expect((float) $product->cost_price)->toBe(458.33);
 });

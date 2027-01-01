@@ -32,6 +32,8 @@ class ParsedRow
         public readonly array $warnings = [],
         public readonly ?int $matchedProductId = null,
         public readonly array $raw = [],
+        // The file's cost was above the selling price (ImportPreparer::packCost).
+        public readonly bool $packCost = false,
     ) {}
 
     public function action(): string
@@ -67,6 +69,7 @@ class ParsedRow
             $this->warnings,
             $this->matchedProductId,
             $this->raw,
+            $this->packCost,
         );
     }
 }

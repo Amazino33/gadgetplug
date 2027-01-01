@@ -103,6 +103,12 @@ class ImportProducts extends Page
     /** all | changed | units | prices | unchanged | create | skip */
     public string $previewFilter = 'all';
 
+    /**
+     * What to do with a cost above its selling price (ImportPreparer::PACK_*).
+     * Asked on the preview only when the file has one.
+     */
+    public string $packCosts = ImportPreparer::PACK_DIVIDE;
+
     private const PREVIEW_ROW_LIMIT = 1000;
 
     /** @var array<int, array<string, mixed>> */
@@ -324,6 +330,18 @@ class ImportProducts extends Page
 
     // ── Step 3: what would happen ────────────────────────────────────────────
 
+    /** Choosing what to do with pack costs shows the preview again with it. */
+    public function updatedPackCosts(): void
+    {
+        if (! in_array($this->packCosts, ImportPreparer::PACK_CHOICES, true)) {
+            $this->packCosts = ImportPreparer::PACK_DIVIDE;
+        }
+
+        if ($this->step === self::STEP_PREVIEW) {
+            $this->buildPreview();
+        }
+    }
+
     public function buildPreview(): void
     {
         $this->fatalError = null;
@@ -345,6 +363,7 @@ class ImportProducts extends Page
                 $this->absolutePath(),
                 $mapping,
                 filament()->getTenant(),
+                $this->packCosts,
             );
         } catch (Throwable $e) {
             Notification::make()->title($e->getMessage())->danger()->send();
@@ -669,6 +688,7 @@ class ImportProducts extends Page
             $this->absolutePath(),
             $this->headerMapping(),
             filament()->getTenant(),
+            $this->packCosts,
         );
     }
 
