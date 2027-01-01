@@ -25,10 +25,19 @@ use RuntimeException;
  */
 class RecordSaleReversalAction
 {
+    /**
+     * The shortest reason a void is accepted with. Enough to rule out a stray
+     * key or a single "x", which explains nothing to whoever reads the
+     * statement later.
+     */
+    public const MIN_VOID_REASON = 3;
+
     /** The whole sale is withdrawn. */
     public function void(PosSale $sale, User $actor, string $reason): PosSaleReversal
     {
-        if (blank($reason)) {
+        $reason = trim($reason);
+
+        if (mb_strlen($reason) < self::MIN_VOID_REASON) {
             throw new RuntimeException('Say why the sale is being voided.');
         }
 

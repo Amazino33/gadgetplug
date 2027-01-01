@@ -213,7 +213,7 @@ test('voiding a cash sale reverses the ledger entry and restores the balance to 
 
     expect($cash->fresh()->balance())->toBe(5000.0);
 
-    $this->postJson("/api/pos/sales/{$sale['id']}/void")->assertSuccessful();
+    $this->postJson("/api/pos/sales/{$sale['id']}/void", ['reason' => 'Rung in error'])->assertSuccessful();
 
     expect($cash->fresh()->balance())->toBe(0.0);
 });
@@ -240,7 +240,7 @@ test('voiding a split sale reverses both legs', function () {
         'vat_rate' => 0,
     ])->json();
 
-    $this->postJson("/api/pos/sales/{$sale['id']}/void")->assertSuccessful();
+    $this->postJson("/api/pos/sales/{$sale['id']}/void", ['reason' => 'Rung in error'])->assertSuccessful();
 
     expect($cash->fresh()->balance())->toBe(0.0)
         ->and($bank->fresh()->balance())->toBe(0.0);

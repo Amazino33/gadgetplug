@@ -178,6 +178,7 @@ class PosSaleResource extends Resource
                         Textarea::make('reason')
                             ->label('Reason for voiding')
                             ->required()
+                            ->minLength(RecordSaleReversalAction::MIN_VOID_REASON)
                             ->maxLength(255)
                             ->placeholder('e.g., Duplicate sale, customer returned immediately...'),
                     ])

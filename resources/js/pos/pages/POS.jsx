@@ -200,8 +200,15 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
     const [customer, setCustomer]         = useState(() => {
         try { return JSON.parse(localStorage.getItem('pos_customer')) || null; } catch { return null; }
     });
+    // A discount restored without its signed approval was saved by a bundle
+    // from before approvals were signed. The server would refuse the sale it
+    // went out on, so it is dropped here and the manager asked again.
     const [cartDiscount, setCartDiscount] = useState(() => {
-        try { return JSON.parse(localStorage.getItem('pos_cartDiscount')) || { amount: 0, type: 'fixed', approvedBy: null }; } catch { return { amount: 0, type: 'fixed', approvedBy: null }; }
+        const none = { amount: 0, type: 'fixed', approvedBy: null, approval: null };
+        try {
+            const saved = JSON.parse(localStorage.getItem('pos_cartDiscount'));
+            return saved && saved.amount > 0 && saved.approval ? saved : none;
+        } catch { return none; }
     });
     // Set when a refused sale is pulled back in, so the corrected sale is
     // recorded on the day the goods actually left rather than the day it was
@@ -693,7 +700,7 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
         setRecoveredAt(completedAt ?? null);
         setRecoveredFrom(offlineId);
         setSelectedIdx(null);
-        setCartDiscount({ amount: 0, type: 'fixed', approvedBy: null });
+        setCartDiscount({ amount: 0, type: 'fixed', approvedBy: null, approval: null });
         setModal(null);
         syncNow();
     };
@@ -716,7 +723,7 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
         setRecoveredAt(null);
         setSelectedIdx(null);
         setCustomer(null);
-        setCartDiscount({ amount: 0, type: 'fixed', approvedBy: null });
+        setCartDiscount({ amount: 0, type: 'fixed', approvedBy: null, approval: null });
     };
 
     // ── Totals ───────────────────────────────────────────────────────
@@ -825,6 +832,10 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
             discount_type:           cartDiscount.type,
             discount_scope:          'cart',
             discount_approved_by:    cartDiscount.approvedBy,
+            // Always sent, null when there is no discount: its presence is how
+            // the server tells this till from one built before approvals were
+            // signed.
+            discount_approval:       discountAmount > 0 ? (cartDiscount.approval ?? null) : null,
             vat_rate:                VAT_RATE,
             subtotal,
             vat_amount:              vatAmount,
@@ -1564,6 +1575,7 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
             {modal === 'discount' && (
                 <DiscountModal
                     vendorId={vendorId}
+                    checkoutId={checkoutRef.current.forAttempt()}
                     subtotal={subtotal}
                     floorTotal={cartFloor}
                     current={cartDiscount}

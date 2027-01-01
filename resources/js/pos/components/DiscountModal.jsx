@@ -7,7 +7,11 @@ import api from '../lib/api';
 // works out in PosPriceFloor::guard(). Checked here because the server's
 // refusal arrives too late to help: offline it lands after the customer has
 // left, as a sale that can never sync and goods that are already gone.
-export default function DiscountModal({ vendorId, subtotal, floorTotal = 0, current, onApply, onClose }) {
+//
+// checkoutId is the id this cart's sale will be sent with. The manager's PIN
+// buys a signed approval for exactly this checkout and this discount, and the
+// sale carries it to the server, which refuses a discount that doesn't match.
+export default function DiscountModal({ vendorId, checkoutId, subtotal, floorTotal = 0, current, onApply, onClose }) {
     const [type, setType]           = useState(current.type || 'fixed');
     const [amount, setAmount]       = useState(current.amount || '');
     const [managerPin, setManagerPin] = useState('');
@@ -35,8 +39,20 @@ export default function DiscountModal({ vendorId, subtotal, floorTotal = 0, curr
                 manager_pin:     managerPin,
                 discount_amount: discountValue,
                 discount_type:   type,
+                offline_id:      checkoutId,
+                // What the manager agreed to: the percent itself for a
+                // percentage, naira for a fixed amount.
+                discount_value:  parseFloat(amount) || 0,
             });
-            onApply({ amount: discountValue, type, approvedBy: data.approved_by });
+            // The amount is kept as entered, so a percentage stays a percentage.
+            // It used to be handed back as naira while still marked
+            // 'percentage', and the cart then took that many percent off.
+            onApply({
+                amount:     parseFloat(amount) || 0,
+                type,
+                approvedBy: data.approved_by,
+                approval:   data.approval ?? null,
+            });
         } catch {
             setError('Invalid manager PIN. Try again.');
         } finally {

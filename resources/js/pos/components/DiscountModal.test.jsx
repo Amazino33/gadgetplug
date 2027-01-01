@@ -91,3 +91,44 @@ describe('DiscountModal floor guard', () => {
         expect(screen.queryByText(/discount too large/i)).toBeNull();
     });
 });
+
+vi.mock('../lib/api', () => ({ default: { post: vi.fn() } }));
+
+describe('DiscountModal approval', () => {
+    it('asks for an approval tied to this checkout and keeps the signed token', async () => {
+        const api = (await import('../lib/api')).default;
+        api.post.mockResolvedValueOnce({ data: { approved_by: 7, approval: 'signed.token' } });
+
+        const { user, onApply } = setup({ checkoutId: 'OFF-123-ABC', floorTotal: 0 });
+
+        await user.type(amountBox(), '150');
+        await user.type(screen.getByPlaceholderText(/manager pin/i), '1234');
+        await user.click(applyButton());
+
+        expect(api.post).toHaveBeenCalledWith('/discounts/approve', expect.objectContaining({
+            offline_id:     'OFF-123-ABC',
+            discount_type:  'fixed',
+            discount_value: 150,
+        }));
+        expect(onApply).toHaveBeenCalledWith({ amount: 150, type: 'fixed', approvedBy: 7, approval: 'signed.token' });
+    });
+
+    it('hands a percentage back as the percent, not as naira', async () => {
+        const api = (await import('../lib/api')).default;
+        api.post.mockResolvedValueOnce({ data: { approved_by: 7, approval: 'signed.token' } });
+
+        const { user, onApply } = setup({ checkoutId: 'OFF-pct', floorTotal: 0 });
+
+        await user.click(screen.getByRole('button', { name: /percentage/i }));
+        await user.type(amountBox(), '10');
+        await user.type(screen.getByPlaceholderText(/manager pin/i), '1234');
+        await user.click(applyButton());
+
+        // 10% of 1,000. It used to come back as { amount: 100, type: 'percentage' },
+        // and the cart then took 100% off.
+        expect(api.post).toHaveBeenCalledWith('/discounts/approve', expect.objectContaining({
+            discount_type: 'percentage', discount_value: 10, discount_amount: 100,
+        }));
+        expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ amount: 10, type: 'percentage' }));
+    });
+});

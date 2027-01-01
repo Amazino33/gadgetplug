@@ -18,6 +18,7 @@ use App\Models\Vendor;
 use App\Services\Customers\SaleCustomer;
 use App\Services\Inventory\NegativeStock;
 use App\Services\Inventory\TillStore;
+use App\Services\Pos\DiscountApproval;
 use App\Services\Pos\PosPriceFloor;
 use App\Services\Pos\SaleLineCosting;
 use App\Services\Pos\SaleLineResolver;
@@ -91,6 +92,9 @@ class PosSyncController extends Controller
             'sales.*.total' => 'required|numeric|min:0',
             'sales.*.vat_amount' => 'nullable|numeric|min:0',
             'sales.*.discount_amount' => 'nullable|numeric|min:0',
+            // The manager's signed yes to the cart discount — see
+            // DiscountApproval. The approver is read off it, never sent.
+            'sales.*.discount_approval' => 'nullable|string|max:1024',
             'sales.*.amount_tendered' => 'nullable|numeric|min:0',
             'sales.*.completed_at' => 'required|date',
             // The till's own uncorrected clock at the same moment, kept only
@@ -115,15 +119,11 @@ class PosSyncController extends Controller
         $vendor = Vendor::findOrFail($request->vendor_id);
 
         foreach ($request->sales as $payload) {
-            // Skip if already synced (reference derived from offline_id)
-            $existingRef = 'POS-'.strtoupper(substr(md5($payload['offline_id']), 0, 8));
-
+            // Skip if already synced: this vendor's sale with this checkout id.
             // A replay hands back the identity it was given the first time —
             // including the token, which is never rewritten — so a till that
             // missed the first response still learns the server id.
-            // This shop's own only: another shop's sale that happens to share
-            // the short reference is not this one, and must not hide it.
-            if ($already = self::saved($vendor, $existingRef)) {
+            if ($already = PosSale::findReplay($vendor->id, $payload['offline_id'])) {
                 $results[] = self::duplicate($payload, $already);
 
                 continue;
@@ -230,6 +230,19 @@ class PosSyncController extends Controller
                     (float) $payload['total'] - (float) ($payload['vat_amount'] ?? 0),
                 );
 
+                // Checked against when the sale was rung, not when it synced: an
+                // approval given just before the till lost its signal still
+                // covers the sale it was given for.
+                $discountApprovedBy = app(DiscountApproval::class)->approverFor(
+                    vendorId: $vendor->id,
+                    checkoutId: $payload['offline_id'],
+                    tokenSent: array_key_exists('discount_approval', $payload),
+                    token: $payload['discount_approval'] ?? null,
+                    discount: (float) ($payload['discount_amount'] ?? 0),
+                    subtotal: collect($lines)->sum(fn ($l) => $l['line_gross'] - (float) ($l['discount_amount'] ?? 0)),
+                    soldAt: self::soldAt($payload['completed_at']),
+                );
+
                 // The goods left on credit, perhaps before the shop switched it
                 // off, so the debt is kept rather than lost. Only noted.
                 if (! ($vendor->pos_debt_enabled ?? true) && SaleTenders::hasDebt($payload['payment_method'], $payload['payments'] ?? null)) {
@@ -245,10 +258,12 @@ class PosSyncController extends Controller
 
                 $savedSale = null;
 
-                DB::transaction(function () use ($payload, $request, $adjustStock, $existingRef, $storeId, $branch, $lines, $products, $vendor, $clientToken, &$savedSale) {
+                DB::transaction(function () use ($payload, $request, $adjustStock, $discountApprovedBy, $storeId, $branch, $lines, $products, $vendor, $clientToken, &$savedSale) {
                     $sale = PosSale::create([
                         'public_token' => $clientToken,
-                        'reference' => $existingRef,
+                        'reference' => PosSale::referenceFor($payload['offline_id']),
+                        'offline_id' => $payload['offline_id'],
+                        'discount_approved_by' => $discountApprovedBy,
                         'vendor_id' => $request->vendor_id,
                         'store_id' => $storeId,
                         'pos_session_id' => null,
@@ -381,18 +396,21 @@ class PosSyncController extends Controller
                     SaleLineCosting::stamp($sale);
                 });
 
+                if ($discountApprovedBy === null && (float) $savedSale->discount_amount > 0) {
+                    PosSaleController::logUnverifiedDiscount($request->user(), $savedSale, $payload['discount_approved_by'] ?? null);
+                }
+
                 $results[] = [
                     'offline_id' => $payload['offline_id'],
                     'status' => 'synced',
-                    'reference' => $existingRef,
+                    'reference' => $savedSale?->reference,
                     'id' => $savedSale?->id,
                     'public_token' => $savedSale?->public_token,
                 ];
             } catch (UniqueConstraintViolationException $e) {
-                // The same sale arrived twice at once (two tabs, or a retry
-                // racing its original) and the other copy saved first. It is
-                // in the books, so the till must not be told it was refused.
-                $results[] = ($already = self::saved($vendor, $existingRef))
+                // The same checkout arrived twice at once — two tabs, or a retry
+                // racing its original — and the other copy saved first.
+                $results[] = ($already = PosSale::findReplay($vendor->id, $payload['offline_id']))
                     ? self::duplicate($payload, $already)
                     : self::broke($payload, $e);
             } catch (TillBranchUnclear $e) {
@@ -450,12 +468,6 @@ class PosSyncController extends Controller
             'code' => StuckReason::SERVER,
             'message' => 'The server had a problem saving this sale.',
         ];
-    }
-
-    /** This shop's sale with this reference, if it is saved. */
-    private static function saved(Vendor $vendor, string $reference): ?PosSale
-    {
-        return PosSale::where('vendor_id', $vendor->id)->where('reference', $reference)->first(['id', 'public_token']);
     }
 
     /** The answer to a sale that is already on the server. */

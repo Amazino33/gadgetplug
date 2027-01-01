@@ -20,12 +20,14 @@ use App\Models\Vendor;
 use App\Rules\QuantityStep;
 use App\Services\Inventory\NegativeStock;
 use App\Services\Inventory\TillStore;
+use App\Services\Pos\DiscountApproval;
 use App\Services\Pos\HalfPricing;
 use App\Services\Pos\PosPriceFloor;
 use App\Services\Pos\SaleLineCosting;
 use App\Services\Pos\SaleLineResolver;
 use App\Support\Pos\SaleTenders;
 use App\Support\Quantity;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -136,7 +138,11 @@ class PosSaleController extends Controller
             'discount_amount' => 'nullable|numeric|min:0',
             'discount_type' => 'nullable|in:percentage,fixed',
             'discount_scope' => 'nullable|in:item,cart',
+            // Accepted for older tills but never stored: who approved a
+            // discount is read off the signed approval below, not taken from
+            // the till.
             'discount_approved_by' => 'nullable|integer',
+            'discount_approval' => 'nullable|string|max:1024',
             'vat_rate' => 'nullable|numeric|min:0|max:100',
             'payment_method' => 'required|in:cash,card,bank_transfer,split,debt',
             'amount_tendered' => 'nullable|numeric|min:0',
@@ -204,29 +210,20 @@ class PosSaleController extends Controller
         // Its own "sell below zero" setting, when it has one.
         $branch = Store::find($storeId);
 
-        // Derived from the till's offline_id, exactly as PosSyncController does.
-        //
-        // The two paths used different schemes: sync built the reference from
-        // the offline_id so a replay could be recognised, while this endpoint
-        // used a random one. A sale that committed here but whose response never
-        // reached the till was therefore queued and re-sent, and the sync's
-        // duplicate check looked for a reference this path had never written —
-        // so it made a second sale, deducting the stock and counting the money
-        // twice. Both paths now name a sale the same way.
-        $offlineId = $request->input('offline_id');
-        $reference = $offlineId
-            ? 'POS-'.strtoupper(substr(md5($offlineId), 0, 8))
-            : 'POS-'.strtoupper(Str::random(8));
-
         // A replay of a checkout that already landed returns the original sale
-        // rather than ringing it up again.
-        if ($offlineId) {
-            $existing = PosSale::with(['items', 'payments'])->where('reference', $reference)->first();
+        // rather than ringing it up again. Matched on this vendor's full
+        // checkout id, the same as PosSyncController, so a sale that committed
+        // here but whose response never reached the till is recognised when
+        // the queue re-sends it. Never on the reference alone: that is only 8
+        // characters shared by every vendor, and matching on it once handed a
+        // till another shop's sale.
+        $offlineId = $request->input('offline_id');
 
-            if ($existing) {
-                return response()->json($existing, 200);
-            }
+        if ($offlineId && ($existing = PosSale::findReplay((int) $request->vendor_id, $offlineId))) {
+            return response()->json($existing->load(['items', 'payments']), 200);
         }
+
+        $reference = PosSale::referenceFor($offlineId);
 
         // A token that already opens a different sale is refused: the printed
         // QR would show someone else's receipt.
@@ -247,7 +244,7 @@ class PosSaleController extends Controller
             // MySQL kills one of the two transactions precisely so the other can
             // finish, and the killed one succeeds on a retry. Laravel re-runs
             // the closure for exactly this class of error.
-            $sale = DB::transaction(function () use ($request, $adjustStock, $priceFloor, $vendor, $revenue, $reference, $storeId, $branch, $lines, $products) {
+            $sale = DB::transaction(function () use ($request, $adjustStock, $priceFloor, $vendor, $revenue, $reference, $offlineId, $storeId, $branch, $lines, $products) {
                 $subtotal = collect($lines)->sum(function ($item) {
                     return $item['line_gross'] - ($item['discount_amount'] ?? 0);
                 });
@@ -259,6 +256,19 @@ class PosSaleController extends Controller
                 // it likes. Checked on the pre-VAT goods value: VAT is collected on
                 // the customer's behalf, not margin the store gets to give away.
                 $priceFloor->guard($vendor, $lines, $subtotal - $cartDiscount);
+
+                // Who allowed the discount, from the signed approval — never from
+                // the till. Checked after the floor, as the sync path does, so a
+                // discount that is too deep is told so rather than "unapproved".
+                $discountApprovedBy = app(DiscountApproval::class)->approverFor(
+                    vendorId: (int) $request->vendor_id,
+                    checkoutId: $offlineId,
+                    tokenSent: $request->exists('discount_approval'),
+                    token: $request->input('discount_approval'),
+                    discount: $cartDiscount,
+                    subtotal: $subtotal,
+                    soldAt: now(),
+                );
 
                 $vatRate = (float) ($request->vat_rate ?? 7.5);
                 $vatAmount = round(($subtotal - $cartDiscount) * ($vatRate / 100), 2);
@@ -285,6 +295,7 @@ class PosSaleController extends Controller
 
                 $sale = PosSale::create([
                     'reference' => $reference,
+                    'offline_id' => $offlineId,
                     'public_token' => $request->public_token,
                     'vendor_id' => $request->vendor_id,
                     // The branch the till was rung in — see TillStore::forSale().
@@ -296,7 +307,7 @@ class PosSaleController extends Controller
                     'discount_amount' => $cartDiscount,
                     'discount_type' => $request->discount_type,
                     'discount_scope' => $request->discount_scope,
-                    'discount_approved_by' => $request->discount_approved_by,
+                    'discount_approved_by' => $discountApprovedBy,
                     'vat_amount' => $vatAmount,
                     'total' => $total,
                     'payment_method' => $request->payment_method,
@@ -412,7 +423,7 @@ class PosSaleController extends Controller
                         $saleItems[$line]->update(self::estimatedCost($item, $costPrices[$item['product_id']] ?? null, $ledger?->cost_total));
                     } elseif ($ledger?->cost_total !== null) {
                         $saleItems[$line]->update([
-                            'cost_total'     => $ledger->cost_total,
+                            'cost_total' => $ledger->cost_total,
                             // Some units came from batches with no cost: the
                             // batch figure is short, so profit falls back to
                             // unit_cost (SaleLineCosting).
@@ -435,6 +446,14 @@ class PosSaleController extends Controller
             }, 5);
         } catch (ValidationException $e) {
             throw $e;
+        } catch (UniqueConstraintViolationException $e) {
+            // Two attempts at the same checkout arrived together and the other
+            // one saved first. Answered as the replay it is.
+            if ($offlineId && ($existing = PosSale::findReplay((int) $request->vendor_id, $offlineId))) {
+                return response()->json($existing->load(['items', 'payments']), 200);
+            }
+
+            return response()->json(['message' => $e->getMessage(), 'code' => 'sale_rejected'], 422);
         } catch (\Throwable $e) {
             // A business-rule failure (e.g. insufficient stock) inside the
             // transaction previously surfaced as an opaque 500 with no message
@@ -448,6 +467,10 @@ class PosSaleController extends Controller
             ], 422);
         }
 
+        if ($sale->discount_approved_by === null && (float) $sale->discount_amount > 0) {
+            self::logUnverifiedDiscount($request->user(), $sale, $request->input('discount_approved_by'));
+        }
+
         return response()->json($sale->load(['items', 'payments']), 201);
     }
 
@@ -459,6 +482,13 @@ class PosSaleController extends Controller
         if (! $vendor?->isOwner($user) && ! $user->hasVendorPermission($sale->vendor_id, 'void_sale')) {
             return response()->json(['message' => 'Insufficient permissions to void a sale.'], 403);
         }
+
+        $request->validate([
+            'reason' => 'required|string|min:'.RecordSaleReversalAction::MIN_VOID_REASON.'|max:255',
+        ], [
+            'reason.required' => 'Say why the sale is being voided.',
+            'reason.min' => 'Say why the sale is being voided, in at least :min characters.',
+        ]);
 
         if ($sale->status !== 'completed') {
             return response()->json(['message' => 'Only completed sales can be voided.'], 422);
@@ -489,10 +519,7 @@ class PosSaleController extends Controller
             app(RecordSaleReversalAction::class)->void(
                 sale: $sale,
                 actor: $request->user(),
-                // The till has never sent one. Recorded plainly rather than left
-                // blank, so an unexplained void is visible on the statement as
-                // exactly that instead of looking like any other reversal.
-                reason: $request->input('reason') ?: 'No reason given',
+                reason: trim($request->input('reason')),
             );
 
             $revenue->reverseForVoid($sale);
@@ -586,13 +613,13 @@ class PosSaleController extends Controller
                     productId: $item['product_id'],
                     quantityChanged: $item['quantity'],
                     transactionType: 'pos_return',
-                    userId:          $request->user()->id,
-                    reference:       $sale->reference,
-                    description:     "Return — {$saleItem->product_name} x{$item['quantity']}",
+                    userId: $request->user()->id,
+                    reference: $sale->reference,
+                    description: "Return — {$saleItem->product_name} x{$item['quantity']}",
                     // Back onto the shelf it was sold from, as a void does.
                     // Without it the goods land in the vendor's default
                     // branch, and a count at the selling branch reads short.
-                    store:           $sale->store_id,
+                    store: $sale->store_id,
                 );
             }
 
@@ -708,22 +735,38 @@ class PosSaleController extends Controller
     }
 
     // Manager approves a discount by verifying their PIN
-    public function approveDiscount(Request $request): JsonResponse
+    public function approveDiscount(Request $request, DiscountApproval $approvals): JsonResponse
     {
         $request->validate([
             'vendor_id' => 'required|integer',
             'manager_pin' => 'required|string',
             'discount_amount' => 'required|numeric|min:0',
             'discount_type' => 'required|in:percentage,fixed',
+            // The checkout the discount is for, and what was agreed: a percent
+            // for a percentage, naira for a fixed amount. Sent by tills that
+            // carry approval tokens; an older till sends neither and gets no
+            // token, exactly as before.
+            'offline_id' => 'nullable|string|max:64',
+            'discount_value' => 'required_with:offline_id|nullable|numeric|min:0',
         ]);
+
+        // Inventory managers are read straight off the pivot, the way
+        // User::isSuperAdmin() does. whereHas('roles') put an unqualified
+        // team_id against two tables that both have one, so the query failed
+        // outright and every PIN was answered "invalid" — and Spatie's roles()
+        // relation would also scope the pivot to whichever team happened to be
+        // current, rather than to this vendor.
+        $inventoryManagers = DB::table('model_has_roles')
+            ->join('roles', 'roles.id', '=', 'model_has_roles.role_id')
+            ->where('model_has_roles.model_type', User::class)
+            ->where('model_has_roles.team_id', $request->vendor_id)
+            ->where('roles.name', 'inventory_manager')
+            ->select('model_has_roles.model_id');
 
         $manager = User::whereNotNull('pos_pin')
             ->where(fn ($q) => $q
                 ->whereHas('ownedVendors', fn ($q) => $q->where('vendors.id', $request->vendor_id))
-                ->orWhereHas('roles', fn ($q) => $q
-                    ->where('name', 'inventory_manager')
-                    ->where('team_id', $request->vendor_id)
-                )
+                ->orWhereIn('id', $inventoryManagers)
             )
             ->get()
             ->first(fn ($u) => Hash::check($request->manager_pin, $u->pos_pin));
@@ -732,10 +775,39 @@ class PosSaleController extends Controller
             return response()->json(['message' => 'Invalid manager PIN.'], 401);
         }
 
+        $approval = $request->filled('offline_id')
+            ? $approvals->issue(
+                vendorId: (int) $request->vendor_id,
+                checkoutId: $request->offline_id,
+                approverId: $manager->id,
+                type: $request->discount_type,
+                value: (float) $request->discount_value,
+            )
+            : null;
+
         return response()->json([
             'approved' => true,
             'approved_by' => $manager->id,
             'approver' => $manager->name,
+            'approval' => $approval['token'] ?? null,
+            'expires_at' => $approval['expires_at'] ?? null,
         ]);
+    }
+
+    /**
+     * A discount let through without a verified approval, from a till still on
+     * a bundle built before approval tokens — see config pos.legacy_discount_until.
+     * Logged so these sales can be found once the grace window closes.
+     */
+    public static function logUnverifiedDiscount(User $cashier, PosSale $sale, mixed $claimedApprover): void
+    {
+        activity()->causedBy($cashier)
+            ->performedOn($sale)
+            ->withProperties([
+                'discount_amount' => (float) $sale->discount_amount,
+                'claimed_discount_approved_by' => $claimedApprover,
+            ])
+            ->tap(fn ($a) => $a->vendor_id = $sale->vendor_id)
+            ->log("Discount on sale {$sale->reference} accepted without a verified manager approval (till not yet updated)");
     }
 }

@@ -5,6 +5,7 @@ use App\Models\PosSale;
 use App\Models\Product;
 use App\Models\User;
 use App\Models\Vendor;
+use App\Services\Pos\DiscountApproval;
 use App\Services\Pos\PosPriceFloor;
 use Laravel\Sanctum\Sanctum;
 
@@ -145,8 +146,10 @@ it('still allows a cart discount that leaves the sale above the floor', function
     Sanctum::actingAs($context['owner']);
 
     // Three at full list is 15,900 against a floor total of 7,710 — a 1,000
-    // discount has plenty of room and must not be blocked.
+    // discount has plenty of room and must not be blocked. Approved by the
+    // manager, as every cart discount now has to be.
     $this->postJson('/api/pos/sales', salePayload($context, [
+        'offline_id' => 'OFF-floor-room',
         'items' => [[
             'product_id' => $context['product']->id,
             'product_name' => 'SHPLUS 60W Charger',
@@ -156,6 +159,8 @@ it('still allows a cart discount that leaves the sale above the floor', function
         'discount_amount' => 1000,
         'discount_type' => 'fixed',
         'discount_scope' => 'cart',
+        'discount_approval' => app(DiscountApproval::class)
+            ->issue($context['vendor']->id, 'OFF-floor-room', $context['owner']->id, 'fixed', 1000)['token'],
     ]))->assertSuccessful();
 });
 

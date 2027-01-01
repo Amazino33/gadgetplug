@@ -4,6 +4,8 @@ use App\Models\Category;
 use App\Models\InventoryLedger;
 use App\Models\PosSale;
 use App\Models\Product;
+use App\Models\ProductStoreStock;
+use App\Models\Store;
 use App\Models\User;
 use App\Models\Vendor;
 use Database\Seeders\VendorPermissionsSeeder;
@@ -50,7 +52,7 @@ it('voids a completed sale and records a pos_void ledger entry without erroring'
         'vat_rate' => 0,
     ])->json();
 
-    $response = $this->postJson("/api/pos/sales/{$sale['id']}/void");
+    $response = $this->postJson("/api/pos/sales/{$sale['id']}/void", ['reason' => 'Rung in error']);
 
     $response->assertSuccessful();
 
@@ -97,28 +99,28 @@ it('puts returned goods back at the branch the sale was rung in, not the default
 
     $sale = $this->postJson('/api/pos/sales', [
         'vendor_id' => $context['vendor']->id,
-        'items'     => [[
-            'product_id'   => $context['product']->id,
+        'items' => [[
+            'product_id' => $context['product']->id,
             'product_name' => 'Void Return Product',
-            'unit_price'   => 3000,
-            'quantity'     => 2,
+            'unit_price' => 3000,
+            'quantity' => 2,
         ]],
-        'payment_method'  => 'cash',
+        'payment_method' => 'cash',
         'amount_tendered' => 6000,
-        'vat_rate'        => 0,
+        'vat_rate' => 0,
     ])->json();
 
     // As though the sale had been rung at a second branch.
-    $branch = \App\Models\Store::create(['vendor_id' => $context['vendor']->id, 'name' => 'Second Branch']);
+    $branch = Store::create(['vendor_id' => $context['vendor']->id, 'name' => 'Second Branch']);
     PosSale::whereKey($sale['id'])->update(['store_id' => $branch->id]);
 
     $this->postJson("/api/pos/sales/{$sale['id']}/return", [
-        'items'         => [['product_id' => $context['product']->id, 'quantity' => 1]],
+        'items' => [['product_id' => $context['product']->id, 'quantity' => 1]],
         'refund_method' => 'cash',
     ])->assertSuccessful();
 
     $ledger = InventoryLedger::where('product_id', $context['product']->id)->where('transaction_type', 'pos_return')->first();
 
     expect($ledger->store_id)->toBe($branch->id)
-        ->and((int) \App\Models\ProductStoreStock::where('product_id', $context['product']->id)->where('store_id', $branch->id)->value('quantity'))->toBe(1);
+        ->and((int) ProductStoreStock::where('product_id', $context['product']->id)->where('store_id', $branch->id)->value('quantity'))->toBe(1);
 });

@@ -162,6 +162,57 @@ class PosSale extends Model
         return $token;
     }
 
+    /**
+     * How long a replay may still be matched by reference alone, for a sale
+     * saved before offline_id was stored. A till that missed a response retries
+     * within minutes, or on its next sync; a fortnight covers a till left
+     * offline for a long stretch. After that the fallback simply stops applying,
+     * so the 8-character reference can never again swallow a new sale.
+     */
+    public const LEGACY_REPLAY_DAYS = 14;
+
+    /** The short label a checkout id used to be matched on, now display only. */
+    public static function legacyReference(string $offlineId): string
+    {
+        return 'POS-'.strtoupper(substr(md5($offlineId), 0, 8));
+    }
+
+    /**
+     * The display reference for a new sale.
+     *
+     * Derived from the checkout id where that label is free, so references keep
+     * their familiar shape. When another sale — any vendor's — already holds it,
+     * a random one is taken instead: the reference no longer identifies a
+     * checkout, so a collision only means a different label.
+     */
+    public static function referenceFor(?string $offlineId): string
+    {
+        $reference = $offlineId !== null ? static::legacyReference($offlineId) : null;
+
+        while ($reference === null || static::where('reference', $reference)->exists()) {
+            $reference = 'POS-'.strtoupper(Str::random(8));
+        }
+
+        return $reference;
+    }
+
+    /**
+     * The sale this checkout already made for this vendor, if any.
+     *
+     * Matched on the full checkout id, never on the reference. Sales saved
+     * before the id was stored are found by their reference instead, but only
+     * this vendor's and only recent ones — see LEGACY_REPLAY_DAYS.
+     */
+    public static function findReplay(int $vendorId, string $offlineId): ?self
+    {
+        return static::where('vendor_id', $vendorId)->where('offline_id', $offlineId)->first()
+            ?? static::where('vendor_id', $vendorId)
+                ->whereNull('offline_id')
+                ->where('reference', static::legacyReference($offlineId))
+                ->where('created_at', '>=', now()->subDays(self::LEGACY_REPLAY_DAYS))
+                ->first();
+    }
+
     /** The address a customer's QR opens. Null until the sale is saved. */
     public function publicUrl(): ?string
     {
