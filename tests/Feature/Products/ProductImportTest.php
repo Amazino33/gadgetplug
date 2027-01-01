@@ -207,7 +207,7 @@ it('creates each category and supplier once, however many rows name them', funct
 
 it('reuses an existing category rather than creating one that differs only in case', function () {
     $vendor = importVendor();
-    $existing = Category::create(['name' => 'Chargers', 'slug' => 'chargers']);
+    $existing = Category::create(['name' => 'Chargers', 'slug' => 'chargers', 'vendor_id' => $vendor->id]);
 
     runImport(csvFile(aroniumCsv(
         'A,CHARGERS,SKU-A,,pcs,100,0,200,0,False,True,False,False,True,,0,,,,,',
@@ -577,8 +577,8 @@ it('exports cost as blank rather than zero when nobody has entered one', functio
 
 it('exports only what the filters asked for', function () {
     $vendor = importVendor();
-    $category = Category::create(['name' => 'Cables', 'slug' => 'cables']);
-    $other = Category::create(['name' => 'Chargers', 'slug' => 'chargers']);
+    $category = Category::create(['name' => 'Cables', 'slug' => 'cables', 'vendor_id' => $vendor->id]);
+    $other = Category::create(['name' => 'Chargers', 'slug' => 'chargers', 'vendor_id' => $vendor->id]);
 
     Product::create(['vendor_id' => $vendor->id, 'category_id' => $category->id, 'name' => 'Cable', 'sku' => 'C-1', 'price' => 100]);
     Product::create(['vendor_id' => $vendor->id, 'category_id' => $other->id, 'name' => 'Charger', 'sku' => 'C-2', 'price' => 100]);

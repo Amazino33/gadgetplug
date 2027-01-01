@@ -194,7 +194,7 @@
                     <div class="flex items-center gap-1">
                         <select x-model="bulkCategory" aria-label="Move to category" class="max-w-[11rem] rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm dark:border-gray-700 dark:bg-gray-800">
                             <option value="">Category…</option>
-                            @foreach(\App\Models\Category::query()->orderBy('name')->pluck('name', 'id') as $id => $name)
+                            @foreach(app(\App\Services\Categories\ShopCategories::class)->options((int) filament()->getTenant()->id) as $id => $name)
                                 <option value="{{ $id }}">{{ $name }}</option>
                             @endforeach
                         </select>

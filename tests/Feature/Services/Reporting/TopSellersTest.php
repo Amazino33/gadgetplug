@@ -17,7 +17,7 @@ function topSellerVendor(): array
 {
     $owner = User::factory()->create();
     $vendor = Vendor::create(['user_id' => $owner->id, 'name' => 'Top Seller Store '.uniqid()]);
-    $category = Category::create(['name' => 'Top Seller Category '.uniqid()]);
+    $category = Category::create(['name' => 'Top Seller Category '.uniqid(), 'vendor_id' => $vendor->id]);
 
     return compact('owner', 'vendor', 'category');
 }
@@ -119,7 +119,7 @@ test('sales outside the requested period are not counted', function () {
 
 test('the category filter scopes the ranking to one category', function () {
     $data = topSellerVendor();
-    $otherCategory = Category::create(['name' => 'Other Top Seller Category '.uniqid()]);
+    $otherCategory = Category::create(['name' => 'Other Top Seller Category '.uniqid(), 'vendor_id' => $data['vendor']->id]);
     $inCategory = topSellerProduct($data);
     $outOfCategory = topSellerProduct($data, ['category_id' => $otherCategory->id]);
 

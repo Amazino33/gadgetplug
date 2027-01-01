@@ -21,8 +21,8 @@ function categoryFilterContext(): array
     $vendor = Vendor::create(['user_id' => $owner->id, 'name' => 'Filter Store '.uniqid()]);
     $store = Store::where('vendor_id', $vendor->id)->where('is_default', true)->first();
 
-    $phones = Category::create(['name' => 'Phones '.uniqid()]);
-    $audio = Category::create(['name' => 'Audio '.uniqid()]);
+    $phones = Category::create(['name' => 'Phones '.uniqid(), 'vendor_id' => $vendor->id]);
+    $audio = Category::create(['name' => 'Audio '.uniqid(), 'vendor_id' => $vendor->id]);
 
     $make = fn (string $name, Category $category) => Product::create([
         'vendor_id' => $vendor->id, 'store_id' => $store->id,
@@ -101,10 +101,10 @@ test('search and the category filter narrow together', function () {
 test('the filter offers only categories this shop actually stocks', function () {
     $ctx = categoryFilterContext();
 
-    // Another vendor's category, on the same shared platform table.
-    $foreign = Category::create(['name' => 'Groceries '.uniqid()]);
+    // Another shop's category.
     $otherOwner = User::factory()->create();
     $otherVendor = Vendor::create(['user_id' => $otherOwner->id, 'name' => 'Other Store '.uniqid()]);
+    $foreign = Category::create(['name' => 'Groceries '.uniqid(), 'vendor_id' => $otherVendor->id]);
     Product::create([
         'vendor_id' => $otherVendor->id,
         'store_id' => Store::where('vendor_id', $otherVendor->id)->value('id'),

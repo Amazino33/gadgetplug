@@ -4,21 +4,21 @@ declare(strict_types=1);
 
 namespace App\Services\Purchases;
 
-use App\Support\Quantity;
-use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductBarcode;
 use App\Models\ProductStoreStock;
 use App\Models\ProductUnit;
 use App\Models\Store;
 use App\Models\Vendor;
+use App\Services\Categories\ShopCategories;
+use App\Services\Products\SalesPopularity;
+use App\Services\Products\SearchShortcuts;
+use App\Support\ProductSearch;
+use App\Support\Quantity;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
-use App\Support\ProductSearch;
-use App\Services\Products\SalesPopularity;
-use App\Services\Products\SearchShortcuts;
 
 /**
  * The products the Purchase Terminal can receive, and the shape it sees them in.
@@ -109,38 +109,38 @@ class PurchaseCatalogue
             ->groupBy('product_id');
 
         $stock = $this->stockAt($storeId, $ids);
-        $sold  = app(SalesPopularity::class)->forStore($vendor->id, $storeId);
+        $sold = app(SalesPopularity::class)->forStore($vendor->id, $storeId);
         $learned = app(SearchShortcuts::class)->learnedFor($ids);
 
         return $products->map(function ($p) use ($units, $codes, $stock, $sold, $learned) {
             $productCodes = ($codes[$p->id] ?? collect());
 
             return [
-                'id'           => (int) $p->id,
-                'name'         => $p->name,
-                'brand'        => $p->brand,
+                'id' => (int) $p->id,
+                'name' => $p->name,
+                'brand' => $p->brand,
                 // How often the branch sold it lately: search shows the
                 // everyday item first.
-                'sold_30d'     => $sold[$p->id] ?? 0,
+                'sold_30d' => $sold[$p->id] ?? 0,
                 'search_terms' => SearchShortcuts::terms($p->search_keywords, $learned[$p->id] ?? []),
-                'sku'          => $p->sku,
-                'barcode'      => $p->barcode,
-                'base_unit'    => $p->base_unit ?: 'Piece',
-                'price'        => (float) $p->price,
-                'cost_price'   => $p->cost_price !== null ? (float) $p->cost_price : null,
+                'sku' => $p->sku,
+                'barcode' => $p->barcode,
+                'base_unit' => $p->base_unit ?: 'Piece',
+                'price' => (float) $p->price,
+                'cost_price' => $p->cost_price !== null ? (float) $p->cost_price : null,
                 'track_serial' => (bool) $p->track_serial,
-                'stock'        => Quantity::of($stock[$p->id] ?? 0),
-                'units'        => ($units[$p->id] ?? collect())->map(fn ($u) => [
-                    'id'            => (int) $u->id,
-                    'name'          => $u->name,
-                    'factor'        => max(1, (int) $u->conversion_factor),
-                    'is_base'       => (bool) $u->is_base,
+                'stock' => Quantity::of($stock[$p->id] ?? 0),
+                'units' => ($units[$p->id] ?? collect())->map(fn ($u) => [
+                    'id' => (int) $u->id,
+                    'name' => $u->name,
+                    'factor' => max(1, (int) $u->conversion_factor),
+                    'is_base' => (bool) $u->is_base,
                     'selling_price' => (float) $u->price,
-                    'barcodes'      => $productCodes->where('product_unit_id', $u->id)->pluck('barcode')->values(),
+                    'barcodes' => $productCodes->where('product_unit_id', $u->id)->pluck('barcode')->values(),
                 ])->values(),
                 // Every code that names this product, and which unit it means
                 // (null: the base unit). The terminal keys its scan map on these.
-                'barcodes'     => $productCodes->map(fn ($b) => [
+                'barcodes' => $productCodes->map(fn ($b) => [
                     'barcode' => $b->barcode,
                     'unit_id' => $b->product_unit_id !== null ? (int) $b->product_unit_id : null,
                 ])->values(),
@@ -193,14 +193,14 @@ class PurchaseCatalogue
     public function quickCreate(Vendor $vendor, Store $store, array $data): Product
     {
         return Product::create([
-            'vendor_id'   => $vendor->id,
-            'store_id'    => $store->id,
-            'category_id' => $this->uncategorised(),
-            'name'        => Str::squish($data['name']),
-            'barcode'     => filled($data['barcode'] ?? null) ? trim((string) $data['barcode']) : null,
-            'base_unit'   => filled($data['base_unit'] ?? null) ? Str::squish((string) $data['base_unit']) : 'Piece',
-            'price'       => (float) $data['price'],
-            'status'      => 'published',
+            'vendor_id' => $vendor->id,
+            'store_id' => $store->id,
+            'category_id' => $this->uncategorised((int) $vendor->id),
+            'name' => Str::squish($data['name']),
+            'barcode' => filled($data['barcode'] ?? null) ? trim((string) $data['barcode']) : null,
+            'base_unit' => filled($data['base_unit'] ?? null) ? Str::squish((string) $data['base_unit']) : 'Piece',
+            'price' => (float) $data['price'],
+            'status' => 'published',
             'show_in_pos' => true,
             'show_online' => false,
         ])->fresh(['units']);
@@ -236,34 +236,34 @@ class PurchaseCatalogue
             ->where('is_active', true)
             ->sortBy('conversion_factor')
             ->map(fn (ProductUnit $u) => [
-                'id'            => (int) $u->id,
-                'name'          => $u->name,
-                'factor'        => max(1, (int) $u->conversion_factor),
-                'is_base'       => (bool) $u->is_base,
+                'id' => (int) $u->id,
+                'name' => $u->name,
+                'factor' => max(1, (int) $u->conversion_factor),
+                'is_base' => (bool) $u->is_base,
                 'selling_price' => (float) $u->price,
-                'barcodes'      => $product->barcodes->where('product_unit_id', $u->id)->pluck('barcode')->values(),
+                'barcodes' => $product->barcodes->where('product_unit_id', $u->id)->pluck('barcode')->values(),
             ])
             ->values();
 
         return [
-            'id'              => $product->id,
-            'name'            => $product->name,
-            'brand'           => $product->brand,
-            'sold_30d'        => app(SalesPopularity::class)->forStore((int) $product->vendor_id, $storeId)[$product->id] ?? 0,
-            'search_terms'    => SearchShortcuts::terms($product->search_keywords, app(SearchShortcuts::class)->learnedFor([$product->id])[$product->id] ?? []),
-            'sku'             => $product->sku,
-            'barcode'         => $product->barcode,
-            'base_unit'       => $product->base_unit ?: 'Piece',
-            'price'           => (float) $product->price,
-            'cost_price'      => $product->cost_price !== null ? (float) $product->cost_price : null,
-            'track_serial'    => (bool) $product->track_serial,
+            'id' => $product->id,
+            'name' => $product->name,
+            'brand' => $product->brand,
+            'sold_30d' => app(SalesPopularity::class)->forStore((int) $product->vendor_id, $storeId)[$product->id] ?? 0,
+            'search_terms' => SearchShortcuts::terms($product->search_keywords, app(SearchShortcuts::class)->learnedFor([$product->id])[$product->id] ?? []),
+            'sku' => $product->sku,
+            'barcode' => $product->barcode,
+            'base_unit' => $product->base_unit ?: 'Piece',
+            'price' => (float) $product->price,
+            'cost_price' => $product->cost_price !== null ? (float) $product->cost_price : null,
+            'track_serial' => (bool) $product->track_serial,
             // What is left on the shelf right now, in base units, at the branch
             // being received into. Negative when the till sold ahead of stock.
-            'stock'           => $storeId === null
+            'stock' => $storeId === null
                 ? Quantity::of($product->stock_quantity)
                 : (int) (($stock ?? $this->stockAt($storeId, [$product->id]))[$product->id] ?? 0),
-            'units'           => $units,
-            'barcodes'        => $product->barcodes->map(fn ($b) => [
+            'units' => $units,
+            'barcodes' => $product->barcodes->map(fn ($b) => [
                 'barcode' => $b->barcode,
                 'unit_id' => $b->product_unit_id !== null ? (int) $b->product_unit_id : null,
             ])->values(),
@@ -281,21 +281,9 @@ class PurchaseCatalogue
             ->with(['units', 'barcodes']);
     }
 
-    private function uncategorised(): int
+    /** The shop's own "Uncategorised", made the first time it is needed. */
+    private function uncategorised(int $vendorId): int
     {
-        $existing = Category::whereRaw('LOWER(name) = ?', ['uncategorised'])->value('id');
-
-        if ($existing !== null) {
-            return (int) $existing;
-        }
-
-        $slug = 'uncategorised';
-        $n    = 2;
-
-        while (Category::where('slug', $slug)->exists()) {
-            $slug = 'uncategorised-'.$n++;
-        }
-
-        return Category::create(['name' => 'Uncategorised', 'slug' => $slug, 'is_active' => true])->id;
+        return app(ShopCategories::class)->uncategorised($vendorId);
     }
 }

@@ -105,7 +105,8 @@
 $navCategories = \Illuminate\Support\Facades\Cache::remember(
     'storefront.nav-categories',
     now()->addMinutes(10),
-    fn () => \App\Models\Category::orderBy('name')->get(['name', 'slug']),
+    // Top level only: a sub-category's products show under its parent.
+    fn () => \App\Models\Category::market()->whereNull('parent_id')->orderBy('name')->get(['name', 'slug']),
 );
 @endphp
 

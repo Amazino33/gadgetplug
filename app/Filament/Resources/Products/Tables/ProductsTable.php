@@ -153,9 +153,9 @@ class ProductsTable
                     ->options(fn () => Vendor::orderBy('name')->pluck('name', 'id'))
                     ->searchable(),
 
-                SelectFilter::make('category_id')
+                SelectFilter::make('market_category_id')
                     ->label('Category')
-                    ->relationship('category', 'name')
+                    ->relationship('marketCategory', 'name')
                     ->searchable()
                     ->preload(),
 

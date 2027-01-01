@@ -40,7 +40,11 @@ describe('publishing a supplier product', function () {
             ->and($listing->vendor_id)->toBe($reseller->id)
             ->and($listing->source_product_id)->toBe($source->id)
             ->and($listing->supplier_link_id)->toBe($link->id)
-            ->and($listing->category_id)->toBe($source->category_id)
+            // The same category, as the reseller's own copy of it: a shop only
+            // ever files products under its own categories.
+            ->and($listing->category->name)->toBe($source->category->name)
+            ->and($listing->category->vendor_id)->toBe($reseller->id)
+            ->and($listing->market_category_id)->toBe($source->market_category_id)
             ->and((float) $listing->cost_price)->toBe(10000.0);
     });
 

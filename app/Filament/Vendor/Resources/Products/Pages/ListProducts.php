@@ -4,31 +4,34 @@ namespace App\Filament\Vendor\Resources\Products\Pages;
 
 use App\Filament\Vendor\Pages\HelpCenter;
 use App\Filament\Vendor\Pages\ImportProducts;
+use App\Filament\Vendor\Pages\StockAdjustment;
 use App\Filament\Vendor\Resources\Products\ProductResource;
 use App\Filament\Vendor\Resources\Products\Schemas\ProductForm;
 use App\Models\Category;
 use App\Models\Product;
 use App\Services\ActiveStore;
+use App\Services\Categories\ShopCategories;
 use App\Services\Export\ProductExporter;
 use App\Services\Products\ProductCatalogue;
+use App\Services\Products\ProductRemoval;
+use App\Services\Products\QuickProductForm;
+use App\Services\Products\SearchShortcuts;
+use App\Support\ProductExportLog;
+use App\Support\ProductSearch;
 use App\Support\Quantity;
+use App\Support\Visibility;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ListRecords;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
-use Illuminate\Support\Facades\DB;
-use App\Services\Products\QuickProductForm;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Renderless;
 use Livewire\Attributes\Url;
-use App\Support\ProductSearch;
-use App\Services\Products\SearchShortcuts;
-use App\Services\Products\ProductRemoval;
-use App\Filament\Vendor\Pages\StockAdjustment;
-use App\Support\Visibility;
+use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 
 class ListProducts extends ListRecords
 {
@@ -71,7 +74,7 @@ class ListProducts extends ListRecords
      * New photos from the product pop-up, uploaded the moment Save is pressed
      * and read by saveQuickProduct() straight after.
      *
-     * @var array<int, \Livewire\Features\SupportFileUploads\TemporaryUploadedFile>
+     * @var array<int, TemporaryUploadedFile>
      */
     public array $quickPhotos = [];
 
@@ -175,36 +178,36 @@ class ListProducts extends ListRecords
     /** What the list needs to start: where to fetch the rest, what this person may do, the first rows. */
     public function getListConfig(): array
     {
-        $vendor   = filament()->getTenant();
-        $user     = auth()->user();
-        $storeId  = ActiveStore::currentId();
+        $vendor = filament()->getTenant();
+        $user = auth()->user();
+        $storeId = ActiveStore::currentId();
         $withCost = $this->canSeeCostPrice();
-        $first    = $this->getProducts();
+        $first = $this->getProducts();
 
         return [
             'catalogueUrl' => route('vendor.products.catalogue', ['vendor' => $vendor->slug]),
-            'storageKey'   => "gadgetplug.products.{$user->id}.{$vendor->id}." . ($storeId ?? 'all'),
-            'viewUrl'      => ProductResource::getUrl('view', ['record' => '__ID__'], tenant: $vendor),
-            'editUrl'      => ProductResource::getUrl('edit', ['record' => '__ID__'], tenant: $vendor),
-            'halves'       => Quantity::allowsHalves($vendor),
-            'can'          => [
-                'cost'   => $withCost,
-                'edit'   => $user->isSuperAdmin() || $vendor->isOwner($user) || $user->hasVendorPermission($vendor->id, 'edit_products'),
+            'storageKey' => "gadgetplug.products.{$user->id}.{$vendor->id}.".($storeId ?? 'all'),
+            'viewUrl' => ProductResource::getUrl('view', ['record' => '__ID__'], tenant: $vendor),
+            'editUrl' => ProductResource::getUrl('edit', ['record' => '__ID__'], tenant: $vendor),
+            'halves' => Quantity::allowsHalves($vendor),
+            'can' => [
+                'cost' => $withCost,
+                'edit' => $user->isSuperAdmin() || $vendor->isOwner($user) || $user->hasVendorPermission($vendor->id, 'edit_products'),
                 'delete' => $this->mayDelete(),
                 'export' => static::canBulkMove('export_products'),
                 'create' => ProductResource::canCreate(),
             ],
-            'columns'      => ProductCatalogue::COLUMNS,
-            'initial'      => [
-                'rows'       => app(ProductCatalogue::class)->rowsFor($first->getCollection(), $storeId, $withCost),
-                'total'      => $first->total(),
+            'columns' => ProductCatalogue::COLUMNS,
+            'initial' => [
+                'rows' => app(ProductCatalogue::class)->rowsFor($first->getCollection(), $storeId, $withCost),
+                'total' => $first->total(),
                 'categories' => $this->getCategoryOptions(),
             ],
             // From the address: a shared link opens on the same view.
-            'url'          => [
-                'display'  => $this->displayMode,
-                'search'   => $this->search,
-                'status'   => $this->statusFilter,
+            'url' => [
+                'display' => $this->displayMode,
+                'search' => $this->search,
+                'status' => $this->statusFilter,
                 'category' => $this->categoryFilter,
             ],
         ];
@@ -221,7 +224,7 @@ class ListProducts extends ListRecords
     public function bulkUpdate(array $ids, string $field, mixed $value): array
     {
         $vendor = filament()->getTenant();
-        $user   = auth()->user();
+        $user = auth()->user();
 
         if (! ($user->isSuperAdmin() || $vendor->isOwner($user) || $user->hasVendorPermission($vendor->id, 'edit_products'))) {
             return ['ok' => false, 'message' => 'You are not allowed to change products.'];
@@ -232,8 +235,8 @@ class ListProducts extends ListRecords
         }
 
         $value = match ($field) {
-            'status'              => in_array($value, ['draft', 'published', 'archived'], true) ? $value : null,
-            'category_id'         => DB::table('categories')->where('id', (int) $value)->exists() ? (int) $value : null,
+            'status' => in_array($value, ['draft', 'published', 'archived'], true) ? $value : null,
+            'category_id' => app(ShopCategories::class)->owns((int) $vendor->id, $value) ? (int) $value : null,
             'low_stock_threshold' => is_numeric($value) && (int) $value >= 0 && (int) $value <= 1000000 ? (int) $value : null,
         };
 
@@ -279,26 +282,26 @@ class ListProducts extends ListRecords
         $shown = $lines->sortByDesc(fn ($l) => [$l['stock'] > 0, $l['action'] !== ProductRemoval::DELETE])
             ->take(self::REMOVAL_LIST_LIMIT)
             ->map(fn ($l) => [
-                'id'          => $l['id'],
-                'name'        => $l['name'],
-                'action'      => $l['action'],
-                'reasons'     => $l['reasons'],
-                'stock'       => $l['stock'],
+                'id' => $l['id'],
+                'name' => $l['name'],
+                'action' => $l['action'],
+                'reasons' => $l['reasons'],
+                'stock' => $l['stock'],
                 'stock_value' => $withValue ? $l['stock_value'] : null,
             ])
             ->values()
             ->all();
 
         return [
-            'ok'      => true,
-            'total'   => $lines->count(),
-            'delete'  => $lines->where('action', ProductRemoval::DELETE)->count(),
+            'ok' => true,
+            'total' => $lines->count(),
+            'delete' => $lines->where('action', ProductRemoval::DELETE)->count(),
             'archive' => $lines->where('action', ProductRemoval::ARCHIVE)->count(),
-            'keep'    => $lines->where('action', ProductRemoval::KEEP)->count(),
+            'keep' => $lines->where('action', ProductRemoval::KEEP)->count(),
             'stocked' => $stocked->count(),
-            'units'   => Quantity::add(0, ...$stocked->pluck('stock')->all()),
-            'value'   => $withValue ? round((float) $stocked->sum('stock_value'), 2) : null,
-            'lines'   => $shown,
+            'units' => Quantity::add(0, ...$stocked->pluck('stock')->all()),
+            'value' => $withValue ? round((float) $stocked->sum('stock_value'), 2) : null,
+            'lines' => $shown,
             'canWriteOff' => $this->mayWriteOff(),
         ];
     }
@@ -351,7 +354,7 @@ class ListProducts extends ListRecords
     public function restoreProducts(array $ids): array
     {
         $vendor = filament()->getTenant();
-        $user   = auth()->user();
+        $user = auth()->user();
 
         if (! ($user->isSuperAdmin() || $vendor->isOwner($user) || $user->hasVendorPermission($vendor->id, 'edit_products'))) {
             Notification::make()->title('You are not allowed to change products.')->danger()->send();
@@ -378,23 +381,23 @@ class ListProducts extends ListRecords
         $parts = [];
 
         if ($r['deleted'] > 0) {
-            $parts[] = ($names($r['deleted_names']) ?? "{$r['deleted']} products") . ' deleted.';
+            $parts[] = ($names($r['deleted_names']) ?? "{$r['deleted']} products").' deleted.';
         }
         if ($r['archived'] > 0) {
-            $parts[] = ($names($r['archived_names']) ?? "{$r['archived']} products") . ' archived and kept for your records.';
+            $parts[] = ($names($r['archived_names']) ?? "{$r['archived']} products").' archived and kept for your records.';
         }
         if ($r['kept'] > 0) {
-            $parts[] = "{$r['kept']} already archived " . ($r['kept'] === 1 ? 'product was' : 'products were') . ' kept for their history.';
+            $parts[] = "{$r['kept']} already archived ".($r['kept'] === 1 ? 'product was' : 'products were').' kept for their history.';
         }
         if ($r['written_off'] > 0) {
-            $parts[] = Quantity::format($r['written_off'], true) . ' units of stock written off.';
+            $parts[] = Quantity::format($r['written_off'], true).' units of stock written off.';
         }
 
         $title = array_shift($parts) ?? 'Nothing was changed.';
         $body = $parts;
 
         if ($r['failed'] !== []) {
-            $body[] = 'Could not change: ' . implode(', ', array_slice($r['failed'], 0, 5)) . (count($r['failed']) > 5 ? ' and ' . (count($r['failed']) - 5) . ' more' : '') . '. Try again.';
+            $body[] = 'Could not change: '.implode(', ', array_slice($r['failed'], 0, 5)).(count($r['failed']) > 5 ? ' and '.(count($r['failed']) - 5).' more' : '').'. Try again.';
         }
         if ($r['archived'] > 0) {
             $body[] = 'Archived products are hidden from the till and the shop. Filter by Archived to restore one.';
@@ -411,7 +414,7 @@ class ListProducts extends ListRecords
     private function mayDelete(): bool
     {
         $vendor = filament()->getTenant();
-        $user   = auth()->user();
+        $user = auth()->user();
 
         return $vendor && $user
             && ($user->isSuperAdmin() || $vendor->isOwner($user) || $user->hasVendorPermission($vendor->id, 'delete_products'));
@@ -437,17 +440,19 @@ class ListProducts extends ListRecords
         }
 
         $format = in_array($format, ['csv', 'xlsx'], true) ? $format : 'csv';
-        $own    = $this->ownProducts($ids)->pluck('id')->all();
-        $path   = app(ProductExporter::class)->export(filament()->getTenant(), $format, ['ids' => $own ?: [0]]);
+        $own = $this->ownProducts($ids)->pluck('id')->all();
+        $path = app(ProductExporter::class)->export(filament()->getTenant(), $format, ['ids' => $own ?: [0]]);
 
-        return response()->download($path, 'products-' . now()->format('Y-m-d') . ".{$format}")->deleteFileAfterSend();
+        $this->recordExport($format, ['ids' => $own ?: [0]]);
+
+        return response()->download($path, 'products-'.now()->format('Y-m-d').".{$format}")->deleteFileAfterSend();
     }
 
     /**
      * Of these ids, the ones this list shows: this shop's, at this branch.
      *
      * @param  array<int, int>  $ids
-     * @return \Illuminate\Support\Collection<int, Product>
+     * @return Collection<int, Product>
      */
     private function ownProducts(array $ids)
     {
@@ -550,9 +555,34 @@ class ListProducts extends ListRecords
         $visible = $owner && ProductResource::getEloquentQuery()->where('products.id', $owner->id)->exists();
 
         return [
-            'message'  => $message,
+            'message' => $message,
             'archived' => $owner?->status === 'archived' && $visible ? ['id' => $owner->id, 'name' => $owner->name] : null,
         ];
+    }
+
+    /**
+     * Who took a product file, and what was in it, in the shop's Activity Log.
+     * A logging fault is reported, never allowed to stop the download.
+     */
+    private function recordExport(string $format, array $filters): void
+    {
+        rescue(function () use ($format, $filters) {
+            $vendor = filament()->getTenant();
+            $category = $filters['category_id'] ?? null;
+
+            ProductExportLog::record(
+                $vendor,
+                auth()->user(),
+                app(ProductExporter::class)->count($vendor, $filters),
+                $format,
+                array_filter([
+                    'chosen' => isset($filters['ids']) ? 'ticked on the list' : null,
+                    'category' => $category ? (app(ShopCategories::class)->options((int) $vendor->id)[$category] ?? "#{$category}") : null,
+                    'status' => $filters['status'] ?? null,
+                    'stock' => ($filters['low_stock_only'] ?? false) ? 'running low only' : null,
+                ]),
+            );
+        });
     }
 
     /** This shop's product in this branch, if the user may edit it. */
@@ -588,7 +618,7 @@ class ListProducts extends ListRecords
 
                     Select::make('category_id')
                         ->label('Only this category')
-                        ->options(fn (): array => Category::orderBy('name')->pluck('name', 'id')->all())
+                        ->options(fn (): array => app(ShopCategories::class)->options((int) filament()->getTenant()->id))
                         ->searchable()
                         ->placeholder('All categories'),
 
@@ -601,15 +631,16 @@ class ListProducts extends ListRecords
                         ->label('Only products running low'),
                 ])
                 ->action(function (array $data) {
-                    $path = app(ProductExporter::class)->export(
-                        filament()->getTenant(),
-                        $data['format'] ?? 'csv',
-                        [
-                            'category_id' => $data['category_id'] ?? null,
-                            'status' => $data['status'] ?? null,
-                            'low_stock_only' => (bool) ($data['low_stock_only'] ?? false),
-                        ],
-                    );
+                    $format = $data['format'] ?? 'csv';
+                    $filters = [
+                        'category_id' => $data['category_id'] ?? null,
+                        'status' => $data['status'] ?? null,
+                        'low_stock_only' => (bool) ($data['low_stock_only'] ?? false),
+                    ];
+
+                    $path = app(ProductExporter::class)->export(filament()->getTenant(), $format, $filters);
+
+                    $this->recordExport($format, $filters);
 
                     return response()->download($path)->deleteFileAfterSend();
                 }),

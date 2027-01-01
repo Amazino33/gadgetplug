@@ -19,16 +19,15 @@ use Livewire\Livewire;
  * sorting and paging happen there. These check what the download carries,
  * who may have it, and the bulk actions the list sends back.
  */
-
 function plShop(string $name = 'List Shop'): array
 {
-    (new VendorPermissionsSeeder())->run();
+    (new VendorPermissionsSeeder)->run();
 
-    $owner  = User::factory()->create();
-    $vendor = Vendor::create(['user_id' => $owner->id, 'name' => $name . ' ' . uniqid()]);
+    $owner = User::factory()->create();
+    $vendor = Vendor::create(['user_id' => $owner->id, 'name' => $name.' '.uniqid()]);
     VendorRoles::seedFor($vendor);
 
-    return ['owner' => $owner, 'vendor' => $vendor, 'store' => $vendor->defaultStore, 'category' => Category::firstOrCreate(['name' => 'List Category'])];
+    return ['owner' => $owner, 'vendor' => $vendor, 'store' => $vendor->defaultStore, 'category' => Category::create(['name' => 'List Category', 'vendor_id' => $vendor->id])];
 }
 
 function plProduct(array $shop, string $name, array $over = [], float $onShelf = 10): Product
@@ -121,7 +120,7 @@ test('cost prices only for someone allowed to see them', function () {
 });
 
 test('another shop\'s people get nothing; a stranger gets nothing', function () {
-    $shop  = plShop();
+    $shop = plShop();
     plProduct($shop, 'Peak Milk');
     $other = plShop('Other');
 
@@ -137,13 +136,13 @@ test('"has anything changed?" is answered cheaply, and a change gives a new vers
 
     $first = $this->actingAs($shop['owner'])->getJson(plUrl($shop))->json('v');
 
-    $this->getJson(plUrl($shop) . "?v={$first}")->assertOk()->assertExactJson(['same' => true, 'v' => $first]);
+    $this->getJson(plUrl($shop)."?v={$first}")->assertOk()->assertExactJson(['same' => true, 'v' => $first]);
 
     // Past the rebuild window, a change gives a new version and the new list.
     $this->travel(ProductCatalogue::REBUILD_EVERY_SECONDS + 1)->seconds();
     ProductStoreStock::where('product_id', $milk->id)->update(['quantity' => 3, 'updated_at' => now()]);
 
-    $after = $this->getJson(plUrl($shop) . "?v={$first}")->assertOk()->json();
+    $after = $this->getJson(plUrl($shop)."?v={$first}")->assertOk()->json();
     expect($after['v'])->not->toBe($first)
         ->and(plRow($after, $milk->id)['available'])->toBe(3);
 });
@@ -158,7 +157,7 @@ test('a change soon after the last build waits a few minutes, so a busy shop is 
     $this->travel(60)->seconds();
     ProductStoreStock::where('product_id', $milk->id)->update(['quantity' => 3, 'updated_at' => now()]);
 
-    $this->getJson(plUrl($shop) . "?v={$first}")->assertOk()->assertExactJson(['same' => true, 'v' => $first]);
+    $this->getJson(plUrl($shop)."?v={$first}")->assertOk()->assertExactJson(['same' => true, 'v' => $first]);
 
     // A page without a copy gets the standing build, not a rebuild.
     expect($this->getJson(plUrl($shop))->assertOk()->json('v'))->toBe($first);
@@ -166,7 +165,7 @@ test('a change soon after the last build waits a few minutes, so a busy shop is 
     // Once the window has passed, the change comes through.
     $this->travel(ProductCatalogue::REBUILD_EVERY_SECONDS)->seconds();
 
-    $after = $this->getJson(plUrl($shop) . "?v={$first}")->assertOk()->json();
+    $after = $this->getJson(plUrl($shop)."?v={$first}")->assertOk()->json();
     expect($after['v'])->not->toBe($first)
         ->and(plRow($after, $milk->id)['available'])->toBe(3);
 });
@@ -180,12 +179,12 @@ test('after a change made on the page (?fresh=1) the new list comes at once', fu
     $this->travel(5)->seconds();
     ProductStoreStock::where('product_id', $milk->id)->update(['quantity' => 7, 'updated_at' => now()]);
 
-    $after = $this->getJson(plUrl($shop) . "?v={$first}&fresh=1")->assertOk()->json();
+    $after = $this->getJson(plUrl($shop)."?v={$first}&fresh=1")->assertOk()->json();
     expect($after['v'])->not->toBe($first)
         ->and(plRow($after, $milk->id)['available'])->toBe(7);
 
     // And that new build is what everyone is given from then on.
-    $this->getJson(plUrl($shop) . "?v={$after['v']}")->assertOk()->assertExactJson(['same' => true, 'v' => $after['v']]);
+    $this->getJson(plUrl($shop)."?v={$after['v']}")->assertOk()->assertExactJson(['same' => true, 'v' => $after['v']]);
 });
 
 function plPanelAs(array $shop, User $user): void
@@ -201,7 +200,7 @@ test('bulk: publish, move category and set the low-stock level for many products
     $b = plProduct($shop, 'B', ['status' => 'draft']);
     $other = plShop('Other');
     $theirs = plProduct($other, 'Theirs', ['status' => 'draft']);
-    $drinks = Category::firstOrCreate(['name' => 'Drinks']);
+    $drinks = Category::create(['name' => 'Drinks', 'vendor_id' => $shop['vendor']->id]);
 
     plPanelAs($shop, $shop['owner']);
     $page = Livewire::test(ListProducts::class);

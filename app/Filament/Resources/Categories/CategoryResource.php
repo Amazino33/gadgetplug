@@ -13,6 +13,7 @@ use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 
 class CategoryResource extends Resource
 {
@@ -25,6 +26,13 @@ class CategoryResource extends Resource
     public static function canAccess(): bool
     {
         return auth()->user()?->isSuperAdmin() ?? false;
+    }
+
+    // The shared market list only: what the website, affiliate rates and reseller
+    // discounts read. Each shop manages its own categories from its panel.
+    public static function getEloquentQuery(): Builder
+    {
+        return parent::getEloquentQuery()->market();
     }
 
     public static function form(Schema $schema): Schema

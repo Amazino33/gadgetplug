@@ -150,7 +150,7 @@ test('the backfill aborts if a home store would point at another vendor', functi
 test('an owner picks the home store when creating a product', function () {
     $vendor = homeVendor();
     $branch = Store::create(['vendor_id' => $vendor->id, 'name' => 'Chosen Branch']);
-    $category = Category::create(['name' => 'Cat '.uniqid()]);
+    $category = Category::create(['name' => 'Cat '.uniqid(), 'vendor_id' => $vendor->id]);
 
     actAsHome($vendor, $vendor->user);
 

@@ -34,8 +34,8 @@ class ProductForm
 
                         Placeholder::make('category_rate_display')
                             ->label('Category Rate (fallback)')
-                            ->content(fn ($record) => $record->category?->commission_rate !== null
-                                ? number_format((float) $record->category->commission_rate, 2).'%'
+                            ->content(fn ($record) => $record->marketCategory?->commission_rate !== null
+                                ? number_format((float) $record->marketCategory->commission_rate, 2).'%'
                                 : 'No category rate set'),
                     ]),
                 ]),

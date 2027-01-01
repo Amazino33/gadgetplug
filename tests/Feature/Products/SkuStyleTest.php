@@ -129,7 +129,7 @@ test('a shop that types its own SKUs cannot save a product without one', functio
 test('the create form requires a SKU for a manual shop and keeps the one typed', function () {
     [$owner, $vendor] = styleShop(['sku_style' => 'manual']);
     styleAs($owner, $vendor);
-    $category = Category::create(['name' => 'Alcohol']);
+    $category = Category::create(['name' => 'Alcohol', 'vendor_id' => $vendor->id]);
 
     Livewire::test(CreateProduct::class)
         ->fillForm(['name' => 'Castile lite', 'category_id' => $category->id, 'price' => 500, 'status' => 'draft', 'sku' => ''])

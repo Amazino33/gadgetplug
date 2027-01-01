@@ -12,7 +12,9 @@ use App\Models\ProductBarcode;
 use App\Models\ProductUnit;
 use App\Models\Supplier;
 use App\Models\Vendor;
+use App\Services\Categories\ShopCategories;
 use App\Services\Export\ProductExporter;
+use App\Services\Products\PriceHistoryRecorder;
 use App\Support\Import\ProductField;
 use App\Support\Quantity;
 use Closure;
@@ -197,7 +199,7 @@ class ProductImporter
 
             // Resolved once per batch: a file naming 12 categories should ask
             // about 12, not once per row.
-            $categories = new NameResolver(fn (string $name) => $this->resolveCategory($name));
+            $categories = new NameResolver(fn (string $name) => $this->resolveCategory($name, $vendor));
             $suppliers = new NameResolver(fn (string $name) => $this->resolveSupplier($name, $vendor));
 
             foreach ($rows as $row) {
@@ -205,7 +207,7 @@ class ProductImporter
                 // whole batch down with a message naming none of them; now it
                 // is undone on its own, named by line, and the rest go in.
                 try {
-                    $counts = \App\Services\Products\PriceHistoryRecorder::during('import', null, fn () => DB::transaction(fn () => $this->applyRow($row, $vendor, $userId, $categories, $suppliers)));
+                    $counts = PriceHistoryRecorder::during('import', null, fn () => DB::transaction(fn () => $this->applyRow($row, $vendor, $userId, $categories, $suppliers)));
                 } catch (Throwable $e) {
                     $totals['failures'][] = [
                         'line' => $row->line,
@@ -483,40 +485,13 @@ class ProductImporter
     }
 
     /**
-     * Categories are shared across every vendor on the platform, so this matches
-     * an existing one case-insensitively before creating anything - otherwise
-     * "Phones", "phones" and "PHONES" would become three entries in a dropdown
-     * every vendor sees.
+     * The shop's own category of this name, matched case-insensitively so
+     * "Phones", "phones" and "PHONES" stay one entry, and made in the shop
+     * when it has none. Never another shop's category.
      */
-    private function resolveCategory(string $name): int
+    private function resolveCategory(string $name, Vendor $vendor): int
     {
-        $name = Str::squish($name);
-
-        $existing = Category::whereRaw('LOWER(name) = ?', [Str::lower($name)])->value('id');
-
-        if ($existing !== null) {
-            return (int) $existing;
-        }
-
-        return Category::create([
-            'name' => $name,
-            'slug' => $this->uniqueCategorySlug($name),
-            'is_active' => true,
-        ])->id;
-    }
-
-    /** categories.slug is globally unique, so a clash has to be resolved rather than thrown. */
-    private function uniqueCategorySlug(string $name): string
-    {
-        $base = Str::slug($name) ?: 'category';
-        $slug = $base;
-        $n = 2;
-
-        while (Category::where('slug', $slug)->exists()) {
-            $slug = $base.'-'.$n++;
-        }
-
-        return $slug;
+        return app(ShopCategories::class)->named(Str::squish($name), (int) $vendor->id);
     }
 
     /** Suppliers are vendor-scoped, so this cannot collide across tenants. */

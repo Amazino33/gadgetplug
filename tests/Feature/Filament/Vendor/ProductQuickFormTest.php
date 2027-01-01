@@ -32,7 +32,7 @@ function quickFormContext(): array
     $owner = User::factory()->create();
     $vendor = Vendor::create(['user_id' => $owner->id, 'name' => 'Quick Form Store']);
     VendorRoles::seedFor($vendor);
-    $category = Category::create(['name' => 'Drinks']);
+    $category = Category::create(['name' => 'Drinks', 'vendor_id' => $vendor->id]);
 
     test()->actingAs($owner);
     Filament::setCurrentPanel(Filament::getPanel('vendor'));

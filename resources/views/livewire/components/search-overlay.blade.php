@@ -163,8 +163,8 @@ new class extends Component
                     ->get(['name', 'online_name', 'brand'])
                     ->map(fn ($p) => $p->name . ' ' . $p->online_name . ' ' . $p->brand)
                     ->concat(
-                        Category::query()
-                            ->whereHas('products', fn ($q) => $q->visibleOnline()->inStockForSale())
+                        Category::market()
+                            ->whereHas('marketProducts', fn ($q) => $q->visibleOnline()->inStockForSale())
                             ->pluck('name'),
                     )
                     ->implode(' ');
@@ -189,8 +189,8 @@ new class extends Component
                 // Nothing in the candidate list is stocked — offer the shelves
                 // rather than an empty field. Categories holding nothing
                 // buyable are left out for the same reason.
-                return Category::query()
-                    ->whereHas('products', fn ($q) => $q->visibleOnline()->inStockForSale())
+                return Category::market()
+                    ->whereHas('marketProducts', fn ($q) => $q->visibleOnline()->inStockForSale())
                     ->orderBy('name')
                     ->limit(8)
                     ->pluck('name')

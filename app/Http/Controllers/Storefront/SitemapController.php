@@ -40,8 +40,8 @@ class SitemapController extends Controller
         $urls[] = [$base.'/', $latest];
         $urls[] = [$base.'/stores', $latest];
 
-        Category::query()
-            ->whereHas('products', fn ($q) => $q->visibleOnline())
+        Category::market()
+            ->whereHas('marketProducts', fn ($q) => $q->visibleOnline())
             ->orderBy('id')
             ->get(['id', 'slug', 'updated_at'])
             ->each(function (Category $category) use (&$urls, $base) {

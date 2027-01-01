@@ -33,13 +33,14 @@ class FeedCategories
             $search,
         );
 
-        return Category::query()
+        // The shared market list: the feed runs across every shop.
+        return Category::market()
             ->where('is_active', true)
             // whereHas for "has any", not HAVING on the withCount alias: that
             // alias is a subquery rather than an aggregate, which SQLite
             // rejects outright — and the suite runs on SQLite.
-            ->whereHas('products', $buyable)
-            ->withCount(['products' => $buyable])
+            ->whereHas('marketProducts', $buyable)
+            ->withCount(['marketProducts as products_count' => $buyable])
             ->orderByDesc('products_count')
             ->get(['id', 'name', 'slug'])
             ->map(fn (Category $c) => [

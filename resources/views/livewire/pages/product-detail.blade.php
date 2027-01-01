@@ -150,7 +150,9 @@ new class extends Component {
             ->visibleOnline()
             ->inStockForSale()
             ->with(['vendor', 'category'])->withCatalogue()
-            ->where('category_id', $this->product->category_id)
+            // Similar products from every shop: the shared market category,
+            // not this shop's own name for it.
+            ->where('market_category_id', $this->product->market_category_id)
             ->whereKeyNot($this->product->id)
             ->orderByRaw('CASE WHEN price > ? THEN 0 ELSE 1 END', [$price])
             ->orderByRaw('ABS(price - ?)', [$price]);
@@ -436,7 +438,7 @@ fbq('track', 'ViewContent', {
             <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/>
         </svg>
         @if ($product->category)
-        <a href="{{ route('home', ['category' => strtolower($product->category->name)]) }}"
+        <a href="{{ $product->marketCategory ? route('home', ['category' => $product->marketCategory->slug]) : route('home') }}"
            class="hover:text-brand transition-colors">{{ $product->category->name }}</a>
         <svg class="w-3 h-3 text-[#ccc] dark:text-[#2a3a2a]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/>

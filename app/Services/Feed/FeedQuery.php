@@ -140,10 +140,10 @@ class FeedQuery
             ->with(['vendor:id,name,slug,logo,city,state'])
             // Photos and caption of a resold listing are its supplier's.
             ->withCatalogue()
-            ->when($categoryId, fn (Builder $q) => $q->where('products.category_id', $categoryId))
+            ->when($categoryId, fn (Builder $q) => $q->where('products.market_category_id', $categoryId))
             ->tap(fn (Builder $q) => self::applySearch($q, $search))
             ->select([
-                'products.id', 'products.vendor_id', 'products.category_id', 'products.name', 'products.online_name',
+                'products.id', 'products.vendor_id', 'products.category_id', 'products.market_category_id', 'products.name', 'products.online_name',
                 'products.slug', 'products.description', 'products.price', 'products.stock_quantity',
                 'products.reserved_stock', 'products.source_product_id', 'products.supplier_link_id',
                 'products.like_count', 'products.share_count', 'products.feed_bucket',

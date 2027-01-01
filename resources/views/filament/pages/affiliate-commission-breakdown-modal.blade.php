@@ -51,8 +51,8 @@
                                 <div class="font-medium text-gray-900 dark:text-white">
                                     {{ $item->orderItem?->product?->name ?? 'Product #' . ($item->orderItem?->product_id ?? '—') }}
                                 </div>
-                                @if ($item->orderItem?->product?->category)
-                                    <span class="text-[10px] text-gray-400">Category: {{ $item->orderItem->product->category->name }}</span>
+                                @if ($item->orderItem?->product?->marketCategory)
+                                    <span class="text-[10px] text-gray-400">Category: {{ $item->orderItem->product->marketCategory->name }}</span>
                                 @endif
                             </td>
                             <td class="px-3 py-3 text-center text-gray-600 dark:text-gray-300">

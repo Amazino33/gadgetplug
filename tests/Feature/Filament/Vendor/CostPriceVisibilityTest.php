@@ -24,7 +24,7 @@ function setUpCostPriceVendor(): array
     $owner = User::factory()->create();
     $vendor = Vendor::create(['user_id' => $owner->id, 'name' => 'Cost Price Test Store']);
     VendorRoles::seedFor($vendor);
-    $category = Category::create(['name' => 'Cost Price Category']);
+    $category = Category::create(['name' => 'Cost Price Category', 'vendor_id' => $vendor->id]);
 
     $product = Product::create([
         'vendor_id' => $vendor->id,

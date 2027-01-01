@@ -13,6 +13,7 @@ use Database\Factories\ProductFactory;
 use Database\Seeders\VendorPermissionsSeeder;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
@@ -23,7 +24,7 @@ function setUpProductVendor(): array
 
     $owner = User::factory()->create();
     $vendor = Vendor::create(['user_id' => $owner->id, 'name' => 'Pricing Test Store', 'online_sales_enabled' => true]);
-    $category = Category::create(['name' => 'Test Category']);
+    $category = Category::create(['name' => 'Test Category', 'vendor_id' => $vendor->id]);
 
     return compact('owner', 'vendor', 'category');
 }
@@ -189,7 +190,7 @@ test('grid mode renders a real multi-column CSS grid, and table mode does not', 
 
     // The page the server draws first (shown until the list in the browser
     // starts; that one carries both layouts and switches between them).
-    $firstPage = fn (string $html) => \Illuminate\Support\Str::before(\Illuminate\Support\Str::after($html, 'data-first-page>'), 'x-show="waitingForAll"');
+    $firstPage = fn (string $html) => Str::before(Str::after($html, 'data-first-page>'), 'x-show="waitingForAll"');
 
     $tableHtml = $firstPage(Livewire::test(ListProducts::class)->html());
     expect($tableHtml)->not->toContain('sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4');

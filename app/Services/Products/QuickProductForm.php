@@ -4,7 +4,6 @@ namespace App\Services\Products;
 
 use App\Filament\Vendor\Resources\Products\ProductResource;
 use App\Filament\Vendor\Resources\Products\Schemas\ProductForm;
-use App\Models\Category;
 use App\Models\FreePlanSetting;
 use App\Models\Product;
 use App\Models\ProductBarcode;
@@ -14,6 +13,7 @@ use App\Models\Supplier;
 use App\Models\Tag;
 use App\Models\Vendor;
 use App\Services\ActiveStore;
+use App\Services\Categories\ShopCategories;
 use App\Services\FreePlan\FreePlanLimits;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -50,7 +50,7 @@ class QuickProductForm
             : [];
 
         return [
-            'categories' => Category::orderBy('name')->get(['id', 'name'])->map(fn ($c) => ['id' => $c->id, 'name' => $c->name])->all(),
+            'categories' => collect(app(ShopCategories::class)->options($vendor->id))->map(fn ($name, $id) => ['id' => $id, 'name' => $name])->values()->all(),
             'stores' => $stores,
             'suppliers' => Supplier::where('vendor_id', $vendor->id)->orderBy('name')->get(['id', 'name'])->map(fn ($s) => ['id' => $s->id, 'name' => $s->name])->all(),
             'tags' => Tag::where('vendor_id', $vendor->id)->orderBy('name')->get(['id', 'name'])->map(fn ($t) => ['id' => $t->id, 'name' => $t->name])->all(),
@@ -172,7 +172,7 @@ class QuickProductForm
         $rules = [
             'name' => ['required', 'string', 'max:255'],
             'sku' => ['nullable', 'string', 'max:100'],
-            'category_id' => ['required', 'integer', Rule::exists('categories', 'id')],
+            'category_id' => ['required', 'integer', Rule::exists('categories', 'id')->where('vendor_id', $vendor->id)],
             'status' => ['nullable', Rule::in(['draft', 'published', 'archived'])],
             'base_unit' => ['required', 'string', 'max:32'],
             'wholesale_price' => ['nullable', 'numeric', 'min:0'],

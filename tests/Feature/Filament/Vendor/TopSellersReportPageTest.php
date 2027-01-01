@@ -20,7 +20,7 @@ function setUpTopSellersStore(): array
     $owner = User::factory()->create();
     $vendor = Vendor::create(['user_id' => $owner->id, 'name' => 'Top Sellers Page Store']);
     VendorRoles::seedFor($vendor);
-    $category = Category::create(['name' => 'Top Sellers Page Category']);
+    $category = Category::create(['name' => 'Top Sellers Page Category', 'vendor_id' => $vendor->id]);
 
     $product = Product::create([
         'vendor_id' => $vendor->id, 'category_id' => $category->id,
@@ -87,7 +87,7 @@ it('shows the seeded product ranked with its units sold and revenue', function (
 
 it('the category filter narrows the ranking', function () {
     $data = setUpTopSellersStore();
-    $otherCategory = Category::create(['name' => 'Other Top Sellers Category']);
+    $otherCategory = Category::create(['name' => 'Other Top Sellers Category', 'vendor_id' => $data['vendor']->id]);
     $otherProduct = Product::create([
         'vendor_id' => $data['vendor']->id, 'category_id' => $otherCategory->id,
         'name' => 'Other Category Seller', 'price' => 500, 'stock_quantity' => 5, 'status' => 'published',

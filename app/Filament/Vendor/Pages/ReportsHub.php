@@ -4,16 +4,17 @@ declare(strict_types=1);
 
 namespace App\Filament\Vendor\Pages;
 
-use App\Support\Visibility;
 use App\Filament\Vendor\Actions\ExportPosSalesAction;
 use App\Services\Reporting\Cards\AdEfficiencyCardProvider;
 use App\Services\Reporting\Cards\CardSummary;
+use App\Services\Reporting\Cards\CategoryCardProvider;
 use App\Services\Reporting\Cards\DeadStockCardProvider;
 use App\Services\Reporting\Cards\MoneyPositionCardProvider;
 use App\Services\Reporting\Cards\PaymentMethodsCardProvider;
 use App\Services\Reporting\Cards\ReportCardProvider;
 use App\Services\Reporting\Cards\RestockCardProvider;
 use App\Services\Reporting\Cards\SalesPulseCardProvider;
+use App\Support\Visibility;
 use BackedEnum;
 use Filament\Pages\Page;
 use Illuminate\Support\Collection;
@@ -48,6 +49,7 @@ class ReportsHub extends Page
         PaymentMethodsCardProvider::class,
         AdEfficiencyCardProvider::class,
         DeadStockCardProvider::class,
+        CategoryCardProvider::class,
     ];
 
     /**
@@ -91,12 +93,13 @@ class ReportsHub extends Page
         $all = Visibility::allBranches($vendor, $user);
 
         return match ($providerClass) {
-            MoneyPositionCardProvider::class  => $all && Visibility::profit($user, $vendor),
+            MoneyPositionCardProvider::class => $all && Visibility::profit($user, $vendor),
             SalesPulseCardProvider::class,
             PaymentMethodsCardProvider::class,
-            AdEfficiencyCardProvider::class   => $all && Visibility::salesTotals($user, $vendor),
-            DeadStockCardProvider::class      => $all && Visibility::stockValue($user, $vendor),
-            default                           => true,
+            AdEfficiencyCardProvider::class => $all && Visibility::salesTotals($user, $vendor),
+            DeadStockCardProvider::class => $all && Visibility::stockValue($user, $vendor),
+            CategoryCardProvider::class => $all && Visibility::salesTotals($user, $vendor),
+            default => true,
         };
     }
 

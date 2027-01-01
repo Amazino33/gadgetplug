@@ -19,7 +19,7 @@ function velocityVendor(): array
 {
     $owner = User::factory()->create();
     $vendor = Vendor::create(['user_id' => $owner->id, 'name' => 'Velocity Store '.uniqid()]);
-    $category = Category::create(['name' => 'Velocity Category '.uniqid()]);
+    $category = Category::create(['name' => 'Velocity Category '.uniqid(), 'vendor_id' => $vendor->id]);
 
     return compact('owner', 'vendor', 'category');
 }
@@ -281,7 +281,7 @@ test('each vendor only sees its own products and sales', function () {
 
 test('forVendor can be scoped to a single category', function () {
     $data = velocityVendor();
-    $otherCategory = Category::create(['name' => 'Other Category '.uniqid()]);
+    $otherCategory = Category::create(['name' => 'Other Category '.uniqid(), 'vendor_id' => $data['vendor']->id]);
     $inCategory = velocityProduct($data, ['stock_quantity' => 5]);
     $outOfCategory = velocityProduct($data, ['stock_quantity' => 5, 'category_id' => $otherCategory->id]);
 

@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Filament\Vendor\Pages;
 
-use App\Models\Category;
 use App\Models\Product;
+use App\Services\Categories\ShopCategories;
 use App\Services\Reporting\ProductVelocityService;
 use App\Services\Reporting\RestockAnalysisResult;
 use BackedEnum;
@@ -62,7 +62,7 @@ class RestockReport extends Page
 
                         Select::make('category_id')
                             ->label('Category')
-                            ->options(fn () => Category::orderBy('name')->pluck('name', 'id'))
+                            ->options(fn () => app(ShopCategories::class)->options((int) filament()->getTenant()->id))
                             ->searchable()
                             ->placeholder('All categories')
                             ->live(),

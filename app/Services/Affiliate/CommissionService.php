@@ -29,7 +29,7 @@ class CommissionService
             return $existing;
         }
 
-        $order->loadMissing('items.product.category');
+        $order->loadMissing('items.product.marketCategory');
 
         if ($order->items->isEmpty()) {
             return null;

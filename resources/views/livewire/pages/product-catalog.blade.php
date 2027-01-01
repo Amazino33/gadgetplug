@@ -38,7 +38,7 @@ new class extends Component {
         }
 
         if ($slug = request('category')) {
-            $category = Category::where('slug', $slug)->first();
+            $category = Category::market()->where('slug', $slug)->first();
             $this->selectedCategory = $category?->id;
         }
     }
@@ -79,7 +79,9 @@ new class extends Component {
         $query = Product::visibleOnline()
             ->with(['vendor', 'category'])->withCatalogue()
             ->inStockForSale()
-            ->when($this->selectedCategory, fn($q) => $q->where('category_id', $this->selectedCategory))
+            // A top-level category includes its sub-categories (the website files
+            // products under those); with none, this is the plain match it was.
+            ->when($this->selectedCategory, fn($q) => $q->whereIn('market_category_id', Category::market()->where('parent_id', $this->selectedCategory)->pluck('id')->push($this->selectedCategory)))
             // Internal name, online name, brand — shared with the search
             // overlay and the feed (Product::scopeSearchCatalogue).
             ->when($this->search, fn($q) => $q->searchCatalogue($this->search));
@@ -87,10 +89,21 @@ new class extends Component {
         match ($this->sort) {
             'price_asc'  => $query->orderBy('price'),
             'price_desc' => $query->orderByDesc('price'),
-            default      => $query->orderByRaw('ROW_NUMBER() OVER(PARTITION BY category_id ORDER BY created_at DESC)')->latest(),
+            default      => $query->orderByRaw('ROW_NUMBER() OVER(PARTITION BY market_category_id ORDER BY created_at DESC)')->latest(),
         };
 
-        $categories = Category::withCount('products')
+        // Top-level categories only, each counting its sub-categories'
+        // products too, so the strip reads exactly as it did before
+        // sub-categories existed.
+        $categories = Category::market()
+            ->whereNull('parent_id')
+            ->select('categories.*')
+            ->selectSub(
+                Product::query()->selectRaw('COUNT(*)')->where(fn ($q) => $q
+                    ->whereColumn('products.market_category_id', 'categories.id')
+                    ->orWhereIn('products.market_category_id', fn ($sub) => $sub->select('child.id')->from('categories as child')->whereColumn('child.parent_id', 'categories.id'))),
+                'products_count',
+            )
             ->with('media')
             ->orderByDesc('products_count')
             ->get();
@@ -102,7 +115,7 @@ new class extends Component {
         $categories->take(5)->each(function (Category $category) {
             $category->trendingImageUrl = $category->getFirstMediaUrl('category-image', 'thumb')
                 ?: optional(
-                    Product::visibleOnline()->where('category_id', $category->id)->withCatalogue()->first()
+                    Product::visibleOnline()->whereIn('market_category_id', Category::where('parent_id', $category->id)->pluck('id')->push($category->id))->withCatalogue()->first()
                 )?->catalogueImageUrl('thumb');
         });
 

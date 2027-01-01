@@ -16,7 +16,7 @@ class CategoryTierResolver
             return (float) $product->{$productColumn};
         }
 
-        $categoryValue = $product->category?->{$categoryColumn};
+        $categoryValue = $product->marketCategory?->{$categoryColumn};
 
         if ($categoryValue !== null) {
             return (float) $categoryValue;

@@ -22,7 +22,7 @@ function setUpRestockStore(): array
     $vendor = Vendor::create(['user_id' => $owner->id, 'name' => 'Restock Report Store']);
     VendorRoles::seedFor($vendor);
 
-    $category = Category::firstOrCreate(['name' => 'Restock Report Category']);
+    $category = Category::create(['name' => 'Restock Report Category', 'vendor_id' => $vendor->id]);
 
     // Long-established, not "new" — created_at must predate the trailing
     // window or every product here reads as Watch regardless of sales.
@@ -148,7 +148,7 @@ it('search filters the table by product name', function () {
 
 it('the category filter scopes the table to one category', function () {
     $data = setUpRestockStore();
-    $otherCategory = Category::create(['name' => 'Other Restock Category']);
+    $otherCategory = Category::create(['name' => 'Other Restock Category', 'vendor_id' => $data['vendor']->id]);
     $otherProduct = Product::create([
         'vendor_id' => $data['vendor']->id, 'category_id' => $otherCategory->id,
         'name' => 'Other Category Widget', 'stock_quantity' => 1, 'status' => 'published', 'price' => 500,

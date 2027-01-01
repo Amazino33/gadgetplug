@@ -3,6 +3,9 @@
 namespace App\Models;
 
 use App\Casts\AsQuantity;
+use App\Services\Categories\ShopCategories;
+use App\Services\FreePlan\FreePlanLimits;
+use App\Services\Products\PriceHistoryRecorder;
 use App\Services\Products\SkuGenerator;
 use App\Services\VendorLink\LinkedPricing;
 use App\Services\VendorLink\SupplierCatalogue;
@@ -185,7 +188,36 @@ class Product extends Model implements HasMedia
         // product (form, import, duplicate) can step past it. Paid vendors
         // are never limited.
         static::creating(function (Product $product) {
-            \App\Services\FreePlan\FreePlanLimits::assertCanAddProduct($product->vendor_id);
+            FreePlanLimits::assertCanAddProduct($product->vendor_id);
+        });
+
+        // A product always sits in a category its own shop owns. Handed a
+        // market category or another shop's (an older code path, a linked
+        // listing), it takes the shop's copy of it instead. Its website category
+        // follows: a shop's copy remembers the market category it came from;
+        // one the shop made itself leaves the website category for the admin.
+        static::saving(function (Product $product) {
+            if ($product->category_id === null || $product->vendor_id === null
+                || ! ($product->isDirty('category_id') || $product->isDirty('vendor_id') || $product->market_category_id === null)) {
+                return;
+            }
+
+            $category = Category::whereKey($product->category_id)->first(['id', 'vendor_id', 'market_category_id']);
+
+            if ($category === null) {
+                return;
+            }
+
+            if ((int) $category->vendor_id !== (int) $product->vendor_id) {
+                $market = $category->vendor_id === null ? $category->id : $category->market_category_id;
+                $product->category_id = app(ShopCategories::class)->intoShop($category->id, (int) $product->vendor_id);
+            } else {
+                $market = $category->market_category_id;
+            }
+
+            if ($market !== null) {
+                $product->market_category_id = $market;
+            }
         });
 
         // Every product ends up with a SKU. Filled in when blank - on create,
@@ -221,7 +253,7 @@ class Product extends Model implements HasMedia
         });
 
         // A change of cost or selling price, kept for the Price changes tab.
-        static::updated(fn (Product $product) => \App\Services\Products\PriceHistoryRecorder::productUpdated($product));
+        static::updated(fn (Product $product) => PriceHistoryRecorder::productUpdated($product));
     }
 
     /**
@@ -812,9 +844,16 @@ class Product extends Model implements HasMedia
         return $this->belongsTo(Vendor::class);
     }
 
+    /** The shop's own category: what every shop screen, report and the till show. */
     public function category()
     {
         return $this->belongsTo(Category::class);
+    }
+
+    /** Where the website lists it, and what affiliate rates and reseller discounts read. */
+    public function marketCategory()
+    {
+        return $this->belongsTo(Category::class, 'market_category_id');
     }
 
     // Who this is bought from. Set on import from the vendor's own file, and

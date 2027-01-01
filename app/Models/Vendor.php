@@ -33,14 +33,19 @@ class Vendor extends Model
     ];
 
     public const PLAN_FREE = 'free';
+
     public const PLAN_PAID = 'paid';
 
-    public const STATUS_PENDING   = 'pending';
-    public const STATUS_APPROVED  = 'approved';
-    public const STATUS_REJECTED  = 'rejected';
+    public const STATUS_PENDING = 'pending';
+
+    public const STATUS_APPROVED = 'approved';
+
+    public const STATUS_REJECTED = 'rejected';
+
     public const STATUS_SUSPENDED = 'suspended';
 
-    public const FREE_PLAN_NO_TILL        = 'The Sales Point is not part of the free plan.';
+    public const FREE_PLAN_NO_TILL = 'The Sales Point is not part of the free plan.';
+
     public const FREE_PLAN_NO_BACK_OFFICE = 'This is not part of the free plan.';
 
     public const STATUSES = [
@@ -64,23 +69,23 @@ class Vendor extends Model
         'pos_debt_enabled' => 'boolean',
         'allow_half_quantities' => 'boolean',
         'half_quantities_disabled_at' => 'datetime',
-        'online_sales_enabled'      => 'boolean',
-        'stock_take_enabled'        => 'boolean',
-        'stock_take_opens_app'      => 'boolean',
-        'inventory_count_enabled'   => 'boolean',
+        'online_sales_enabled' => 'boolean',
+        'stock_take_enabled' => 'boolean',
+        'stock_take_opens_app' => 'boolean',
+        'inventory_count_enabled' => 'boolean',
         'stock_take_shop_qr_retired_at' => 'datetime',
         'stock_take_owner_above' => 'float',
         'stock_take_whatsapp_daily_limit' => 'integer',
-        'dashboard_blocked'         => 'boolean',
-        'dashboard_blocked_at'      => 'datetime',
-        'initial_capital'           => 'decimal:2',
-        'restock_window_days'       => 'integer',
-        'restock_lead_time_days'    => 'integer',
+        'dashboard_blocked' => 'boolean',
+        'dashboard_blocked_at' => 'datetime',
+        'initial_capital' => 'decimal:2',
+        'restock_window_days' => 'integer',
+        'restock_lead_time_days' => 'integer',
         'restock_target_cover_days' => 'integer',
         'restock_safety_buffer_days' => 'integer',
-        'info_requested'            => 'boolean',
-        'applied_at'                => 'datetime',
-        'approved_at'               => 'datetime',
+        'info_requested' => 'boolean',
+        'applied_at' => 'datetime',
+        'approved_at' => 'datetime',
     ];
 
     protected static function booted(): void
@@ -231,6 +236,12 @@ class Vendor extends Model
     public function products()
     {
         return $this->hasMany(Product::class);
+    }
+
+    /** This shop's own categories (see Category: NULL vendor_id is the website's shared list). */
+    public function categories()
+    {
+        return $this->hasMany(Category::class);
     }
 
     public function stores()

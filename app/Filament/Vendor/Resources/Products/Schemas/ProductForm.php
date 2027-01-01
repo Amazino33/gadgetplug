@@ -2,12 +2,14 @@
 
 namespace App\Filament\Vendor\Resources\Products\Schemas;
 
+use App\Models\Category;
 use App\Models\FreePlanSetting;
 use App\Models\Product;
 use App\Models\Store;
 use App\Models\Supplier;
 use App\Models\Tag;
 use App\Services\ActiveStore;
+use App\Services\Categories\ShopCategories;
 use App\Services\ImageProcessing\ProductImagePipeline;
 use App\Services\Products\PriceBelowCost;
 use App\Services\Products\QuickProductForm;
@@ -420,12 +422,27 @@ class ProductForm
                         // Native, and deliberately not searchable: for a dozen
                         // categories the browser's own list is instant and gets
                         // the OS picker on a phone. Worth revisiting past about
-                        // twenty categories.
+                        // twenty categories. This shop's own categories only;
+                        // sub-categories read "Food › Rice". "+" adds one
+                        // without leaving the form.
                         Select::make('category_id')
                             ->label('Category')
-                            ->relationship('category', 'name')
+                            ->options(fn () => app(ShopCategories::class)->options((int) filament()->getTenant()->id))
                             ->required()
                             ->native(true)
+                            ->createOptionForm([
+                                TextInput::make('name')->label('Category name')->required()->maxLength(80),
+                                Select::make('parent_id')
+                                    ->label('Inside')
+                                    ->placeholder('Top level')
+                                    ->options(fn () => Category::forShop((int) filament()->getTenant()->id)->topLevel()->orderBy('name')->pluck('name', 'id')),
+                            ])
+                            ->createOptionUsing(fn (array $data): int => Category::create([
+                                'vendor_id' => filament()->getTenant()->id,
+                                'name' => trim($data['name']),
+                                'parent_id' => $data['parent_id'] ?? null,
+                                'show_on_home' => false,
+                            ])->id)
                             ->live()
                             ->afterStateUpdated(function (Get $get, Set $set, $record) {
                                 if ($record === null && ! $get('sku_manual') && ! self::skuIsManual()) {

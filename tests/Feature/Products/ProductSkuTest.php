@@ -117,7 +117,7 @@ test('a product saved with its SKU blanked gets a fresh one rather than null', f
 test('creating a product from the form saves a generated SKU, not the preview', function () {
     [$owner, $vendor] = skuShop();
     skuPanel($owner, $vendor);
-    $category = Category::create(['name' => 'Alcohol']);
+    $category = Category::create(['name' => 'Alcohol', 'vendor_id' => $vendor->id]);
 
     Livewire::test(CreateProduct::class)
         ->fillForm(['name' => 'Castile lite', 'category_id' => $category->id, 'price' => 10100, 'status' => 'draft', 'sku' => 'PREVIEW-0001'])
@@ -130,7 +130,7 @@ test('creating a product from the form saves a generated SKU, not the preview', 
 test('a SKU typed by the vendor is kept when they unlocked the field', function () {
     [$owner, $vendor] = skuShop();
     skuPanel($owner, $vendor);
-    $category = Category::create(['name' => 'Alcohol']);
+    $category = Category::create(['name' => 'Alcohol', 'vendor_id' => $vendor->id]);
 
     Livewire::test(CreateProduct::class)
         ->fillForm(['name' => 'Castile lite', 'category_id' => $category->id, 'price' => 10100, 'status' => 'draft', 'sku_manual' => true, 'sku' => 'MY-OWN-1'])
@@ -143,7 +143,7 @@ test('a SKU typed by the vendor is kept when they unlocked the field', function 
 test('a duplicate manual SKU is a validation error with a plain message, never a SQL error', function () {
     [$owner, $vendor] = skuShop();
     skuPanel($owner, $vendor);
-    $category = Category::create(['name' => 'Alcohol']);
+    $category = Category::create(['name' => 'Alcohol', 'vendor_id' => $vendor->id]);
     skuProduct($vendor, ['sku' => 'TAKEN-1']);
 
     Livewire::test(CreateProduct::class)
