@@ -101,6 +101,11 @@ export function lineFields(unit, priceType = 'retail') {
         // What half of this unit sells for at retail, sent only to a shop that
         // sells halves; see lib/halves.js for how a line uses it.
         half_price:       unit.half_price ?? null,
+        // Yes/no from the server: whether each price is at or below cost
+        // (lib/belowCost.js). The cost itself never reaches the till.
+        below_cost:           Boolean(unit.below_cost),
+        wholesale_below_cost: Boolean(unit.wholesale_below_cost),
+        half_below_cost:      Boolean(unit.half_below_cost),
     };
 }
 

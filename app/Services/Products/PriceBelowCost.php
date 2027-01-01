@@ -31,6 +31,19 @@ final class PriceBelowCost
     private const EPSILON = 0.005;
 
     /**
+     * Whether a price for $pieces base units is at or below what they cost.
+     * False when there is no price or no cost to hold it against.
+     */
+    public static function isAtOrBelow(mixed $price, ?float $costEach, int|float $pieces): bool
+    {
+        if ($costEach === null || $price === null || $price === '' || (float) $price <= 0) {
+            return false;
+        }
+
+        return (float) $price <= $costEach * $pieces + self::EPSILON;
+    }
+
+    /**
      * @return list<array{unit: string, pieces: int, price_type: string, price: float, cost: float, difference: float}>
      */
     public static function check(Product $product): array
@@ -51,11 +64,11 @@ final class PriceBelowCost
 
             if ((float) $price <= $cost + self::EPSILON) {
                 $found[] = [
-                    'unit'       => $unit,
-                    'pieces'     => $pieces,
+                    'unit' => $unit,
+                    'pieces' => $pieces,
                     'price_type' => $type,
-                    'price'      => round((float) $price, 2),
-                    'cost'       => round($cost, 2),
+                    'price' => round((float) $price, 2),
+                    'cost' => round($cost, 2),
                     'difference' => round((float) $price - $cost, 2),
                 ];
             }
@@ -102,8 +115,8 @@ final class PriceBelowCost
 
         $packs = collect($units)
             ->map(fn ($u) => [
-                'name'   => trim((string) ($u['name'] ?? '')),
-                'price'  => is_numeric($u['price'] ?? null) ? (float) $u['price'] : 0.0,
+                'name' => trim((string) ($u['name'] ?? '')),
+                'price' => is_numeric($u['price'] ?? null) ? (float) $u['price'] : 0.0,
                 'factor' => max(1, (int) ($u['conversion_factor'] ?? 1)),
             ])
             ->filter(fn (array $u) => $u['name'] !== '' && $u['factor'] > 1);

@@ -147,3 +147,16 @@ describe('the thumbnail', () => {
         expect(within(desktop()).getByText('IC')).toBeTruthy();
     });
 });
+
+describe('the below-cost badge', () => {
+    it('marks a line whose price is at or below cost, and only that one', () => {
+        renderCart([
+            line({ id: 1, name: 'Cheap roll', below_cost: true }),
+            line({ id: 2, name: 'Fine', below_cost: false }),
+        ]);
+
+        const badges = within(desktop()).getAllByText('Below cost');
+        expect(badges).toHaveLength(1);
+        expect(badges[0].closest('.cart-name').textContent).toContain('Cheap roll');
+    });
+});

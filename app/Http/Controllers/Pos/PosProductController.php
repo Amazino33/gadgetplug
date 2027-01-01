@@ -13,13 +13,15 @@ use App\Services\Inventory\NegativeStock;
 use App\Services\Inventory\TillStore;
 use App\Services\Pos\HalfPricing;
 use App\Services\Pos\PosPriceFloor;
+use App\Services\Pos\SaleLineCosting;
+use App\Services\Products\PriceBelowCost;
+use App\Services\Products\SalesPopularity;
+use App\Services\Products\SearchShortcuts;
+use App\Support\ProductSearch;
 use App\Support\Quantity;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Vite;
-use App\Support\ProductSearch;
-use App\Services\Products\SalesPopularity;
-use App\Services\Products\SearchShortcuts;
 
 class PosProductController extends Controller
 {
@@ -336,7 +338,7 @@ class PosProductController extends Controller
     {
         $request->validate([
             'vendor_id' => 'required|integer',
-            'term'      => 'required|string|max:100',
+            'term' => 'required|string|max:100',
         ]);
 
         $this->shortcuts->record((int) $request->vendor_id, $productId, $request->term);
@@ -453,7 +455,7 @@ class PosProductController extends Controller
     }
 
     // cost_price and allow_pos_price_override are selected only to work out the
-    // floor below — neither is ever returned. What a product cost the store is
+    // floor and the below-cost flags below — neither is ever returned. What a product cost the store is
     // nobody's business at the till, and this payload is cached in IndexedDB on
     // whatever device the cashier happens to be holding.
     private function columns(): array
@@ -475,23 +477,28 @@ class PosProductController extends Controller
         $minPrice = $this->priceFloor->floorFor($p, (float) ($vendor->pos_min_margin_percent ?? 0));
 
         return [
-            'id'              => $p->id,
-            'name'            => $p->name,
+            'id' => $p->id,
+            'name' => $p->name,
             // Searched on the device too: "dark lovely" finds the cream.
-            'brand'           => $p->brand,
+            'brand' => $p->brand,
             // Sales it was in at this branch over the last 30 days: the
             // device's search puts the everyday item first.
-            'sold_30d'        => $this->soldHere[$p->id] ?? 0,
+            'sold_30d' => $this->soldHere[$p->id] ?? 0,
             // The shop's own words for it: keywords, and what staff taught.
-            'search_terms'    => SearchShortcuts::terms($p->search_keywords, $this->learned[$p->id] ?? []),
-            'sku'             => $p->sku,
-            'barcode'         => $p->barcode,
-            'price'           => (float) $p->price,
-            'min_price'       => $minPrice,
+            'search_terms' => SearchShortcuts::terms($p->search_keywords, $this->learned[$p->id] ?? []),
+            'sku' => $p->sku,
+            'barcode' => $p->barcode,
+            'price' => (float) $p->price,
+            'min_price' => $minPrice,
             // False when the product is locked, has no recorded cost, or is
             // already priced at its floor — in every case there's nothing to
             // haggle over, so the till shouldn't offer the option.
             'can_negotiate' => $minPrice < (float) $p->price,
+            // Yes/no only: whether this price is at or below what the goods
+            // cost. The cost itself never reaches the device; the till uses
+            // these to warn the cashier before a sale loses money.
+            'below_cost' => PriceBelowCost::isAtOrBelow($p->price, SaleLineCosting::knownCost($p->cost_price), 1),
+            'wholesale_below_cost' => PriceBelowCost::isAtOrBelow($p->wholesale_price, SaleLineCosting::knownCost($p->cost_price), 1),
             // The branch's own figures — storeAvailable()/isStoreLowStock()
             // read the store_quantity/store_reserved selected above and fall
             // back to the mirror when they are absent.
@@ -541,19 +548,28 @@ class PosProductController extends Controller
 
         $margin = (float) ($vendor->pos_min_margin_percent ?? 0);
         $halves = Quantity::allowsHalves($vendor);
+        $costEach = SaleLineCosting::knownCost($p->cost_price);
 
-        return $p->units->where('is_active', true)->map(function (ProductUnit $u) use ($p, $margin, $halves) {
+        return $p->units->where('is_active', true)->map(function (ProductUnit $u) use ($p, $margin, $halves, $costEach) {
             // The base unit's retail price is the product's own price, which
             // for a resold listing is quoted live from the supplier.
             $price = $u->is_base ? (float) $p->price : (float) $u->price;
             $wholesale = $u->is_base
                 ? ($p->wholesale_price !== null ? (float) $p->wholesale_price : null)
                 : ($u->wholesale_price !== null ? (float) $u->wholesale_price : null);
+            $factor = max(1, (int) $u->conversion_factor);
 
             // What half of this unit sells for at retail — set, or half the
             // price. Only a shop that sells halves is sent it; the till works
             // out the wholesale half itself, which is always exactly half.
-            $half = $halves ? ['half_price' => HalfPricing::listHalfPrice($p, $u, 'retail')] : [];
+            $half = [];
+            if ($halves) {
+                $halfPrice = HalfPricing::listHalfPrice($p, $u, 'retail');
+                $half = [
+                    'half_price' => $halfPrice,
+                    'half_below_cost' => PriceBelowCost::isAtOrBelow($halfPrice, $costEach, $factor / 2),
+                ];
+            }
 
             return $half + [
                 'id' => $u->id,
@@ -567,6 +583,9 @@ class PosProductController extends Controller
                     ? $this->priceFloor->floorForUnit($p, $u, 'wholesale', $margin)
                     : null,
                 'sort_order' => (int) $u->sort_order,
+                // Yes/no only, as on the product: the cost stays off the device.
+                'below_cost' => PriceBelowCost::isAtOrBelow($price, $costEach, $factor),
+                'wholesale_below_cost' => PriceBelowCost::isAtOrBelow($wholesale, $costEach, $factor),
             ];
         })->values()->all();
     }

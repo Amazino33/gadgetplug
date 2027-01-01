@@ -8,6 +8,7 @@ import { newPublicToken } from '../lib/publicToken';
 import { cartFloorTotal } from '../lib/cartFloor';
 import { addToCart, roomFor } from '../lib/cartAdd';
 import { findUnit, lineFields, prepareLine } from '../lib/units';
+import { belowCostLines } from '../lib/belowCost';
 import { formatQty, halfUnitPrice, hasHalf, lineNet } from '../lib/halves';
 import {
     cacheServerList, cachedServerList, heldSalesVersion, holdLocally,
@@ -685,6 +686,10 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
 
     // "3 products · 7 items": lines, and units as sold — 2 Packs is 2 items,
     // not the 24 pieces inside them. Nothing when the cart is empty.
+    // Lines selling at or below cost: shown beside the pay buttons, since the
+    // quick ones (CASH / POS / TFER, F7 / F11 / F12) skip the payment screen.
+    const belowCostCount = belowCostLines(cart).length;
+
     const cartCountsText = cart.length === 0 ? '' : (() => {
         const items = cart.reduce((n, i) => n + (Number(i.qty) || 0), 0);
 
@@ -1207,6 +1212,11 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
 
                 {/* ── DESKTOP totals footer ─────────────────────────── */}
                 <div className="hidden md:flex flex-col bg-white dark:bg-gray-900 border-t-2 border-gray-100 dark:border-gray-800 px-6 py-4 shrink-0">
+                    {belowCostCount > 0 && (
+                        <p role="alert" className="mb-2 rounded-lg bg-red-600 px-3 py-1.5 text-sm font-bold text-white">
+                            ⚠ {belowCostCount === 1 ? '1 item sells' : `${belowCostCount} items sell`} at or below cost. Check the unit and price before taking payment.
+                        </p>
+                    )}
                     {/* Subtotal left, amount right, and between them how many
                         products and items — muted, no currency, no bold, so it
                         is never read as an amount. */}
@@ -1282,6 +1292,12 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
                             <span className="text-[11px] font-medium text-[#F97316]">Void</span>
                         </button>
                     </div>
+
+                    {belowCostCount > 0 && (
+                        <p role="alert" className="mx-3 mb-2 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-bold text-white">
+                            ⚠ {belowCostCount === 1 ? '1 item sells' : `${belowCostCount} items sell`} at or below cost. Check the unit and price before taking payment.
+                        </p>
+                    )}
 
                     {/* Totals + payment */}
                     <div className="flex items-center gap-3 px-3 pb-4">

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { fmt } from '../lib/format';
 import { roomFor } from '../lib/cartAdd';
 import { shortUnitName, shortfallFor, stockText, unitsOf } from '../lib/units';
+import { isBelowCost } from '../lib/belowCost';
 import { cleanQty, formatQty, halvesEnabled, hasHalf, lineNet, parseQty, qtyError, qtyStep } from '../lib/halves';
 import { flashLine, revealLine } from '../../shared/revealLine';
 
@@ -54,6 +55,23 @@ function StockBadge({ items, item }) {
     }
 
     return null;
+}
+
+/**
+ * At or below what the goods cost the shop: usually the wrong unit picked, or
+ * a pack priced too low. The till only knows yes or no, never the cost.
+ */
+function BelowCostBadge({ item }) {
+    if (!isBelowCost(item)) return null;
+
+    return (
+        <span
+            className="shrink-0 rounded px-1.5 py-px text-[10px] font-bold bg-red-600 text-white"
+            title="This price is at or below what it costs the shop. Check the unit and the price."
+        >
+            Below cost
+        </span>
+    );
 }
 
 function nameTooltip(item) {
@@ -341,6 +359,7 @@ function CartRow({ items, item, idx, isSelected, allowPriceChange, handlers }) {
                 <div className="flex items-center gap-1.5 min-w-0 mt-0.5">
                     {item.sku && <span className="text-[11px] text-gray-400 dark:text-gray-500 truncate">{item.sku}</span>}
                     <StockBadge items={items} item={item} />
+                    <BelowCostBadge item={item} />
                     {item.lineDiscount > 0 && (
                         <span className="shrink-0 text-[10px] text-brand-orange font-mono tabular-nums">−{fmt(item.lineDiscount)}</span>
                     )}
@@ -458,6 +477,7 @@ function MobileCartRow({ items, item, idx, isSelected, onSelect, onRemove, onUni
                             {item.sku && <span className="font-sans">{item.sku} · </span>}{fmt(item.price)}
                         </span>
                         <StockBadge items={items} item={item} />
+                        <BelowCostBadge item={item} />
                     </div>
                     {unitsOf(item).length > 1 && (
                         <div className="mt-1.5"><UnitSegments item={item} idx={idx} onUnitChange={onUnitChange} /></div>

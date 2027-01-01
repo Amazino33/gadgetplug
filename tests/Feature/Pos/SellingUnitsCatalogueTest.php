@@ -163,3 +163,40 @@ it('hands the catalogue out a page at a time, in id order, and whole without a l
         ->and($first->merge($second)->merge($third)->all())->toBe(Product::orderBy('id')->pluck('id')->all())
         ->and($this->getJson($base)->json())->toHaveCount(5);
 });
+
+it('tells the till, yes or no, which prices are at or below cost, and never the cost', function () {
+    // A bottle costs ₦350. The crate of 24 (₦8,400 of bottles) is priced
+    // ₦8,000 retail; its wholesale ₦9,400 is fine; the bottle is fine.
+    $ctx = catalogueContext();
+    $ctx['crate']->update(['price' => 8000]);
+
+    $row = $this->getJson('/api/pos/products?vendor_id='.$ctx['vendor']->id)->assertOk()->json('0');
+    [$bottle, $crate] = $row['units'];
+
+    expect($row['below_cost'])->toBeFalse()
+        ->and($bottle['below_cost'])->toBeFalse()
+        ->and($crate['below_cost'])->toBeTrue()
+        ->and($crate['wholesale_below_cost'])->toBeFalse()
+        ->and($row)->not->toHaveKey('cost_price')
+        ->and($crate)->not->toHaveKey('cost_price');
+});
+
+it('flags a half priced below the cost of half the unit', function () {
+    $ctx = catalogueContext([], ['allow_half_quantities' => true]);
+    $ctx['crate']->update(['half_price' => 4000]); // half a crate is 12 × ₦350 = ₦4,200
+
+    $crate = $this->getJson('/api/pos/products?vendor_id='.$ctx['vendor']->id)->assertOk()->json('0.units.1');
+
+    expect($crate['half_below_cost'])->toBeTrue()
+        ->and($crate['below_cost'])->toBeFalse();
+});
+
+it('flags nothing when the product has no cost', function () {
+    $ctx = catalogueContext(['cost_price' => null]);
+    $ctx['crate']->update(['price' => 10]);
+
+    $row = $this->getJson('/api/pos/products?vendor_id='.$ctx['vendor']->id)->assertOk()->json('0');
+
+    expect($row['below_cost'])->toBeFalse()
+        ->and($row['units'][1]['below_cost'])->toBeFalse();
+});
