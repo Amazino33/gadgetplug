@@ -79,6 +79,14 @@ class WawpDriver implements MessagingDriver
             return false;
         }
 
+        // Accepted, sent a little later: Wawp spaces out messages sent close
+        // together so the number doesn't look like a bot. Counting it as a
+        // failure sent the same message up to three times and could trip the
+        // brake. {"code": "queued_with_protective_delay", "status": "queued", "job_id": "..."}
+        if (($response['status'] ?? null) === 'queued' || str_starts_with((string) ($response['code'] ?? ''), 'queued')) {
+            return true;
+        }
+
         // Error envelope: {"code": "invalid_session", "message": "..."}
         if (array_key_exists('code', $response)) {
             return false;
