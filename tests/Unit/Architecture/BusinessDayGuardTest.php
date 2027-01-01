@@ -62,19 +62,13 @@ const UNTIL_FILTERS = 'until fix/lagos-day-filters (group C of the day-boundary 
 const ALLOWLIST = [
     // ── Group C: UTC-day labels and filters, fixed on the next branch ──────
     ['app/Filament/Vendor/Pages/NotificationSettings.php', 'now()->startOf/endOf', 'now()->subDay()->startOfDay()', UNTIL_FILTERS],
-    ['app/Filament/Vendor/Pages/StoreSelector.php', 'now()->startOf/endOf', 'CarbonImmutable::now()->startOfDay()', UNTIL_FILTERS],
-    ['app/Filament/Vendor/Pages/StoreSelector.php', 'now()->startOf/endOf', 'CarbonImmutable::now()->endOfDay()', UNTIL_FILTERS],
-    ['app/Filament/Vendor/Pages/StoresOverview.php', 'now()->startOf/endOf', 'subDays(self::PERIOD_DAYS)->startOfDay()', UNTIL_FILTERS],
-    ['app/Filament/Vendor/Pages/StoresOverview.php', 'now()->startOf/endOf', 'CarbonImmutable::now()->endOfDay()', UNTIL_FILTERS],
     ['app/Filament/Vendor/Pages/SupplierPayablePage.php', 'now()->startOf/endOf', 'now()->startOfMonth()', UNTIL_FILTERS],
     ['app/Filament/Vendor/Pages/SupplierPayablePage.php', 'now()->toDateString()', '$this->to = now()->toDateString()', UNTIL_FILTERS],
     ['app/Filament/Vendor/Pages/SupplierPayablePage.php', "whereDate on timestamp 'created_at'", "whereDate('created_at'", UNTIL_FILTERS],
     ['app/Filament/Vendor/Resources/ActivityLog/ActivityLogResource.php', "whereDate on timestamp 'created_at'", "whereDate('created_at'", UNTIL_FILTERS],
-    ['app/Filament/Vendor/Resources/PosSales/PosSaleResource.php', 'today()', '->default(today())', UNTIL_FILTERS],
     ['app/Filament/Vendor/Widgets/InventoryTableWidget.php', 'Carbon::today()', 'Carbon::today()->subDays(30)', UNTIL_FILTERS],
     ['app/Filament/Vendor/Widgets/StockMovementChart.php', 'Carbon::today()', 'Carbon::today()->subDays(', UNTIL_FILTERS],
     ['app/Services/Reporting/ShrinkageReadModel.php', "whereDate on timestamp 'created_at'", "whereDate('created_at'", UNTIL_FILTERS],
-    ['app/Services/Reporting/VendorDailySummary.php', "whereDate on timestamp 'created_at'", "whereDate('created_at'", UNTIL_FILTERS],
     // Affiliate click-reward daily limit: UTC day today; Lagos day on the next branch.
     ['app/Services/Affiliate/ClickRewardService.php', 'today()', "whereDate('qualified_at', today())", UNTIL_FILTERS],
     ['app/Services/Affiliate/ClickRewardService.php', "whereDate on timestamp 'qualified_at'", "whereDate('qualified_at'", UNTIL_FILTERS],
