@@ -44,6 +44,65 @@ final class PriceBelowCost
     }
 
     /**
+     * The prices typed into a product form that sell at or below cost, as
+     * sentences: "Pack ₦2,700.00 is at or below its cost ₦3,000.00 (12 × ₦250.00)".
+     *
+     * The piece's own retail price is not here: the forms already refuse a
+     * selling price at or below the cost price. Everything else is — the
+     * piece's wholesale and half, and every other unit's retail, wholesale
+     * and half — because a pack priced under its pieces loses money on every
+     * sale and nothing else stops it.
+     *
+     * @param  iterable<array{name?: mixed, conversion_factor?: mixed, price?: mixed, wholesale_price?: mixed, half_price?: mixed, is_active?: mixed}>  $units  the other units
+     * @param  bool  $showCost  false for someone not allowed to see cost: names the price, not the cost
+     * @return list<string>
+     */
+    public static function inForm(?float $costEach, string $baseName, mixed $wholesale, mixed $half, iterable $units, bool $showCost = true): array
+    {
+        if ($costEach === null || $costEach <= 0) {
+            return [];
+        }
+
+        $money = fn (float $v) => '₦'.number_format($v, 2);
+        $found = [];
+
+        $test = function (string $label, mixed $price, float $pieces) use (&$found, $costEach, $money, $showCost) {
+            if (! self::isAtOrBelow($price, $costEach, $pieces)) {
+                return;
+            }
+
+            $cost = $costEach * $pieces;
+            $found[] = $showCost
+                ? sprintf('%s %s is at or below its cost %s%s', $label, $money((float) $price), $money($cost),
+                    $pieces != 1 ? sprintf(' (%s × %s)', rtrim(rtrim(number_format($pieces, 1), '0'), '.'), $money($costEach)) : '')
+                : sprintf('%s %s is at or below what it costs the shop', $label, $money((float) $price));
+        };
+
+        $baseName = trim($baseName) !== '' ? trim($baseName) : 'Piece';
+        $test("{$baseName} wholesale", $wholesale, 1);
+        $test("½ {$baseName}", $half, 0.5);
+
+        foreach ($units as $unit) {
+            if (array_key_exists('is_active', $unit) && ! $unit['is_active']) {
+                continue;
+            }
+
+            $name = trim((string) ($unit['name'] ?? ''));
+            $pieces = max(1, (int) ($unit['conversion_factor'] ?? 1));
+
+            if ($name === '' || $pieces < 1) {
+                continue;
+            }
+
+            $test($name, $unit['price'] ?? null, $pieces);
+            $test("{$name} wholesale", $unit['wholesale_price'] ?? null, $pieces);
+            $test("½ {$name}", $unit['half_price'] ?? null, $pieces / 2);
+        }
+
+        return $found;
+    }
+
+    /**
      * @return list<array{unit: string, pieces: int, price_type: string, price: float, cost: float, difference: float}>
      */
     public static function check(Product $product): array

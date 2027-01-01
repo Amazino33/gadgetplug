@@ -192,3 +192,35 @@ test('saving the edit form without cost-price access does not wipe the existing 
     expect((float) $data['product']->fresh()->cost_price)->toBe(3850.0)
         ->and($data['product']->fresh()->name)->toBe('Renamed Widget');
 });
+
+test('the product page stops a price at or below cost until "I know" is ticked', function () {
+    $data = setUpCostPriceVendor();
+    actAsOwnerFor($data);
+
+    // Costs ₦3,850; a wholesale price of ₦3,000 loses money on every sale.
+    Livewire::test(EditProduct::class, ['record' => $data['product']->getRouteKey()])
+        ->fillForm(['wholesale_price' => 3000])
+        ->call('save')
+        ->assertHasFormErrors(['confirm_below_cost' => 'accepted'])
+        ->assertSee('at or below its cost ₦3,850.00');
+
+    expect($data['product']->fresh()->wholesale_price)->toBeNull();
+
+    Livewire::test(EditProduct::class, ['record' => $data['product']->getRouteKey()])
+        ->fillForm(['wholesale_price' => 3000, 'confirm_below_cost' => true])
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect((float) $data['product']->fresh()->wholesale_price)->toBe(3000.0);
+});
+
+test('the product page asks nothing when every price is above cost', function () {
+    $data = setUpCostPriceVendor();
+    actAsOwnerFor($data);
+
+    Livewire::test(EditProduct::class, ['record' => $data['product']->getRouteKey()])
+        ->fillForm(['wholesale_price' => 4500])
+        ->call('save')
+        ->assertHasNoFormErrors()
+        ->assertDontSee('Sells at or below cost');
+});

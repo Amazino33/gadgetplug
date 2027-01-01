@@ -81,6 +81,9 @@ document.addEventListener('alpine:init', () => {
         f: {},
         snapshot: '',
         errors: {},
+        // Set by "Save anyway" for one save only: the owner has seen that a
+        // pack, half or wholesale price is at or below cost and means it.
+        confirmBelowCost: false,
         warnings: {}, // barcode field key -> "Already used by …", from the background check
         archivedMatch: null, // { id, name, code }: an archived product already has a barcode typed here
         restoring: false,
@@ -525,6 +528,7 @@ document.addEventListener('alpine:init', () => {
             f.extraUnits = f.extraUnits.map(({ _key, sku, ...u }) => u);
             f.specifications = f.specifications.map(({ _key, ...s }) => s);
             delete f.learned_words;
+            f.confirm_below_cost = this.confirmBelowCost;
             return f;
         },
 
@@ -577,7 +581,13 @@ document.addEventListener('alpine:init', () => {
             } finally {
                 this.saving = false;
                 this.savingLabel = '';
+                this.confirmBelowCost = false;
             }
+        },
+
+        saveAnyway() {
+            this.confirmBelowCost = true;
+            return this.save();
         },
 
         showFirstError() {

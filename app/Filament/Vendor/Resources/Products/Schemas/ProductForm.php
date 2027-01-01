@@ -2,15 +2,19 @@
 
 namespace App\Filament\Vendor\Resources\Products\Schemas;
 
+use App\Models\FreePlanSetting;
 use App\Models\Product;
-use App\Models\ProductBarcode;
 use App\Models\Store;
 use App\Models\Supplier;
 use App\Models\Tag;
 use App\Services\ActiveStore;
 use App\Services\ImageProcessing\ProductImagePipeline;
+use App\Services\Products\PriceBelowCost;
+use App\Services\Products\QuickProductForm;
+use App\Services\Products\SearchShortcuts;
 use App\Services\Products\SkuGenerator;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\KeyValue;
@@ -35,7 +39,6 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Illuminate\Support\HtmlString;
-use App\Services\Products\PriceBelowCost;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
@@ -87,7 +90,7 @@ class ProductForm
             }
 
             $vendor = filament()->getTenant();
-            $owner = $vendor ? app(\App\Services\Products\QuickProductForm::class)->barcodeOwner($vendor, $code, $productId) : null;
+            $owner = $vendor ? app(QuickProductForm::class)->barcodeOwner($vendor, $code, $productId) : null;
 
             if (! $owner) {
                 return;
@@ -851,7 +854,51 @@ class ProductForm
                         ->defaultItems(0)
                         ->addActionLabel('Add barcode'),
                 ]),
+
+            // A pack, half or wholesale price at or below what its pieces cost
+            // loses money on every sale, and nothing else stops it: said here,
+            // and a tick is needed to save it on purpose.
+            Placeholder::make('below_cost_warning')
+                ->hiddenLabel()
+                ->columnSpanFull()
+                ->visible(fn (Get $get, $livewire) => self::belowCostFound($get, $livewire) !== [])
+                ->content(fn (Get $get, $livewire) => new HtmlString(
+                    '<div class="rounded-lg border border-danger-200 bg-danger-50 px-3 py-2 text-sm text-danger-700 dark:border-danger-900 dark:bg-danger-950/40 dark:text-danger-300">'
+                    .'<p class="font-semibold">⚠ Sells at or below cost</p><ul class="mt-1 list-disc pl-5">'
+                    .collect(self::belowCostFound($get, $livewire))->map(fn ($line) => '<li>'.e($line).'</li>')->implode('')
+                    .'</ul></div>'
+                )),
+
+            Checkbox::make('confirm_below_cost')
+                ->label('I know these prices are at or below cost. Save them anyway.')
+                ->columnSpanFull()
+                ->dehydrated(false)
+                ->accepted()
+                ->validationMessages(['accepted' => 'A price is at or below cost. Raise it, or tick this box to save it anyway.'])
+                ->visible(fn (Get $get, $livewire) => self::belowCostFound($get, $livewire) !== []),
         ];
+    }
+
+    /**
+     * The prices on this form, other than the piece's own retail price (which
+     * must already be above cost), that sell at or below cost. Someone not
+     * allowed to see cost is told which price, never the cost.
+     *
+     * @return list<string>
+     */
+    private static function belowCostFound(Get $get, $livewire): array
+    {
+        $canSee = self::canSeeCostPrice();
+        $cost = $canSee ? $get('cost_price') : data_get($livewire, 'record.cost_price');
+
+        return PriceBelowCost::inForm(
+            is_numeric($cost) ? (float) $cost : null,
+            (string) ($get('base_unit') ?: 'Piece'),
+            $get('wholesale_price'),
+            $get('half_price'),
+            array_values($get('extraUnits') ?? []),
+            $canSee,
+        );
     }
 
     private static function barcodesTab(): array
@@ -912,7 +959,7 @@ class ProductForm
                 ->imageEditor()
                 // Free shops get the plan's photo allowance; everyone else keeps 8.
                 ->maxFiles(fn (): int => filament()->getTenant()?->isFreePlan()
-                    ? \App\Models\FreePlanSetting::photosPerProduct()
+                    ? FreePlanSetting::photosPerProduct()
                     : 8)
                 ->panelLayout('grid')
                 ->columnSpanFull()
@@ -1049,14 +1096,14 @@ class ProductForm
                     ->label('Learned from staff searches')
                     ->visible(fn ($record) => $record !== null)
                     ->content(function ($record): HtmlString {
-                        $words = $record ? app(\App\Services\Products\SearchShortcuts::class)->allFor($record) : [];
+                        $words = $record ? app(SearchShortcuts::class)->allFor($record) : [];
 
                         if ($words === []) {
                             return new HtmlString('<span class="text-xs text-gray-400">None yet. When staff search a word that finds nothing and then pick this product, the word is learned.</span>');
                         }
 
                         return new HtmlString(collect($words)->map(fn ($w) => '<span class="mr-1 inline-block rounded bg-gray-100 px-2 py-0.5 text-xs dark:bg-white/10">'.e($w['term']).' <span class="opacity-60">×'.$w['hits'].'</span></span>')->implode('')
-                            .'<p class="mt-1 text-xs text-gray-400">Used once seen '.\App\Services\Products\SearchShortcuts::MIN_HITS.' times. Remove one from the product pop-up on the Products list.</p>');
+                            .'<p class="mt-1 text-xs text-gray-400">Used once seen '.SearchShortcuts::MIN_HITS.' times. Remove one from the product pop-up on the Products list.</p>');
                     }),
 
                 // Where it comes from. Vendor-scoped, and creatable inline so a

@@ -50,32 +50,32 @@ class QuickProductForm
             : [];
 
         return [
-            'categories'     => Category::orderBy('name')->get(['id', 'name'])->map(fn ($c) => ['id' => $c->id, 'name' => $c->name])->all(),
-            'stores'         => $stores,
-            'suppliers'      => Supplier::where('vendor_id', $vendor->id)->orderBy('name')->get(['id', 'name'])->map(fn ($s) => ['id' => $s->id, 'name' => $s->name])->all(),
-            'tags'           => Tag::where('vendor_id', $vendor->id)->orderBy('name')->get(['id', 'name'])->map(fn ($t) => ['id' => $t->id, 'name' => $t->name])->all(),
-            'commonUnits'    => ProductForm::COMMON_UNITS,
+            'categories' => Category::orderBy('name')->get(['id', 'name'])->map(fn ($c) => ['id' => $c->id, 'name' => $c->name])->all(),
+            'stores' => $stores,
+            'suppliers' => Supplier::where('vendor_id', $vendor->id)->orderBy('name')->get(['id', 'name'])->map(fn ($s) => ['id' => $s->id, 'name' => $s->name])->all(),
+            'tags' => Tag::where('vendor_id', $vendor->id)->orderBy('name')->get(['id', 'name'])->map(fn ($t) => ['id' => $t->id, 'name' => $t->name])->all(),
+            'commonUnits' => ProductForm::COMMON_UNITS,
             // The branch being worked in; with none chosen, the shop's main one.
             'defaultStoreId' => ActiveStore::currentId() ?? ($stores[0]['id'] ?? null),
             'canChooseStore' => $canChooseStore,
-            'canSeeCost'     => ProductForm::canSeeCostPrice(),
-            'canCreate'      => ProductResource::canCreate(),
-            'halves'         => ProductForm::usesHalfQuantities(),
-            'gadget'         => ProductForm::usesGadgetFields(),
+            'canSeeCost' => ProductForm::canSeeCostPrice(),
+            'canCreate' => ProductResource::canCreate(),
+            'halves' => ProductForm::usesHalfQuantities(),
+            'gadget' => ProductForm::usesGadgetFields(),
             // GadgetPlug has no shop "Sold out" switch, and every new product
             // starts as a draft, whatever the plan (as ProductForm does here).
-            'freePlan'       => false,
-            'defaultStatus'  => 'draft',
-            'skuManual'      => $style === SkuGenerator::STYLE_MANUAL,
-            'skuHint'        => match ($style) {
-                SkuGenerator::STYLE_SERIAL        => 'Next number in your sequence',
+            'freePlan' => false,
+            'defaultStatus' => 'draft',
+            'skuManual' => $style === SkuGenerator::STYLE_MANUAL,
+            'skuHint' => match ($style) {
+                SkuGenerator::STYLE_SERIAL => 'Next number in your sequence',
                 SkuGenerator::STYLE_PREFIX_SERIAL => 'Your prefix + next number',
-                SkuGenerator::STYLE_MANUAL        => 'You type this one',
-                default                           => 'Generated from category + name',
+                SkuGenerator::STYLE_MANUAL => 'You type this one',
+                default => 'Generated from category + name',
             },
-            'maxPhotos'      => $this->maxPhotos($vendor),
-            'limitReached'   => FreePlanLimits::productLimitReached($vendor),
-            'limitMessage'   => FreePlanLimits::productLimitMessage(),
+            'maxPhotos' => $this->maxPhotos($vendor),
+            'limitReached' => FreePlanLimits::productLimitReached($vendor),
+            'limitMessage' => FreePlanLimits::productLimitMessage(),
         ];
     }
 
@@ -91,65 +91,65 @@ class QuickProductForm
         $int = fn ($v) => $v === null ? '' : (string) $v;
 
         return [
-            'id'                      => $product->id,
-            'linked'                  => $product->isLinked(),
-            'current_status'          => $product->status,
-            'edit_url'                => ProductResource::getUrl('edit', ['record' => $product]),
-            'name'                    => $product->name,
-            'sku'                     => (string) $product->sku,
-            'sku_manual'              => false,
-            'category_id'             => $product->category_id ? (string) $product->category_id : '',
-            'store_id'                => $product->store_id ? (string) $product->store_id : '',
-            'cost_price'              => ProductForm::canSeeCostPrice() ? $money($product->cost_price) : '',
+            'id' => $product->id,
+            'linked' => $product->isLinked(),
+            'current_status' => $product->status,
+            'edit_url' => ProductResource::getUrl('edit', ['record' => $product]),
+            'name' => $product->name,
+            'sku' => (string) $product->sku,
+            'sku_manual' => false,
+            'category_id' => $product->category_id ? (string) $product->category_id : '',
+            'store_id' => $product->store_id ? (string) $product->store_id : '',
+            'cost_price' => ProductForm::canSeeCostPrice() ? $money($product->cost_price) : '',
             // The accessor: a linked listing shows the supplier's live price,
             // which is what the locked field on the Filament form shows too.
-            'price'                   => $money($product->price),
-            'status'                  => $product->status === 'archived' ? 'archived' : $product->status,
-            'base_unit'               => $product->base_unit ?: 'Piece',
-            'wholesale_price'         => $money($product->wholesale_price),
-            'half_price'              => $money($product->half_price),
-            'default_unit_choice'     => ($default && ! $default->is_base) ? 'unit:'.$default->name : 'base',
-            'extraUnits'              => $product->extraUnits->map(fn (ProductUnit $u) => [
-                'id'                => $u->id,
-                'name'              => $u->name,
-                'sku'               => (string) $u->sku,
+            'price' => $money($product->price),
+            'status' => $product->status === 'archived' ? 'archived' : $product->status,
+            'base_unit' => $product->base_unit ?: 'Piece',
+            'wholesale_price' => $money($product->wholesale_price),
+            'half_price' => $money($product->half_price),
+            'default_unit_choice' => ($default && ! $default->is_base) ? 'unit:'.$default->name : 'base',
+            'extraUnits' => $product->extraUnits->map(fn (ProductUnit $u) => [
+                'id' => $u->id,
+                'name' => $u->name,
+                'sku' => (string) $u->sku,
                 'conversion_factor' => (string) $u->conversion_factor,
-                'price'             => $money($u->price),
-                'wholesale_price'   => $money($u->wholesale_price),
-                'half_price'        => $money($u->half_price),
-                'is_active'         => (bool) $u->is_active,
-                'barcodes'          => $u->barcodes->pluck('barcode')->values()->all(),
+                'price' => $money($u->price),
+                'wholesale_price' => $money($u->wholesale_price),
+                'half_price' => $money($u->half_price),
+                'is_active' => (bool) $u->is_active,
+                'barcodes' => $u->barcodes->pluck('barcode')->values()->all(),
             ])->values()->all(),
-            'barcode'                 => (string) $product->barcode,
-            'extraBaseBarcodes'       => $product->extraBaseBarcodes()->orderBy('id')->pluck('barcode')->values()->all(),
-            'photos'                  => $product->isLinked() ? [] : $product->getMedia('product-images')->map(fn (Media $m) => [
+            'barcode' => (string) $product->barcode,
+            'extraBaseBarcodes' => $product->extraBaseBarcodes()->orderBy('id')->pluck('barcode')->values()->all(),
+            'photos' => $product->isLinked() ? [] : $product->getMedia('product-images')->map(fn (Media $m) => [
                 'uuid' => $m->uuid,
-                'url'  => $m->hasGeneratedConversion('thumb') ? $m->getUrl('thumb') : $m->getUrl(),
+                'url' => $m->hasGeneratedConversion('thumb') ? $m->getUrl('thumb') : $m->getUrl(),
             ])->values()->all(),
-            'brand'                   => (string) $product->brand,
-            'search_keywords'         => (string) $product->search_keywords,
+            'brand' => (string) $product->brand,
+            'search_keywords' => (string) $product->search_keywords,
             // Words learned from staff searches; any removed here are sent
             // back in forget_words.
-            'learned_words'           => app(SearchShortcuts::class)->allFor($product),
-            'forget_words'            => [],
-            'supplier_id'             => $product->supplier_id ? (string) $product->supplier_id : '',
-            'new_supplier'            => null,
-            'description'             => (string) $product->description,
-            'tags'                    => $product->tags->pluck('id')->map(fn ($id) => (string) $id)->values()->all(),
-            'new_tags'                => [],
-            'specifications'          => collect($product->specifications ?? [])->map(fn ($v, $k) => ['key' => (string) $k, 'value' => (string) $v])->values()->all(),
-            'low_stock_threshold'     => $int($product->low_stock_threshold ?? 5),
-            'reorder_point'           => $int($product->reorder_point),
-            'preferred_quantity'      => $int($product->preferred_quantity),
+            'learned_words' => app(SearchShortcuts::class)->allFor($product),
+            'forget_words' => [],
+            'supplier_id' => $product->supplier_id ? (string) $product->supplier_id : '',
+            'new_supplier' => null,
+            'description' => (string) $product->description,
+            'tags' => $product->tags->pluck('id')->map(fn ($id) => (string) $id)->values()->all(),
+            'new_tags' => [],
+            'specifications' => collect($product->specifications ?? [])->map(fn ($v, $k) => ['key' => (string) $k, 'value' => (string) $v])->values()->all(),
+            'low_stock_threshold' => $int($product->low_stock_threshold ?? 5),
+            'reorder_point' => $int($product->reorder_point),
+            'preferred_quantity' => $int($product->preferred_quantity),
             'negative_stock_override' => $product->negative_stock_override === null ? '' : ($product->negative_stock_override ? '1' : '0'),
-            'is_service'              => (bool) $product->is_service,
-            'track_serial'            => (bool) $product->track_serial,
-            'has_custom_price'        => (bool) $product->has_custom_price,
+            'is_service' => (bool) $product->is_service,
+            'track_serial' => (bool) $product->track_serial,
+            'has_custom_price' => (bool) $product->has_custom_price,
             'allow_pos_price_override' => (bool) ($product->allow_pos_price_override ?? true),
-            'show_in_pos'             => (bool) ($product->show_in_pos ?? true),
-            'show_online'             => (bool) ($product->show_online ?? true),
-            'published_at'            => $this->toLocal($product->published_at),
-            'unpublish_at'            => $this->toLocal($product->unpublish_at),
+            'show_in_pos' => (bool) ($product->show_in_pos ?? true),
+            'show_online' => (bool) ($product->show_online ?? true),
+            'published_at' => $this->toLocal($product->published_at),
+            'unpublish_at' => $this->toLocal($product->unpublish_at),
         ];
     }
 
@@ -170,47 +170,47 @@ class QuickProductForm
         $unitIds = $product ? $product->extraUnits()->pluck('id')->all() : [];
 
         $rules = [
-            'name'                         => ['required', 'string', 'max:255'],
-            'sku'                          => ['nullable', 'string', 'max:100'],
-            'category_id'                  => ['required', 'integer', Rule::exists('categories', 'id')],
-            'status'                       => ['nullable', Rule::in(['draft', 'published', 'archived'])],
-            'base_unit'                    => ['required', 'string', 'max:32'],
-            'wholesale_price'              => ['nullable', 'numeric', 'min:0'],
-            'half_price'                   => ['nullable', 'numeric', 'min:0'],
-            'barcode'                      => ['nullable', 'string', 'max:100'],
-            'extraBaseBarcodes'            => ['array'],
-            'extraBaseBarcodes.*'          => ['required', 'string', 'max:100'],
-            'extraUnits'                   => ['array'],
-            'extraUnits.*.id'              => ['nullable', 'integer', Rule::in($unitIds)],
-            'extraUnits.*.name'            => ['required', 'string', 'max:64', 'distinct:ignore_case'],
+            'name' => ['required', 'string', 'max:255'],
+            'sku' => ['nullable', 'string', 'max:100'],
+            'category_id' => ['required', 'integer', Rule::exists('categories', 'id')],
+            'status' => ['nullable', Rule::in(['draft', 'published', 'archived'])],
+            'base_unit' => ['required', 'string', 'max:32'],
+            'wholesale_price' => ['nullable', 'numeric', 'min:0'],
+            'half_price' => ['nullable', 'numeric', 'min:0'],
+            'barcode' => ['nullable', 'string', 'max:100'],
+            'extraBaseBarcodes' => ['array'],
+            'extraBaseBarcodes.*' => ['required', 'string', 'max:100'],
+            'extraUnits' => ['array'],
+            'extraUnits.*.id' => ['nullable', 'integer', Rule::in($unitIds)],
+            'extraUnits.*.name' => ['required', 'string', 'max:64', 'distinct:ignore_case'],
             'extraUnits.*.conversion_factor' => ['required', 'integer', 'min:1'],
-            'extraUnits.*.price'           => ['required', 'numeric', 'min:0'],
+            'extraUnits.*.price' => ['required', 'numeric', 'min:0'],
             'extraUnits.*.wholesale_price' => ['nullable', 'numeric', 'min:0'],
-            'extraUnits.*.half_price'      => ['nullable', 'numeric', 'min:0'],
-            'extraUnits.*.barcodes'        => ['array'],
-            'extraUnits.*.barcodes.*'      => ['required', 'string', 'max:100'],
-            'brand'                        => ['nullable', 'string', 'max:255'],
-            'search_keywords'              => ['nullable', 'string', 'max:500'],
-            'forget_words'                 => ['array'],
-            'forget_words.*'               => ['string', 'max:60'],
-            'supplier_id'                  => ['nullable', 'integer', Rule::exists('suppliers', 'id')->where('vendor_id', $vendor->id)],
-            'new_supplier.name'            => ['nullable', 'string', 'max:255'],
-            'new_supplier.phone'           => ['nullable', 'string', 'max:30'],
-            'description'                  => ['nullable', 'string'],
-            'tags'                         => ['array'],
-            'tags.*'                       => ['integer', Rule::exists('tags', 'id')->where('vendor_id', $vendor->id)],
-            'new_tags'                     => ['array'],
-            'new_tags.*'                   => ['string', 'max:100'],
-            'specifications'               => ['array'],
-            'specifications.*.key'         => ['nullable', 'string', 'max:100'],
-            'specifications.*.value'       => ['nullable', 'string', 'max:255'],
-            'low_stock_threshold'          => ['required', 'numeric', 'min:0'],
-            'reorder_point'                => ['nullable', 'numeric', 'min:0'],
-            'preferred_quantity'           => ['nullable', 'numeric', 'min:0'],
-            'negative_stock_override'      => ['nullable', Rule::in(['0', '1'])],
-            'published_at'                 => ['nullable', 'date'],
-            'unpublish_at'                 => ['nullable', 'date'],
-            'photos'                       => ['array'],
+            'extraUnits.*.half_price' => ['nullable', 'numeric', 'min:0'],
+            'extraUnits.*.barcodes' => ['array'],
+            'extraUnits.*.barcodes.*' => ['required', 'string', 'max:100'],
+            'brand' => ['nullable', 'string', 'max:255'],
+            'search_keywords' => ['nullable', 'string', 'max:500'],
+            'forget_words' => ['array'],
+            'forget_words.*' => ['string', 'max:60'],
+            'supplier_id' => ['nullable', 'integer', Rule::exists('suppliers', 'id')->where('vendor_id', $vendor->id)],
+            'new_supplier.name' => ['nullable', 'string', 'max:255'],
+            'new_supplier.phone' => ['nullable', 'string', 'max:30'],
+            'description' => ['nullable', 'string'],
+            'tags' => ['array'],
+            'tags.*' => ['integer', Rule::exists('tags', 'id')->where('vendor_id', $vendor->id)],
+            'new_tags' => ['array'],
+            'new_tags.*' => ['string', 'max:100'],
+            'specifications' => ['array'],
+            'specifications.*.key' => ['nullable', 'string', 'max:100'],
+            'specifications.*.value' => ['nullable', 'string', 'max:255'],
+            'low_stock_threshold' => ['required', 'numeric', 'min:0'],
+            'reorder_point' => ['nullable', 'numeric', 'min:0'],
+            'preferred_quantity' => ['nullable', 'numeric', 'min:0'],
+            'negative_stock_override' => ['nullable', Rule::in(['0', '1'])],
+            'published_at' => ['nullable', 'date'],
+            'unpublish_at' => ['nullable', 'date'],
+            'photos' => ['array'],
         ];
 
         // A shop that types its own SKUs must give one; a SKU someone typed or
@@ -244,27 +244,49 @@ class QuickProductForm
         }
 
         $validator = Validator::make($in, $rules, [
-            'price.gt'                      => 'The selling price must be more than the cost price.',
-            'sku.unique'                    => 'This SKU is already used by another product in this shop.',
-            'extraUnits.*.name.distinct'    => 'Two units have the same name.',
-            'extraUnits.*.id.in'            => 'This unit no longer belongs to the product. Reload and try again.',
-            'unpublish_at.after'            => 'The unpublish date must be after the publish date.',
+            'price.gt' => 'The selling price must be more than the cost price.',
+            'sku.unique' => 'This SKU is already used by another product in this shop.',
+            'extraUnits.*.name.distinct' => 'Two units have the same name.',
+            'extraUnits.*.id.in' => 'This unit no longer belongs to the product. Reload and try again.',
+            'unpublish_at.after' => 'The unpublish date must be after the publish date.',
         ], [
-            'category_id'                    => 'category',
-            'store_id'                       => 'home store',
-            'base_unit'                      => 'base unit',
-            'extraBaseBarcodes.*'            => 'alternative barcode',
-            'extraUnits.*.name'              => 'unit name',
+            'category_id' => 'category',
+            'store_id' => 'home store',
+            'base_unit' => 'base unit',
+            'extraBaseBarcodes.*' => 'alternative barcode',
+            'extraUnits.*.name' => 'unit name',
             'extraUnits.*.conversion_factor' => '"contains"',
-            'extraUnits.*.price'             => 'retail price',
-            'extraUnits.*.wholesale_price'   => 'wholesale price',
-            'extraUnits.*.barcodes.*'        => 'barcode',
-            'low_stock_threshold'            => 'low stock alert',
+            'extraUnits.*.price' => 'retail price',
+            'extraUnits.*.wholesale_price' => 'wholesale price',
+            'extraUnits.*.barcodes.*' => 'barcode',
+            'low_stock_threshold' => 'low stock alert',
         ]);
 
-        $validator->after(function ($v) use ($in, $vendor, $product) {
+        $validator->after(function ($v) use ($in, $vendor, $product, $canSeeCost, $linkedLocked) {
             $this->checkBarcodes($v, $in, $vendor->id, $product?->id);
             $this->checkPhotos($v, $in, $product, $vendor);
+
+            // A pack, half or wholesale price at or below what its pieces
+            // cost: stopped once, so it is never saved by accident. "Save
+            // anyway" sends confirm_below_cost and it goes through.
+            if (! $linkedLocked && ! ($in['confirm_below_cost'] ?? false) && ! $v->errors()->hasAny(['price', 'cost_price'])) {
+                $cost = $canSeeCost
+                    ? (is_numeric($in['cost_price'] ?? null) ? (float) $in['cost_price'] : null)
+                    : ($product?->cost_price !== null ? (float) $product->cost_price : null);
+
+                $found = PriceBelowCost::inForm(
+                    $cost,
+                    (string) ($in['base_unit'] ?? 'Piece'),
+                    $in['wholesale_price'] ?? null,
+                    $in['half_price'] ?? null,
+                    $in['extraUnits'] ?? [],
+                    $canSeeCost,
+                );
+
+                if ($found !== []) {
+                    $v->errors()->add('below_cost', implode('. ', $found).'. Raise the price, or press "Save anyway" if it is meant.');
+                }
+            }
         });
 
         $validator->validate();
@@ -306,8 +328,8 @@ class QuickProductForm
             if (filled($in['new_supplier']['name'] ?? null)) {
                 $product->supplier_id = Supplier::create([
                     'vendor_id' => $vendor->id,
-                    'name'      => trim($in['new_supplier']['name']),
-                    'phone'     => $in['new_supplier']['phone'] ?? null,
+                    'name' => trim($in['new_supplier']['name']),
+                    'phone' => $in['new_supplier']['phone'] ?? null,
                 ])->getKey();
             }
 
@@ -526,24 +548,24 @@ class QuickProductForm
         $int = fn ($key) => isset($in[$key]) ? (int) round((float) $in[$key]) : null;
 
         $data = [
-            'name'                    => $in['name'],
-            'category_id'             => (int) $in['category_id'],
-            'base_unit'               => $in['base_unit'],
-            'wholesale_price'         => $num('wholesale_price'),
-            'barcode'                 => $in['barcode'] ?? null,
-            'brand'                   => $in['brand'] ?? null,
-            'search_keywords'         => isset($in['search_keywords'])
+            'name' => $in['name'],
+            'category_id' => (int) $in['category_id'],
+            'base_unit' => $in['base_unit'],
+            'wholesale_price' => $num('wholesale_price'),
+            'barcode' => $in['barcode'] ?? null,
+            'brand' => $in['brand'] ?? null,
+            'search_keywords' => isset($in['search_keywords'])
                 ? (implode(', ', SearchShortcuts::keywords($in['search_keywords'])) ?: null)
                 : null,
-            'supplier_id'             => isset($in['supplier_id']) ? (int) $in['supplier_id'] : null,
-            'description'             => $in['description'] ?? null,
-            'low_stock_threshold'     => $num('low_stock_threshold') ?? 5,
-            'reorder_point'           => $int('reorder_point'),
-            'preferred_quantity'      => $int('preferred_quantity'),
+            'supplier_id' => isset($in['supplier_id']) ? (int) $in['supplier_id'] : null,
+            'description' => $in['description'] ?? null,
+            'low_stock_threshold' => $num('low_stock_threshold') ?? 5,
+            'reorder_point' => $int('reorder_point'),
+            'preferred_quantity' => $int('preferred_quantity'),
             'negative_stock_override' => isset($in['negative_stock_override']) ? (bool) (int) $in['negative_stock_override'] : null,
-            'is_service'              => (bool) ($in['is_service'] ?? false),
-            'show_in_pos'             => (bool) ($in['show_in_pos'] ?? true),
-            'show_online'             => (bool) ($in['show_online'] ?? true),
+            'is_service' => (bool) ($in['is_service'] ?? false),
+            'show_in_pos' => (bool) ($in['show_in_pos'] ?? true),
+            'show_online' => (bool) ($in['show_online'] ?? true),
         ];
 
         if (! $linkedLocked) {
@@ -630,12 +652,12 @@ class QuickProductForm
     {
         foreach (array_values($in['extraUnits'] ?? []) as $i => $row) {
             $values = [
-                'name'              => $row['name'],
+                'name' => $row['name'],
                 'conversion_factor' => (int) $row['conversion_factor'],
-                'price'             => (float) $row['price'],
-                'wholesale_price'   => isset($row['wholesale_price']) ? (float) $row['wholesale_price'] : null,
-                'is_active'         => filter_var($row['is_active'] ?? true, FILTER_VALIDATE_BOOLEAN),
-                'sort_order'        => $i + 1,
+                'price' => (float) $row['price'],
+                'wholesale_price' => isset($row['wholesale_price']) ? (float) $row['wholesale_price'] : null,
+                'is_active' => filter_var($row['is_active'] ?? true, FILTER_VALIDATE_BOOLEAN),
+                'sort_order' => $i + 1,
             ];
 
             if (ProductForm::usesHalfQuantities()) {
@@ -660,10 +682,10 @@ class QuickProductForm
         foreach ($in['extraBaseBarcodes'] ?? [] as $code) {
             if (! in_array($code, $have, true)) {
                 ProductBarcode::create([
-                    'vendor_id'       => $product->vendor_id,
-                    'product_id'      => $product->id,
+                    'vendor_id' => $product->vendor_id,
+                    'product_id' => $product->id,
                     'product_unit_id' => null,
-                    'barcode'         => $code,
+                    'barcode' => $code,
                 ]);
             }
         }

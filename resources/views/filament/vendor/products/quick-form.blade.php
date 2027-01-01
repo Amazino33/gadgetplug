@@ -107,6 +107,11 @@
                                 <li x-text="messages[0]"></li>
                             </template>
                         </ul>
+                        {{-- A price below cost may be meant (a clearance, a loss leader): one press saves it. --}}
+                        <button type="button" x-show="errors.below_cost && errorCount === 1" x-on:click="saveAnyway()" :disabled="saving"
+                            class="mt-2 rounded-lg border border-danger-300 bg-white px-3 py-1.5 text-xs font-semibold text-danger-700 hover:bg-danger-50 dark:border-danger-500/40 dark:bg-gray-900 dark:text-danger-300">
+                            Save anyway
+                        </button>
                     </div>
 
                     {{-- ── THE PRODUCT ─────────────────────────────── --}}
