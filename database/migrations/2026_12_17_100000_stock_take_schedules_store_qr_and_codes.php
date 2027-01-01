@@ -130,6 +130,9 @@ return new class extends Migration
         });
 
         Schema::table('stock_take_tasks', function (Blueprint $table) {
+            // MySQL leans on this index for the store_id foreign key, so the key
+            // gets one of its own before it goes.
+            $table->index('store_id', 'stock_take_tasks_store_id_foreign');
             $table->dropIndex('stt_store_unclaimed_idx');
             $table->dropConstrainedForeignId('schedule_id');
             $table->dropColumn('order_by_value');
