@@ -161,12 +161,26 @@ final class PackCostRepair
         $layers = DB::table('stock_cost_layers')->where('product_id', $product->id)->orderBy('id')->get();
         $newCost = [];
 
+        // A cost per piece decided here, keyed by the old figure, so a sale
+        // line or the cost price holding that same figure gets the same
+        // answer: the batch's new cost, or left alone when the batch is
+        // skipped or left for a person to check.
+        $decided = [];
+        $left = [];
+
         foreach ($layers as $layer) {
-            if (in_array((int) $layer->id, $this->skipLayers, true) || $layer->unit_cost === null) {
+            if ($layer->unit_cost === null) {
                 continue;
             }
 
             $old = (float) $layer->unit_cost;
+
+            if (in_array((int) $layer->id, $this->skipLayers, true)) {
+                $left[self::key($old)] = 'its batch was skipped';
+
+                continue;
+            }
+
             $row = [
                 'layer_id' => (int) $layer->id,
                 'store' => $storeNames[$layer->store_id] ?? "Branch #{$layer->store_id}",
@@ -179,6 +193,7 @@ final class PackCostRepair
 
             if (array_key_exists((int) $layer->id, $this->overrides)) {
                 $newCost[$layer->id] = round((float) $this->overrides[$layer->id], 2);
+                $decided[self::key($old)] = ['cost' => $newCost[$layer->id], 'pack' => 'set by hand'];
                 $plan['layers'][] = $row + ['new' => $newCost[$layer->id], 'pack' => 'set by hand'];
 
                 continue;
@@ -191,17 +206,34 @@ final class PackCostRepair
             }
 
             if (isset($guess['unsure'])) {
+                $left[self::key($old)] = 'its batch is left to check by hand';
                 $plan['unsure'][] = $row + ['reason' => $guess['unsure']];
 
                 continue;
             }
 
             $newCost[$layer->id] = $guess['cost'];
+            $decided[self::key($old)] ??= ['cost' => $guess['cost'], 'pack' => $guess['pack']];
             $plan['layers'][] = $row + ['new' => $guess['cost'], 'pack' => $guess['pack']];
         }
 
+        // A skipped or set batch wins over a guess for the same figure.
+        foreach ($this->overrides as $id => $cost) {
+            $layer = $layers->firstWhere('id', $id);
+            if ($layer !== null && $layer->unit_cost !== null) {
+                $decided[self::key((float) $layer->unit_cost)] = ['cost' => round((float) $cost, 2), 'pack' => 'set by hand'];
+            }
+        }
+        $decided = array_diff_key($decided, $left);
+
         // ── 2. The product's own cost price ─────────────────────────────
-        if ($product->cost_price !== null) {
+        $costKey = $product->cost_price !== null ? self::key((float) $product->cost_price) : null;
+
+        if ($costKey !== null && isset($decided[$costKey])) {
+            $plan['product_cost'] = ['old' => (float) $product->cost_price, 'new' => $decided[$costKey]['cost'], 'pack' => $decided[$costKey]['pack']];
+        } elseif ($costKey !== null && isset($left[$costKey])) {
+            $plan['notes'][] = sprintf('Cost price ₦%s left as it is: %s.', number_format((float) $product->cost_price, 2), $left[$costKey]);
+        } elseif ($product->cost_price !== null) {
             $guess = $this->guess((float) $product->cost_price, $price, $units);
 
             if ($guess !== null && ! isset($guess['unsure'])) {
@@ -276,14 +308,21 @@ final class PackCostRepair
                 ->orWhere(fn ($x) => $x->where('i.cost_source', 'batch')->whereIn('s.store_id', $unmatchedStores ?: [0])))
             ->orderBy('i.id')
             ->get(['i.id', 'i.quantity', 'i.net_total', 'i.line_cost', 'i.cost_source', 's.reference'])
-            ->each(function ($line) use (&$plan, &$changedLines, $price, $units) {
+            ->each(function ($line) use (&$plan, &$changedLines, $price, $units, $decided, $left) {
                 if (isset($changedLines[$line->id])) {
                     return;
                 }
 
                 $qty = (float) $line->quantity;
+                $each = self::key((float) $line->line_cost / $qty);
+
+                // The same figure as a batch: what was decided for the batch.
+                if (isset($left[$each])) {
+                    return;
+                }
+
                 $soldEach = (float) $line->net_total > 0 ? (float) $line->net_total / $qty : $price;
-                $guess = $this->guess((float) $line->line_cost / $qty, $soldEach, $units);
+                $guess = $decided[$each] ?? $this->guess((float) $line->line_cost / $qty, $soldEach, $units);
 
                 if ($guess === null || isset($guess['unsure'])) {
                     return;
@@ -583,6 +622,12 @@ final class PackCostRepair
                 ])
                 ->log('Pack costs saved as a piece cost were corrected');
         }
+    }
+
+    /** A cost per piece as a key, to the penny. */
+    private static function key(float $cost): string
+    {
+        return number_format($cost, 2, '.', '');
     }
 
     private function sourceLabel(object $layer): string

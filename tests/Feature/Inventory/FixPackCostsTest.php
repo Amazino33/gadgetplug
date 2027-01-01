@@ -224,3 +224,23 @@ it('follows a bad batch through a picker: the picking line and the sale it settl
         ->and((float) $product->fresh()->cost_price)->toBe(750.0)
         ->and((float) StockCostLayer::where('product_id', $product->id)->sole()->unit_cost)->toBe(750.0);
 });
+
+it('leaves a line alone when it holds the same cost as a skipped batch, so a later --set can still fix both', function () {
+    $ctx = profitShop();
+    [$bad] = batches($ctx, [[24, 9000]]);
+    ringUp($ctx, $ctx['crate'], 1, 10000);
+    $line = PosSaleItem::sole();
+    DB::table('pos_sale_items')->where('id', $line->id)->update(['cost_source' => 'fallback']);
+    DB::table('products')->where('id', $ctx['product']->id)->update(['cost_price' => 9000]);
+
+    fixPackCosts($ctx, ['--apply' => true, '--force' => true, '--skip' => [$bad->id]])->assertSuccessful();
+
+    expect((float) $line->fresh()->line_cost)->toBe(108000.0)
+        ->and((float) $ctx['product']->fresh()->cost_price)->toBe(9000.0);
+
+    fixPackCosts($ctx, ['--apply' => true, '--force' => true, '--set' => ["{$bad->id}=700"]])->assertSuccessful();
+
+    expect((float) $bad->fresh()->unit_cost)->toBe(700.0)
+        ->and((float) $line->fresh()->line_cost)->toBe(8400.0)
+        ->and((float) $ctx['product']->fresh()->cost_price)->toBe(700.0);
+});
