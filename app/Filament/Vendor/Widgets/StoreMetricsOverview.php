@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace App\Filament\Vendor\Widgets;
 
-use App\Support\Visibility;
+use App\Filament\Vendor\Pages\SalesAndProfit;
 use App\Models\Product;
+use App\Services\Reporting\BelowCostSales;
 use App\Services\Reporting\ReportPeriod;
 use App\Services\Reporting\SalesReportService;
+use App\Support\Visibility;
 use Filament\Facades\Filament;
 use Filament\Widgets\Concerns\InteractsWithPageFilters;
 use Filament\Widgets\StatsOverviewWidget as BaseWidget;
@@ -35,6 +37,13 @@ class StoreMetricsOverview extends BaseWidget
         $current = $reports->summary($vendorId, $period->from, $period->to);
         $before = $reports->summary($vendorId, $previous->from, $previous->to);
 
+        // Only worked out for those who may see profit, and shown only when
+        // something did sell below cost: a card reading "0" every day would
+        // teach people to skip it.
+        $belowCost = Visibility::profit()
+            ? BelowCostSales::between($vendorId, $period->from, $period->to)
+            : ['lines' => 0, 'loss' => 0.0, 'products' => []];
+
         $stockValue = (float) Product::where('vendor_id', $vendorId)
             ->sum(DB::raw('stock_quantity * price'));
 
@@ -60,6 +69,17 @@ class StoreMetricsOverview extends BaseWidget
                 ->description($current['units'].' items sold · '.$period->label)
                 ->descriptionIcon('heroicon-m-shopping-bag')
                 ->color('info'),
+
+            $belowCost['lines'] === 0 ? null : Stat::make('Sold below cost', '−₦'.number_format($belowCost['loss'], 2))
+                ->description(sprintf(
+                    '%d sale line%s · worst: %s',
+                    $belowCost['lines'],
+                    $belowCost['lines'] === 1 ? '' : 's',
+                    collect($belowCost['products'])->pluck('name')->first() ?? '',
+                ))
+                ->descriptionIcon('heroicon-m-exclamation-triangle')
+                ->color('danger')
+                ->url(SalesAndProfit::getUrl(['status' => 'loss'])),
 
             ! Visibility::stockValue() ? null : Stat::make('Stock on Hand', '₦'.number_format($stockValue, 2))
                 ->description('Retail value of current inventory')

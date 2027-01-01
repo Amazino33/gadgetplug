@@ -52,6 +52,7 @@ class VendorDailySummary
         $stores = $this->storeRows($vendor, $from, $to);
         $payments = $this->paymentBreakdown($vendor->id, $from, $to);
         $pnl = $this->financials->report($vendor->id, $from, $to);
+        $belowCost = BelowCostSales::between($vendor->id, $from, $to);
         $expenses = $this->expensesRecorded($vendor->id, $date);
         $procurement = $this->procurementRecorded($vendor->id, $date);
         $takings = $this->takings->forDay($vendor, $date);
@@ -72,6 +73,9 @@ class VendorDailySummary
             'totals' => $vendorTotals,
             'payments' => $payments,
             'pnl' => $pnl,
+            // Lines sold at or below cost that day, so the owner hears the
+            // same evening instead of finding it weeks later in a report.
+            'below_cost' => $belowCost,
             'expenses' => $expenses,
             'procurement' => $procurement,
             // Per branch: Cash, POS (card + transfer), online, credit given,

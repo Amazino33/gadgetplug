@@ -144,16 +144,19 @@ class DailySummaryNotifier
             'transfer_taken' => self::naira($data['payments']['bank_transfer']),
             'pos_taken' => self::naira($data['payments']['total']),
 
-            'revenue'               => self::naira($pnl['revenue']),
-            'product_cost'          => self::naira($pnl['product_cost']),
-            'net_profit'            => self::naira($pnl['net_profit']),
+            'revenue' => self::naira($pnl['revenue']),
+            'product_cost' => self::naira($pnl['product_cost']),
+            'net_profit' => self::naira($pnl['net_profit']),
             // Sales with no cost price are left out of profit rather than
             // counted as pure profit. Saying so beats presenting it as exact.
-            'profit_note'           => $pnl['no_cost_revenue'] > 0
-                ? "\n_Profit leaves out ".self::naira($pnl['no_cost_revenue'])." of sales with no cost price._"
+            'profit_note' => ($pnl['no_cost_revenue'] > 0
+                ? "\n_Profit leaves out ".self::naira($pnl['no_cost_revenue']).' of sales with no cost price._'
                 : ($pnl['cost_is_estimated']
                     ? "\n_Profit is approximate — some sold items' cost was filled in later._"
-                    : ''),
+                    : ''))
+                // Carried on the profit note because every shop's saved
+                // template already has that placeholder under net profit.
+                .$this->belowCostNote($data['below_cost'] ?? null),
 
             'expense_lines' => $this->expenseLines($data['expenses']),
             'expenses_total' => self::naira($data['expenses']['total']),
@@ -353,6 +356,32 @@ class DailySummaryNotifier
         }
 
         return implode("\n", $lines);
+    }
+
+    /**
+     * "⚠ 2 sale lines below cost, losing ₦6,200: 30g Cadbury Hot Choco (roll) …"
+     *
+     * @param  array{lines: int, loss: float, products: list<array{name: string, unit: string, lines: int, loss: float}>}|null  $belowCost
+     */
+    private function belowCostNote(?array $belowCost): string
+    {
+        if ($belowCost === null || $belowCost['lines'] === 0) {
+            return '';
+        }
+
+        $names = collect($belowCost['products'])
+            ->map(fn (array $p) => $p['name'].($p['unit'] !== '' ? " ({$p['unit']})" : ''))
+            ->implode(', ');
+        $more = $belowCost['lines'] > collect($belowCost['products'])->sum('lines') ? ' and others' : '';
+
+        return sprintf(
+            "\n⚠ *%d sale line%s below cost, losing %s:* %s%s. Check the unit and price in Reports → Sales & Profit.",
+            $belowCost['lines'],
+            $belowCost['lines'] === 1 ? '' : 's',
+            self::naira($belowCost['loss']),
+            $names,
+            $more,
+        );
     }
 
     private static function naira(mixed $amount): string
