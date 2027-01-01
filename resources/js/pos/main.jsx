@@ -60,6 +60,7 @@ function App() {
         localStorage.removeItem('pos_customer');
         localStorage.removeItem('pos_cartDiscount');
         localStorage.removeItem('pos_recoveredAt');
+        localStorage.removeItem('pos_recoveredFrom');
         // The shop's customers and uploaded sales leave with the cashier.
         clearDeviceData();
         setUser(null);

@@ -42,7 +42,11 @@ final class SyncRejectionTable
                     ->badge()
                     ->formatStateUsing(fn (string $state): string => $state === PosSyncRejection::STATUS_ERROR ? 'Error' : 'Refused')
                     ->color(fn (string $state): string => $state === PosSyncRejection::STATUS_ERROR ? 'danger' : 'warning'),
-                TextColumn::make('reason')->label('Why')->wrap()->limit(140),
+                TextColumn::make('reason')
+                    ->label('Why, and what to do')
+                    ->wrap()
+                    ->limit(140)
+                    ->description(fn (PosSyncRejection $record): ?string => $record->isOutstanding() ? $record->advice() : null),
                 TextColumn::make('attempts')->label('Tries')->numeric(),
                 TextColumn::make('last_seen_at')
                     ->label('Last tried')

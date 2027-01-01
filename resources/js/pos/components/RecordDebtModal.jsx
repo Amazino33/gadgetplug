@@ -5,7 +5,7 @@ import { addCustomer, canOwe, customerKey, forSale, isNumber, recentCustomers, s
 import { fmt } from '../lib/format';
 import { CustomerForm, Row } from './CustomerPicker';
 import ModalShell from './ModalShell';
-import { CancelButton, DebtBalance, PayButton } from './PaymentParts';
+import { BelowCostWarning, CancelButton, DebtBalance, PayButton } from './PaymentParts';
 
 const LIST_MAX = 30;
 // A shop may have thousands: drawn a page at a time, so opening them all is quick.
@@ -86,6 +86,7 @@ export default function RecordDebtModal({ total, cart, vendorId, customer: attac
                     </PayButton>
                 </div>
             )}>
+            <BelowCostWarning cart={cart} />
 
             <div className="mb-4 flex items-baseline justify-between">
                 <p className="text-sm text-gray-500 dark:text-gray-400">Total</p>

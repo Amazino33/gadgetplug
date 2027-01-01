@@ -7,6 +7,7 @@ namespace App\Services\Pos;
 use App\Models\PosSyncRejection;
 use App\Models\Store;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Throwable;
@@ -25,7 +26,7 @@ use Throwable;
  */
 class SyncRejectionLog
 {
-    public function record(Request $request, int $vendorId, array $payload, string $status, ?string $reason): void
+    public function record(Request $request, int $vendorId, array $payload, string $status, ?string $reason, ?string $code = null): void
     {
         try {
             $offlineId = (string) ($payload['offline_id'] ?? '');
@@ -43,6 +44,7 @@ class SyncRejectionLog
             if ($existing) {
                 $existing->update([
                     'status' => $status,
+                    'code' => $code,
                     'reason' => $reason,
                     'payload' => $payload,
                     'attempts' => $existing->attempts + 1,
@@ -61,6 +63,7 @@ class SyncRejectionLog
                 'user_agent' => $this->clip($request->userAgent(), 255),
                 'offline_id' => Str::limit($offlineId, 100, ''),
                 'status' => $status,
+                'code' => $code,
                 'reason' => $reason,
                 'total' => is_numeric($payload['total'] ?? null) ? round((float) $payload['total'], 2) : null,
                 'sale_completed_at' => $this->time($payload['completed_at'] ?? null),
@@ -78,19 +81,23 @@ class SyncRejectionLog
         }
     }
 
-    /** A refused sale that later got in is no longer missing. */
-    public function resolved(int $vendorId, string $offlineId, ?int $saleId): void
+    /**
+     * A refused sale that later got in, itself or rung again, is no longer missing.
+     *
+     * @param  list<string>  $offlineIds
+     */
+    public function resolved(int $vendorId, array $offlineIds, ?int $saleId): void
     {
         try {
             PosSyncRejection::query()
                 ->where('vendor_id', $vendorId)
-                ->where('offline_id', $offlineId)
+                ->whereIn('offline_id', $offlineIds)
                 ->whereNull('synced_at')
                 ->update(['synced_at' => now(), 'pos_sale_id' => $saleId, 'updated_at' => now()]);
         } catch (Throwable $e) {
             Log::error('Could not mark a refused offline sale as synced.', [
                 'vendor_id' => $vendorId,
-                'offline_id' => $offlineId,
+                'offline_ids' => $offlineIds,
                 'error' => $e->getMessage(),
             ]);
         }
@@ -111,14 +118,14 @@ class SyncRejectionLog
             ->exists() ? (int) $storeId : null;
     }
 
-    private function time(mixed $value): ?\Illuminate\Support\Carbon
+    private function time(mixed $value): ?Carbon
     {
         if (! is_string($value) || $value === '') {
             return null;
         }
 
         try {
-            return \Illuminate\Support\Carbon::parse($value)->utc();
+            return Carbon::parse($value)->utc();
         } catch (Throwable) {
             return null;
         }

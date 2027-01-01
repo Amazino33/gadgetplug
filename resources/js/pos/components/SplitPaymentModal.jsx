@@ -5,7 +5,7 @@ import { fmt } from '../lib/format';
 import { amountText, cleanAmount, kobo, METHODS, readSplit } from '../lib/payment';
 import CustomerPicker from './CustomerPicker';
 import ModalShell from './ModalShell';
-import { CancelButton, DebtBalance, onEnter, PayButton } from './PaymentParts';
+import { BelowCostWarning, CancelButton, DebtBalance, onEnter, PayButton } from './PaymentParts';
 
 /**
  * One sale paid more than one way, or in cash that needs change.
@@ -75,6 +75,7 @@ export default function SplitPaymentModal({ total, cart, vendorId, customer: att
                     </div>
                 </div>
 
+                <BelowCostWarning cart={cart} />
 
                 <div className="space-y-2">
                     {METHODS.filter((m) => allowDebt || m.key !== 'debt').map((m) => {

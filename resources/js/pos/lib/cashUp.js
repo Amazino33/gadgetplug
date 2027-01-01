@@ -1,5 +1,6 @@
 import { db } from './db';
 import { businessDate } from './shift';
+import { isRefused as isRefusedInQueue } from './syncQueue';
 import api from './api';
 
 /**
@@ -145,7 +146,7 @@ export async function dayRows(cashierId, date) {
 
     const refusedIds = new Set(
         queue
-            .filter((q) => q.sync_status === 'rejected' || q.sync_status === 'error')
+            .filter(isRefusedInQueue)
             .map((q) => q.offline_id),
     );
 

@@ -16,7 +16,7 @@ import {
 } from '../lib/heldSales';
 import { shouldRedirectTypingToSearch } from '../lib/typeAhead';
 import { db } from '../lib/db';
-import { pruneOldSales, recordSale } from '../lib/salesHistory';
+import { pruneOldSales, putBackOrphanedReturns, putBackReturnedSale, recordSale, settleReturnedSale } from '../lib/salesHistory';
 import { announceShift, cachedSession, closeShift } from '../lib/shift';
 import api from '../lib/api';
 import { formatShopDate, serverNow } from '../lib/clock';
@@ -209,6 +209,12 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
     const [recoveredAt, setRecoveredAt]   = useState(() => {
         try { return localStorage.getItem('pos_recoveredAt') || null; } catch { return null; }
     });
+    // Which refused sale is in the cart. It stays on this till until the
+    // corrected one is saved, and goes back on the stuck list if the cart is
+    // emptied instead.
+    const [recoveredFrom, setRecoveredFrom] = useState(() => {
+        try { return localStorage.getItem('pos_recoveredFrom') || null; } catch { return null; }
+    });
     const [session, setSession]           = useState(() => cachedSession());
     const [isOnline, setIsOnline]         = useState(navigator.onLine);
     const [modal, setModal]               = useState(null);
@@ -237,11 +243,16 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
         } else {
             localStorage.removeItem('pos_recoveredAt');
         }
-    }, [cart, customer, cartDiscount, recoveredAt]);
+        if (recoveredFrom) {
+            localStorage.setItem('pos_recoveredFrom', recoveredFrom);
+        } else {
+            localStorage.removeItem('pos_recoveredFrom');
+        }
+    }, [cart, customer, cartDiscount, recoveredAt, recoveredFrom]);
 
     const searchRef = useRef(null);
 
-    const { syncNow, checkCatalogue, catalogueLoading, updateReady } = useSync(vendorId, user?.id, setStuckSales);
+    const { syncNow, refreshStuck, checkCatalogue, catalogueLoading, updateReady } = useSync(vendorId, user?.id, setStuckSales);
 
     // Older than the retention window is not this till's business to hold.
     useEffect(() => {
@@ -394,9 +405,36 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
         }
     };
 
+    // A refused sale brought back to be corrected that is no longer in the
+    // cart by any route: cleared, voided, or its last line taken out. (Once it
+    // has been rung again there is nothing left to put back.)
+    useEffect(() => {
+        if (cart.length > 0 || !recoveredFrom) return;
+
+        setRecoveredFrom(null);
+        setRecoveredAt(null);
+        putBackReturnedSale(recoveredFrom)
+            .then((back) => {
+                if (!back) return;
+                showRefreshNote('That sale is back on the stuck list.');
+                return refreshStuck();
+            })
+            .catch(() => { /* put back when the till next opens */ });
+    }, [cart, recoveredFrom]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    useEffect(() => {
+        putBackOrphanedReturns(recoveredFrom).then((n) => n > 0 && refreshStuck()).catch(() => {});
+    }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
     const suspendCurrentSale = async () => {
         if (cartEmpty) return;
         setPendingError(null);
+
+        // Held, it would be both here and on the stuck list, and rung twice.
+        if (recoveredFrom) {
+            showRefreshNote("A stuck sale can't be suspended. Finish it, or clear the cart to put it back.");
+            return;
+        }
 
         const payload = {
             customer_id: customer?.id ?? null,
@@ -649,10 +687,11 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
     // A refused sale handed back to the till, from the stuck list or from
     // Sales history. Only ever offered on an empty cart: loading one sale over
     // another would lose whatever is on screen.
-    const returnRefusedToCart = (items, originalCompletedAt, buyer) => {
-        setCart(items);
+    const returnRefusedToCart = ({ lines, completedAt, customer: buyer, offlineId }) => {
+        setCart(lines);
         setCustomer(buyer ?? null);
-        setRecoveredAt(originalCompletedAt ?? null);
+        setRecoveredAt(completedAt ?? null);
+        setRecoveredFrom(offlineId);
         setSelectedIdx(null);
         setCartDiscount({ amount: 0, type: 'fixed', approvedBy: null });
         setModal(null);
@@ -800,6 +839,8 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
             // so a wrong clock can be traced afterwards.
             completed_at:            recoveredAt ?? serverNow().toISOString(),
             device_recorded_at:      new Date().toISOString(),
+            // So the server stops listing the refused one as missing.
+            replaces_offline_id:     recoveredFrom,
         };
 
         let savedSale = { ...payload };
@@ -815,8 +856,13 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
         };
 
         // Put everything in the sync queue for instant checkout, even when online.
-        await db.offlineSales.add({ ...payload, synced: 0 });
-        await recordSale({ ...payload, ...localOnly }, user.id);
+        // The refused sale this one corrects goes in the same step, so the till
+        // never holds both, nor neither.
+        await db.transaction('rw', db.offlineSales, db.sales, async () => {
+            await db.offlineSales.add({ ...payload, cashier_name: user.name, synced: 0 });
+            await recordSale({ ...payload, ...localOnly }, user.id);
+            await settleReturnedSale(recoveredFrom);
+        });
         noteCustomerSale(vendorId, buyer, payload).catch(() => {});
 
         const receiptSale = {
@@ -1154,6 +1200,17 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
                     </div>
                 )}
 
+                {/* A backdated sale is surprising unless it says so. It will not
+                    appear in today's takings, which is the point: the goods
+                    left on the day named here. */}
+                {recoveredAt && !cartEmpty && (
+                    <div className="px-4 md:px-6 py-2 bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-900 text-xs text-amber-800 dark:text-amber-200 shrink-0">
+                        <span className="font-bold">Correcting a stuck sale</span> from{' '}
+                        {formatShopDate(recoveredAt, 'en-NG', { day: 'numeric', month: 'short' })}. It will be recorded on that day.
+                        Clear the cart to put it back on the stuck list.
+                    </div>
+                )}
+
                 {/* A newer till is on the server. Never reloaded for the
                     cashier: they choose the moment, and not mid-sale. */}
                 {updateReady && (
@@ -1463,18 +1520,6 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
                             </div>
                         )}
 
-                        {/* A backdated sale is surprising unless it says so. It
-                            will not appear in today's takings, which is the
-                            point — the goods left on the day named here. */}
-                        {recoveredAt && (
-                            <div className="mb-3 px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800">
-                                <span className="font-bold">Correcting an earlier sale.</span>{' '}
-                                This will be recorded on{' '}
-                                {formatShopDate(recoveredAt, 'en-NG', { day: 'numeric', month: 'short' })},
-                                the day the goods left — not today.
-                            </div>
-                        )}
-
                         <div className="border-t border-gray-100 dark:border-gray-800 pt-3 space-y-0">
                             {CONFIG.panelUrl && (
                                 <a href={CONFIG.panelUrl}
@@ -1682,6 +1727,7 @@ export default function POS({ user, vendorId, storeId, shift, onShiftClosed, onL
             {modal === 'stuckSales' && (
                 <StuckSalesModal
                     sales={stuckSales}
+                    cashierId={user.id}
                     cartEmpty={cartEmpty}
                     onClose={() => setModal(null)}
                     onRetried={() => syncNow()}

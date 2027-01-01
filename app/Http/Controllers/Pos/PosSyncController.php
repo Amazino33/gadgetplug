@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Pos;
 use App\Actions\Finance\RecognizePosSaleRevenueAction;
 use App\Actions\Inventory\AdjustStockAction;
 use App\Actions\Pos\ChargeCustomerDebtAction;
+use App\Exceptions\BelowPriceFloor;
+use App\Exceptions\InsufficientStock;
 use App\Exceptions\TillBranchUnclear;
 use App\Http\Controllers\Controller;
 use App\Models\PosSale;
@@ -21,8 +23,10 @@ use App\Services\Pos\SaleLineCosting;
 use App\Services\Pos\SaleLineResolver;
 use App\Services\Pos\SyncRejectionLog;
 use App\Support\Pos\SaleTenders;
+use App\Support\Pos\StuckReason;
 use App\Support\Quantity;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -96,6 +100,8 @@ class PosSyncController extends Controller
             // sale queued before the till started recording them.
             'sales.*.store_id' => 'nullable|integer',
             'sales.*.cashier_id' => 'nullable|integer',
+            // The refused sale this one was rung again to correct.
+            'sales.*.replaces_offline_id' => 'nullable|string|max:100',
             // 'nullable' matters here even with 'required_if' present — see the
             // identical fix in PosSaleController::store() for why a present-but-
             // null 'payments' otherwise fails 'array'/'min' on every plain sale.
@@ -115,13 +121,10 @@ class PosSyncController extends Controller
             // A replay hands back the identity it was given the first time —
             // including the token, which is never rewritten — so a till that
             // missed the first response still learns the server id.
-            if ($already = PosSale::where('reference', $existingRef)->first(['id', 'public_token'])) {
-                $results[] = [
-                    'offline_id' => $payload['offline_id'],
-                    'status' => 'duplicate',
-                    'id' => $already->id,
-                    'public_token' => $already->public_token,
-                ];
+            // This shop's own only: another shop's sale that happens to share
+            // the short reference is not this one, and must not hide it.
+            if ($already = self::saved($vendor, $existingRef)) {
+                $results[] = self::duplicate($payload, $already);
 
                 continue;
             }
@@ -136,6 +139,7 @@ class PosSyncController extends Controller
                 $results[] = [
                     'offline_id' => $payload['offline_id'],
                     'status' => 'rejected',
+                    'code' => StuckReason::OTHER,
                     'message' => 'This sale carries a malformed receipt token.',
                 ];
 
@@ -150,6 +154,7 @@ class PosSyncController extends Controller
                 $results[] = [
                     'offline_id' => $payload['offline_id'],
                     'status' => 'rejected',
+                    'code' => StuckReason::OTHER,
                     'message' => 'The receipt token on this sale already belongs to a different sale.',
                 ];
 
@@ -383,12 +388,27 @@ class PosSyncController extends Controller
                     'id' => $savedSale?->id,
                     'public_token' => $savedSale?->public_token,
                 ];
+            } catch (UniqueConstraintViolationException $e) {
+                // The same sale arrived twice at once (two tabs, or a retry
+                // racing its original) and the other copy saved first. It is
+                // in the books, so the till must not be told it was refused.
+                $results[] = ($already = self::saved($vendor, $existingRef))
+                    ? self::duplicate($payload, $already)
+                    : self::broke($payload, $e);
             } catch (TillBranchUnclear $e) {
                 // Understood and refused, like a validation failure: sending it
                 // again unchanged would only be refused again.
                 $results[] = [
                     'offline_id' => $payload['offline_id'],
                     'status' => 'rejected',
+                    'code' => StuckReason::BRANCH,
+                    'message' => $e->getMessage(),
+                ];
+            } catch (InsufficientStock $e) {
+                $results[] = [
+                    'offline_id' => $payload['offline_id'],
+                    'status' => 'error',
+                    'code' => StuckReason::STOCK,
                     'message' => $e->getMessage(),
                 ];
             } catch (ValidationException $e) {
@@ -398,16 +418,55 @@ class PosSyncController extends Controller
                 $results[] = [
                     'offline_id' => $payload['offline_id'],
                     'status' => 'rejected',
+                    'code' => match (true) {
+                        $e instanceof BelowPriceFloor => StuckReason::PRICE,
+                        $e->validator->errors()->has('cashier_id') => StuckReason::CASHIER,
+                        default => StuckReason::OTHER,
+                    },
                     'message' => $e->validator->errors()->first(),
                 ];
             } catch (\Throwable $e) {
-                $results[] = ['offline_id' => $payload['offline_id'], 'status' => 'error', 'message' => $e->getMessage()];
+                $results[] = self::broke($payload, $e);
             }
         }
 
         $this->remember($request, (int) $vendor->id, $results);
 
         return response()->json(['results' => $results]);
+    }
+
+    /**
+     * Something failed that is not about this sale's own details: a busy
+     * database, most likely. The till tries again by itself, and the cashier
+     * is never shown the technical message; it goes to the log.
+     */
+    private static function broke(array $payload, \Throwable $e): array
+    {
+        report($e);
+
+        return [
+            'offline_id' => $payload['offline_id'],
+            'status' => 'error',
+            'code' => StuckReason::SERVER,
+            'message' => 'The server had a problem saving this sale.',
+        ];
+    }
+
+    /** This shop's sale with this reference, if it is saved. */
+    private static function saved(Vendor $vendor, string $reference): ?PosSale
+    {
+        return PosSale::where('vendor_id', $vendor->id)->where('reference', $reference)->first(['id', 'public_token']);
+    }
+
+    /** The answer to a sale that is already on the server. */
+    private static function duplicate(array $payload, PosSale $sale): array
+    {
+        return [
+            'offline_id' => $payload['offline_id'],
+            'status' => 'duplicate',
+            'id' => $sale->id,
+            'public_token' => $sale->public_token,
+        ];
     }
 
     /**
@@ -432,8 +491,14 @@ class PosSyncController extends Controller
                     (array) ($payloads[$offlineId] ?? ['offline_id' => $offlineId]),
                     (string) $result['status'],
                     isset($result['message']) ? (string) $result['message'] : null,
+                    isset($result['code']) ? (string) $result['code'] : null,
                 ),
-                'synced', 'duplicate' => $log->resolved($vendorId, $offlineId, isset($result['id']) ? (int) $result['id'] : null),
+                // The sale it was rung again to correct is no longer missing either.
+                'synced', 'duplicate' => $log->resolved(
+                    $vendorId,
+                    array_values(array_filter([$offlineId, $payloads[$offlineId]['replaces_offline_id'] ?? null])),
+                    isset($result['id']) ? (int) $result['id'] : null,
+                ),
                 default => null,
             };
         }

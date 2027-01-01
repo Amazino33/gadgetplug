@@ -1,4 +1,5 @@
 import { useCustomerBalance } from '../hooks/useCustomerBalance';
+import { belowCostLines } from '../lib/belowCost';
 import { fmt } from '../lib/format';
 
 /** What the payment windows share. */
@@ -14,6 +15,26 @@ export const onEnter = (complete) => (e) => {
     const other = document.activeElement?.closest?.('[data-own-enter]');
     if (other) other.click(); else complete();
 };
+
+/** Lines that sell at or below what they cost: told before the money is taken, never blocked. */
+export function BelowCostWarning({ cart }) {
+    const lines = belowCostLines(cart);
+    if (!lines.length) return null;
+
+    return (
+        <div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
+            <p className="font-bold">
+                ⚠ {lines.length === 1 ? 'This item sells' : `${lines.length} items sell`} at or below what {lines.length === 1 ? 'it costs' : 'they cost'} the shop
+            </p>
+            <ul className="mt-1 list-disc pl-4">
+                {lines.map((line, i) => (
+                    <li key={i}>{line.name}{line.unit_name ? ` (${line.unit_name})` : ''} at {fmt(line.price)}</li>
+                ))}
+            </ul>
+            <p className="mt-1">Check the unit and the price. If they are right, carry on.</p>
+        </div>
+    );
+}
 
 /** What they will owe. For the cashier to judge by; it never stops the sale. */
 export function DebtBalance({ vendorId, customer, adding }) {

@@ -2,6 +2,7 @@
 
 namespace App\Actions\Inventory;
 
+use App\Exceptions\InsufficientStock;
 use App\Models\InventoryLedger;
 use App\Models\Order;
 use App\Models\Product;
@@ -10,8 +11,8 @@ use App\Models\Store;
 use App\Services\Inventory\StockCostLayers;
 use App\Services\Inventory\StoreStock;
 use App\Support\Quantity;
-use Exception;
 use Carbon\CarbonInterface;
+use Exception;
 use Filament\Notifications\Notification;
 use Illuminate\Support\Facades\DB;
 
@@ -79,7 +80,7 @@ class AdjustStockAction
             // none must fail even when another store is full.
             if ($quantityChanged < 0 && $row->quantity < abs($quantityChanged)) {
                 if (! $allowNegative) {
-                    throw new Exception('Insufficient stock for product: '.$product->name);
+                    throw new InsufficientStock('Insufficient stock for product: '.$product->name);
                 }
 
                 // Allowed below zero: the goods have left, so the row records
@@ -117,10 +118,10 @@ class AdjustStockAction
                 'reference' => $reference,
                 'description' => $description,
                 'audit_session_id' => $auditSessionId,
-                'reason_code'      => $reasonCode,
+                'reason_code' => $reasonCode,
                 // When the goods actually moved. Null means now; only a till
                 // sale, which may sync long after it was rung, knows earlier.
-                'occurred_at'      => $occurredAt,
+                'occurred_at' => $occurredAt,
             ]);
 
             // A cashier is deliberately allowed to sell into stock an online

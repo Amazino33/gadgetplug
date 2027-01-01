@@ -9,7 +9,8 @@ import { isNewerBuild } from '../lib/build';
 export const CATALOGUE_CHECK_MS = 10 * 60_000;
 import { syncHeldSales } from '../lib/heldSales';
 import { markSaleSynced } from '../lib/salesHistory';
-import { salesToSync } from '../lib/syncQueue';
+import { afterServerProblem, isReturned, salesToSync } from '../lib/syncQueue';
+import { refusedRows, takeUpRequestedRetries } from '../lib/stuckSales';
 import { pushNewCustomers, refreshCustomers } from '../lib/customers';
 import { reportTillState } from '../lib/tillState';
 import { markPickingPaymentSynced, pendingPickingPayments, prunePickingPayments } from '../lib/pickings';
@@ -27,11 +28,13 @@ const WRONG_DAY = 'session_wrong_day';
  * A genuine network failure retries next cycle. A sale the server actually
  * rejected (insufficient stock, price below floor, etc.) is NOT retried
  * blindly forever — it's marked and reported via onStuckSalesChange so a
- * human can see it and fix the underlying cause.
+ * human can see it and fix the underlying cause. One the server merely failed
+ * to save is sent again by itself a few times first.
  */
 export function useSync(vendorId, cashierId, onStuckSalesChange) {
     const timerRef = useRef(null);
     const catalogueTimerRef = useRef(null);
+    const syncLineRef = useRef({ running: null, next: null });
     // The catalogue now loads after sign-in rather than during it, so the till
     // says when it is still arriving; and one load at a time, since a few
     // thousand products take a moment and a timer tick can land mid-way.
@@ -45,12 +48,18 @@ export function useSync(vendorId, cashierId, onStuckSalesChange) {
 
     const reportStuck = async () => {
         if (!onStuckSalesChange) return;
-        const all = await db.offlineSales.where('synced').equals(0).toArray();
-        onStuckSalesChange(all.filter((s) => s.sync_status === 'rejected' || s.sync_status === 'error'));
+        // One sent back to the cart is on the screen already.
+        onStuckSalesChange((await refusedRows()).filter((s) => !isReturned(s)));
     };
 
-    const sync = async () => {
-        if (!navigator.onLine || !vendorId) return;
+    const sendEverything = async () => {
+        if (!vendorId) return;
+
+        // With no signal there is nothing to send, but the list must still be
+        // right: a till opened offline has stuck sales too.
+        if (!navigator.onLine) return reportStuck();
+
+        await takeUpRequestedRetries(cashierId);
 
         const unsyncedSales = await db.offlineSales
             .where('synced').equals(0)
@@ -80,10 +89,15 @@ export function useSync(vendorId, cashierId, onStuckSalesChange) {
                             reference: result.reference ?? null,
                             public_token: result.public_token ?? null,
                         });
+                    } else if (result.status === 'error' && result.code === 'server_problem') {
+                        await db.offlineSales.update(record.id, afterServerProblem(record, result));
                     } else if (result.status === 'rejected' || result.status === 'error') {
                         await db.offlineSales.update(record.id, {
                             sync_status: result.status,
+                            sync_code: result.code,
                             sync_error: result.message,
+                            retry_count: undefined,
+                            retry_at: undefined,
                         });
                     }
                 }
@@ -91,6 +105,8 @@ export function useSync(vendorId, cashierId, onStuckSalesChange) {
                 // Network error — retry next cycle
             }
         }
+
+        await reportStuck();
 
         // People added here with no signal. After the sales, which carry them
         // too: whichever arrives first, the server makes one customer.
@@ -102,13 +118,30 @@ export function useSync(vendorId, cashierId, onStuckSalesChange) {
         // Sales held, resumed or discarded here while offline.
         try { await syncHeldSales(vendorId, cashierId); } catch { /* next sync tries again */ }
         await syncShifts();
-        await reportStuck();
 
         // Whatever is still waiting on this till, for Stock Take's approval
         // screen. Every unsynced sale counts, the stuck ones included: they
         // happened, and the server has not heard of them.
         const stillWaiting = await db.offlineSales.where('synced').equals(0).toArray();
         await reportTillState(api, vendorId, stillWaiting);
+    };
+
+    /**
+     * One send at a time. Two at once (the timer, and a sale just completed)
+     * both carried the same waiting sale, and the slower was told the sale
+     * already existed. Asked again while one is running, it runs once more
+     * after it, so whoever asked waits for a send that has their sale in it.
+     */
+    const sync = () => {
+        const line = syncLineRef.current;
+        if (line.next) return line.next;
+
+        const start = () => {
+            line.next = null;
+            return (line.running = sendEverything().finally(() => { line.running = null; }));
+        };
+
+        return line.running ? (line.next = line.running.then(start, start)) : start();
     };
 
     /**
@@ -444,5 +477,5 @@ export function useSync(vendorId, cashierId, onStuckSalesChange) {
         };
     }, [vendorId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    return { syncNow: sync, refreshCatalogue, checkCatalogue, catalogueLoading, updateReady };
+    return { syncNow: sync, refreshStuck: reportStuck, refreshCatalogue, checkCatalogue, catalogueLoading, updateReady };
 }

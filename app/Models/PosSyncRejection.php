@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Support\Pos\StuckReason;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -56,6 +57,12 @@ class PosSyncRejection extends Model
     public function scopeOutstanding(Builder $query): Builder
     {
         return $query->whereNull('synced_at');
+    }
+
+    /** What puts it right. Null for one refused before the server kept the kind of refusal. */
+    public function advice(): ?string
+    {
+        return $this->code === null ? null : StuckReason::LABELS[StuckReason::known($this->code)][1];
     }
 
     public function isOutstanding(): bool

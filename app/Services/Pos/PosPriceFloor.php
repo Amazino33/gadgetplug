@@ -2,6 +2,7 @@
 
 namespace App\Services\Pos;
 
+use App\Exceptions\BelowPriceFloor;
 use App\Models\Product;
 use App\Models\ProductUnit;
 use App\Models\Vendor;
@@ -123,7 +124,7 @@ class PosPriceFloor
             $floorTotal += $lineTotalFloor;
 
             if ($lineNet + self::EPSILON < $lineTotalFloor) {
-                throw ValidationException::withMessages([
+                throw BelowPriceFloor::withMessages([
                     'items' => sprintf(
                         '%s cannot go below %s each.',
                         $product->name,
@@ -139,7 +140,7 @@ class PosPriceFloor
         // it by the cart discount — the sale ends up below cost with nothing
         // having failed on the way through.
         if ($netAfterDiscounts + self::EPSILON < $floorTotal) {
-            throw ValidationException::withMessages([
+            throw BelowPriceFloor::withMessages([
                 'discount_amount' => sprintf(
                     'That discount takes this sale below %s, the lowest these items can go.',
                     $this->money($floorTotal),

@@ -10,7 +10,10 @@ import {
     pruneOldSales,
     recordSale,
     RETENTION_DAYS,
+    putBackOrphanedReturns,
+    putBackReturnedSale,
     refusedSales,
+    settleReturnedSale,
     takeBackRefusedSale,
 } from './salesHistory';
 
@@ -285,7 +288,7 @@ describe('taking back a refused sale', () => {
         ...over,
     });
 
-    it('takes a refused sale off the device and hands its lines back', async () => {
+    it('hands a refused sale back for the cart, and keeps it until it is rung again', async () => {
         await db.products.add({ id: 7, name: 'Smart Watch Storm Ultra', price: 24000 });
         await db.offlineSales.add(queued({ sync_status: 'error', sync_error: 'Insufficient stock' }));
         await recordSale(aSale({ offline_id: 'watch' }), 1);
@@ -295,8 +298,46 @@ describe('taking back a refused sale', () => {
         expect(taken.lines).toHaveLength(1);
         // Rung again at the time the goods actually left.
         expect(taken.completedAt).toBe('2026-09-30T16:49:57.000Z');
+        expect(taken.offlineId).toBe('watch');
+
+        // Still here, and not to be handed out a second time.
+        expect((await db.offlineSales.toArray())[0].sync_status).toBe('returned');
+        expect(await db.sales.count()).toBe(1);
+        expect(await takeBackRefusedSale('watch')).toBeNull();
+
+        await settleReturnedSale('watch');
+
         expect(await db.offlineSales.count()).toBe(0);
         expect(await db.sales.count()).toBe(0);
+    });
+
+    it('goes back on the stuck list as it was when the cart is cleared', async () => {
+        await db.offlineSales.add(queued({ sync_status: 'error', sync_error: 'Insufficient stock' }));
+        await takeBackRefusedSale('watch');
+
+        expect(await putBackReturnedSale('watch')).toBe(true);
+        expect((await db.offlineSales.toArray())[0]).toMatchObject({ sync_status: 'error', sync_error: 'Insufficient stock' });
+        expect((await db.offlineSales.toArray())[0]).not.toHaveProperty('returned_from');
+
+        // Nothing to put back once it has been rung again, and a sale that was
+        // never sent back is not this function's to remove.
+        await settleReturnedSale('watch');
+        expect(await db.offlineSales.count()).toBe(1);
+        expect(await putBackReturnedSale('gone')).toBe(false);
+    });
+
+    it('puts back a sale whose cart is gone, but not the one still in the cart', async () => {
+        await db.offlineSales.bulkAdd([
+            queued({ sync_status: 'rejected' }),
+            queued({ offline_id: 'lost', sync_status: 'rejected' }),
+        ]);
+        await takeBackRefusedSale('watch');
+        await takeBackRefusedSale('lost');
+
+        await putBackOrphanedReturns('watch');
+
+        const now = Object.fromEntries((await db.offlineSales.toArray()).map((row) => [row.offline_id, row.sync_status]));
+        expect(now).toEqual({ watch: 'returned', lost: 'rejected' });
     });
 
     it('never takes back a sale that is only waiting to upload', async () => {

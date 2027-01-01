@@ -1,6 +1,7 @@
 import { db } from './db';
 import api from './api';
 import { TIMEZONE, serverNow } from './clock';
+import { isRefused } from './syncQueue';
 
 /**
  * The cashier's trading day: opened with a counted float, closed with a counted
@@ -407,8 +408,7 @@ export async function pendingShifts(now = Date.now()) {
 export function closeMustWait(shift, unsyncedSales) {
     return unsyncedSales.some((sale) =>
         sale.synced !== 1
-        && sale.sync_status !== 'rejected'
-        && sale.sync_status !== 'error'
+        && !isRefused(sale)
         && (sale.cashier_id == null || sale.cashier_id === shift.cashier_id)
         && sale.completed_at
         && businessDate(new Date(sale.completed_at)) === shift.business_date

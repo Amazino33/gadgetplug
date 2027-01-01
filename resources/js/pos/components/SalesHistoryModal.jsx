@@ -43,7 +43,7 @@ export default function SalesHistoryModal({ vendorId, cashierId, onClose, onRepr
 
         const taken = await takeBackRefusedSale(sale.offline_id);
 
-        if (taken) onReturnToCart?.(taken.lines, taken.completedAt, taken.customer);
+        if (taken) onReturnToCart?.(taken);
     };
 
     return (

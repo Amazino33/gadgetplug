@@ -1,6 +1,8 @@
 import { db } from './db';
 import { serverNow } from './clock';
 import { cartLinesFromSale } from './recoverSale';
+import { isRefused, isReturned } from './syncQueue';
+import { messageOf } from './stuckSales';
 
 // How long a till keeps its own sales. Seven days is a working week: long
 // enough to answer "what did I sell on Monday" and reprint for a customer who
@@ -123,31 +125,29 @@ export async function forgetUnsyncedSale(offlineId) {
         .delete();
 }
 
-/** Whether the server refused a queued sale, which is what makes it safe to take back. */
-export function isRefused(queueRow) {
-    return queueRow?.synced !== 1
-        && (queueRow?.sync_status === 'rejected' || queueRow?.sync_status === 'error');
-}
-
 /** The refusal reason for each refused sale in the queue, by offline id. */
 export async function refusedSales() {
     const queue = await db.offlineSales.where('synced').equals(0).toArray();
 
-    return new Map(queue.filter(isRefused).map((row) => [row.offline_id, row.sync_error || 'Refused by the server.']));
+    return new Map(queue.filter(isRefused).map((row) => [row.offline_id, isReturned(row)
+        ? 'Back in the cart, waiting to be rung again.'
+        : messageOf(row)]));
 }
 
 /**
- * Takes a refused sale off the device and hands its lines back for the cart.
+ * Hands a refused sale's lines back for the cart, to be corrected and rung again.
  *
  * Safe only because the server refused it: its transaction rolled back, so no
- * stock moved and no money was posted, and the only trace is on this device —
- * both copies of which go here. A sale merely waiting to upload is never taken
+ * stock moved and no money was posted, and the only trace is on this device.
+ * It stays there, marked, until its replacement is saved (settleReturnedSale):
+ * it used to be deleted here, so clearing the cart lost the sale for good. A
+ * sale merely waiting to upload is never taken
  * back: it may be in flight, and ringing it again would record it twice.
  *
  * Lines are rebuilt from today's catalogue rather than from the sale's own —
  * see lib/recoverSale for why the bare lines could not be repriced.
  *
- * @returns {Promise<{lines: array, completedAt: string|null}|null>} null if
+ * @returns {Promise<{lines: array, completedAt: string|null, customer: object|null, offlineId: string}|null>} null if
  *          there is nothing refused to take back
  */
 export async function takeBackRefusedSale(offlineId) {
@@ -155,18 +155,18 @@ export async function takeBackRefusedSale(offlineId) {
 
     const row = await db.offlineSales.where('offline_id').equals(offlineId).first();
 
-    if (!isRefused(row)) return null;
+    if (!isRefused(row) || isReturned(row)) return null;
 
     const items = row.items ?? [];
     const catalogue = await db.products.bulkGet(items.map((i) => i.product_id));
 
-    await db.offlineSales.delete(row.id);
-    await forgetUnsyncedSale(row.offline_id);
+    await db.offlineSales.update(row.id, { sync_status: 'returned', returned_from: row.sync_status });
 
     // The day the goods actually left, carried back so the corrected sale is
     // recorded then rather than on the day it was put right. And who bought
     // them: a corrected credit sale must still be owed by the same person.
     return {
+        offlineId: row.offline_id,
         lines: cartLinesFromSale(items, catalogue),
         completedAt: row.completed_at ?? null,
         customer: row.customer?.name
@@ -174,6 +174,38 @@ export async function takeBackRefusedSale(offlineId) {
             : null,
     };
 }
+
+/** The corrected sale is saved: the refused one it replaces goes. In the same transaction. */
+export async function settleReturnedSale(offlineId) {
+    if (!offlineId) return;
+
+    const gone = await db.offlineSales.where('offline_id').equals(offlineId).filter(isReturned).delete();
+
+    if (gone > 0) await forgetUnsyncedSale(offlineId);
+}
+
+/** The cart was cleared instead: the sale goes back on the stuck list. Resolves to whether it did. */
+export async function putBackReturnedSale(offlineId) {
+    if (!offlineId) return false;
+
+    return await restore((row) => row.offline_id === offlineId) > 0;
+}
+
+/**
+ * Puts back every returned sale that is not the one in the cart.
+ *
+ * Signing out empties the cart, and a till can be switched off half-way.
+ */
+export function putBackOrphanedReturns(inCart) {
+    return restore((row) => row.offline_id !== inCart);
+}
+
+const restore = (which) => db.offlineSales.where('synced').equals(0)
+    .filter((row) => isReturned(row) && which(row))
+    .modify((row) => {
+        row.sync_status = row.returned_from ?? 'rejected';
+        delete row.returned_from;
+    });
 
 /** This cashier's sales in this shop held on the device, newest first. */
 export async function localSales(cashierId, vendorId) {
