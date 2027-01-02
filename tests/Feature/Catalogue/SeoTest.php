@@ -186,7 +186,7 @@ describe('/sitemap.xml', function () {
             ->toContain('<loc>https://gadgetplug.ng/</loc>')
             ->toContain('<loc>https://gadgetplug.ng/stores</loc>')
             ->toContain('<loc>https://gadgetplug.ng/store/'.$visible->vendor->slug.'</loc>')
-            ->toContain('<loc>https://gadgetplug.ng/?category='.$visible->category->slug.'</loc>')
+            ->toContain('<loc>https://gadgetplug.ng/?category='.$visible->fresh()->marketCategory->slug.'</loc>')
             ->not->toContain('/product/'.$noPhoto->slug.'<')
             ->not->toContain('/product/'.$draft->slug.'<')
             ->not->toContain('/product/'.$hiddenVendor->slug.'<')
